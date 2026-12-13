@@ -1,0 +1,9 @@
+# Public repo: no GMF data, study inputs, or results.
+data/
+external/
+*.xlsx
+*.xls
+*.mat
+*.asv
+slprj/
+build/
