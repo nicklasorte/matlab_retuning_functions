@@ -1,0 +1,107 @@
+classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
+    %TEST_RETUNE_PIPELINE_SETTINGS_REV1 The pipeline settings sheet: every
+    %   row required, numbers and lists parsed. Made-up values.
+
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "pipeline")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+        end
+    end
+
+    methods (Static)
+        function rows = example()
+            rows = [
+                "separation_ceiling_mhz", "50"
+                "optional_in_db", "-3"
+                "optional_separation_mhz", "2"
+                "sync_off_axis_lo_deg", "45"
+                "sync_off_axis_hi_deg", "90"
+                "step1_phase", "p1"
+                "step2_phase", "p2"
+                "unblock_phase", "p3"
+                "max_blocker_rounds", "2"
+                "blocker_radar_types", "T1;T2"
+                "blocker_band_phases", "F1=p1;F2=p3"
+                "whatif_bands_mhz", "300-310;290-310"
+                "dropped_margin_db", "40"
+                "gain_el_step_deg", "0.1"
+                "gain_el_round_deg", "0.2"
+                "gain_el_pad_deg", "0.3"
+                "nexrad_pattern", "pat"
+                "gain_models", "T1=nexrad;T2=k2"
+                "sync_radar_types", "T2"
+                "sync_variant", "sync"
+                "sync_check_type", "T2"
+                "sync_check_dbi", "NaN"
+                "lb_in_kind", "kind text"
+                "lb_notes", "note, with comma"];
+        end
+
+        function f = write(rows)
+            f = string(tempname) + ".csv";
+            T = table(rows(:, 1), rows(:, 2), VariableNames=["setting", "value"]);
+            writetable(T, f);
+        end
+    end
+
+    methods (Test)
+        function parsesEveryRow(testCase)
+            f = testCase.write(testCase.example());
+            c = onCleanup(@() delete(f));
+            s = retune_pipeline_settings_rev1([], f);
+            testCase.verifyEqual(s.separation_ceiling_mhz, 50);
+            testCase.verifyEqual(s.optional_in_db, -3);
+            testCase.verifyEqual(s.sync_off_axis_deg, [45 90]);
+            testCase.verifyEqual(s.blocker_radar_types, ["T1"; "T2"]);
+            testCase.verifyEqual(s.blocker_families, ["F1"; "F2"]);
+            testCase.verifyEqual(s.blocker_phases, ["p1"; "p3"]);
+            testCase.verifyEqual(s.whatif_bands_mhz, {(300:310)'; (290:310)'});
+            testCase.verifyEqual(s.gain_types, ["T1"; "T2"]);
+            testCase.verifyEqual(s.gain_models, ["nexrad"; "k2"]);
+            testCase.verifyEqual(s.sync_radar_types, "T2");
+            testCase.verifyTrue(isnan(s.sync_check_dbi));
+            testCase.verifyEqual(s.lb_notes, "note, with comma");
+        end
+
+        function infAndNanAreAllowed(testCase)
+            rows = testCase.example();
+            rows(rows(:, 1) == "separation_ceiling_mhz", 2) = "Inf";    % no ceiling
+            rows(rows(:, 1) == "optional_in_db", 2) = "NaN";            % no optional pairs
+            f = testCase.write(rows);
+            c = onCleanup(@() delete(f));
+            s = retune_pipeline_settings_rev1([], f);
+            testCase.verifyEqual(s.separation_ceiling_mhz, Inf);
+            testCase.verifyTrue(isnan(s.optional_in_db));
+        end
+
+        function missingRowFails(testCase)
+            rows = testCase.example();
+            f = testCase.write(rows(2:end, :));
+            c = onCleanup(@() delete(f));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f), "retune:pipelineSettings");
+        end
+
+        function textWhereNumberFails(testCase)
+            rows = testCase.example();
+            rows(rows(:, 1) == "dropped_margin_db", 2) = "forty";
+            f = testCase.write(rows);
+            c = onCleanup(@() delete(f));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f), "retune:pipelineSettings");
+        end
+
+        function badListFails(testCase)
+            rows = testCase.example();
+            rows(rows(:, 1) == "whatif_bands_mhz", 2) = "300;290-310";     % a band without a range
+            f = testCase.write(rows);
+            c = onCleanup(@() delete(f));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f), "retune:pipelineSettings");
+            rows = testCase.example();
+            rows(rows(:, 1) == "gain_models", 2) = "T1=nexrad;T2";          % a type without a model
+            f2 = testCase.write(rows);
+            c2 = onCleanup(@() delete(f2));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f2), "retune:pipelineSettings");
+        end
+    end
+end
