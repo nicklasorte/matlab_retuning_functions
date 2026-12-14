@@ -29,6 +29,11 @@
 %   A rerun skips every stage whose inputs didn't change. The outputs and
 %   caches hold GMF data: keep the folders private.
 %
+%   The shared folders are picked by machine (Settings): Nick's Mac uses
+%   ~/retuning and terrain on an external drive (it stops if the drive
+%   isn't mounted); any other computer uses the server folders. Change
+%   that block for your own computer.
+%
 %   Needs the Mapping, Parallel Computing, and Signal Processing toolboxes
 %   and access to GitHub. The compiled app (app/retune_app_rev1.m) runs the
 %   same thing on a computer with only the MATLAB Runtime.
@@ -37,11 +42,30 @@
 rev_folder     = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
 states         = "all";           % "all", or two-letter states separated by commas ("CA,NV")
 workers        = 4;               % parallel pool size; 0 for none
-code_folder    = "Z:\Matlab_Repos";  % where the code repos are downloaded; "" for <rev_folder>\external
-terrain_folder = "P:\Matlab_Terrain"; % where terrain tiles are downloaded; "" for the matlab_itm cache
-                                  % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
-cache_folder   = "";              % path loss and gain caches, shareable by every rev; "" for <rev_folder>\retune_cache
 pipeline_ref   = "5a3497f";       % pipeline code commit; "main" for the newest
+
+% Shared folders, picked by machine. Change these for your own computer.
+%   code_folder     where the code repos are downloaded; "" for <rev_folder>\external
+%   terrain_folder  where terrain tiles are downloaded; "" for the matlab_itm cache
+%                   (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
+%   cache_folder    path loss and gain caches, shareable by every rev; "" for <rev_folder>\retune_cache
+mac_root    = "/Users/nicklasorte/retuning";                      % Nick's Mac
+mac_terrain = "/Volumes/Seagate Backup Plus Drive/Matlab_Terrain"; % external drive on that Mac
+if ismac && isfolder(mac_root)
+    % Nick's Mac: terrain on the external drive (the lower 48 needs about
+    % 100 GB, more than the internal disk has free).
+    if ~isfolder(fileparts(mac_terrain))
+        error("retune:runSettings", "The external drive for terrain isn't mounted: %s", fileparts(mac_terrain));
+    end
+    code_folder    = fullfile(mac_root, "code");
+    terrain_folder = mac_terrain;
+    cache_folder   = fullfile(mac_root, "cache");
+else
+    % Nick's Windows server
+    code_folder    = "Z:\Matlab_Repos";
+    terrain_folder = "P:\Matlab_Terrain";
+    cache_folder   = "";
+end
 % ----------------------------------------------------------------------------
 
 if rev_folder == ""
