@@ -107,9 +107,9 @@ id = @(prefix, k) table(radars.gmf_serial(k), radars.city(k), radars.state(k), r
 sys = cfg.systems;
 [~, it] = ismember(rows.tx_type, sys.radar_type);
 [~, ir] = ismember(rows.rx_type, sys.radar_type);
-% Checked-out commits, read from .git files: the link budget code and the
-% pipeline code.
-lb_commit = extractBefore(git_head_commit_rev1(fullfile(env.ext_root, "matlab_retuning_linkbudget")) + "       ", 8);
+% Commits of the link budget code and the pipeline code (from setup, or
+% from the build in a compiled app).
+lb_commit = extractBefore(env.deps.commit(env.deps.name == "matlab_retuning_linkbudget") + "       ", 8);
 gr_commit = extractBefore(env.code_commit + "       ", 8);
 nr = height(rows);
 config_version = extractBefore(stage_hash_rev1(cfg.systems, cfg.pairs, cfg.settings, struct(tx_mask=cfg.tx_mask, rx_sel=cfg.rx_sel)), 13);

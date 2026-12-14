@@ -65,7 +65,7 @@ use_pool = env.use_pool;
 if use_pool && isempty(gcp("nocreate"))
     parpool("Processes");
 end
-if use_pool
+if use_pool && ~isdeployed                          % a compiled app has the code built in
     parfevalOnAll(@addpath, 0, fullfile(env.ext_root, "matlab_itm"));
     parfevalOnAll(@addpath, 0, fullfile(env.ext_root, "matlab_retuning_linkbudget", "src"));
 end

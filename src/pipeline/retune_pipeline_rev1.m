@@ -6,7 +6,9 @@ function out = retune_pipeline_rev1(app, opts)
 %   to call it.
 %
 %     0. Setup: downloads the dependency repos at their pinned commits
-%        (deps_csv; retune_setup_rev1) into work_root/external.
+%        (deps_csv; retune_setup_rev1) into work_root/external. In the
+%        compiled app (isdeployed), the code is built in and nothing is
+%        downloaded; the commits come from retune_build_info_rev1.
 %     1. Cleans the GMF records (retune_step1_clean_gmf_rev1).
 %     2. Link budget: pair screen and path loss
 %        (retune_step2_pathloss_rev1), mutual antenna gain
@@ -66,23 +68,35 @@ arguments
     opts.force (1, 1) logical = false
 end
 
-code_root = string(fileparts(fileparts(fileparts(mfilename("fullpath")))));
-if opts.deps_csv == ""
-    opts.deps_csv = fullfile(code_root, "config", "pipeline_dependencies_rev1.csv");
-end
+deployed = isdeployed;
 work = string(abs_folder(opts.work_root));
 opts.gmf_xlsx = find_input(opts.gmf_xlsx, work, "GMF file");
 opts.inputs_xlsx = find_input(opts.inputs_xlsx, work, "Inputs workbook");
-opts.deps_csv = find_input(opts.deps_csv, work, "Dependency list");
 here = pwd;
 back = onCleanup(@() cd(here));
 cd(work);                                         % stage records are relative to the work folder
-addpath(fullfile(code_root, "src", "pipeline"), fullfile(code_root, "src", "optimize"));
-retune_say_rev1(app, "Setup: downloading the pinned dependency repos");
 ext_root = fullfile(work, "external");
-deps = retune_setup_rev1(app, ext_root, opts.deps_csv);
-env = struct(work_root=work, ext_root=ext_root, deps=deps, use_pool=opts.use_pool, ...
-    code_commit=git_head_commit_rev1(code_root));
+if deployed
+    % Compiled app: every code repo is built in; the commits come from the
+    % build (retune_build_info_rev1, written by build_retune_app_rev1).
+    [deps, code_commit] = retune_build_info_rev1();
+    code_root = "";
+    pins = strings(0, 1);
+    retune_say_rev1(app, "Compiled app: pipeline code " + extractBefore(code_commit + "       ", 8));
+else
+    code_root = string(fileparts(fileparts(fileparts(mfilename("fullpath")))));
+    if opts.deps_csv == ""
+        opts.deps_csv = fullfile(code_root, "config", "pipeline_dependencies_rev1.csv");
+    end
+    opts.deps_csv = find_input(opts.deps_csv, work, "Dependency list");
+    addpath(fullfile(code_root, "src", "pipeline"), fullfile(code_root, "src", "optimize"));
+    retune_say_rev1(app, "Setup: downloading the pinned dependency repos");
+    deps = retune_setup_rev1([], ext_root, opts.deps_csv);
+    code_commit = git_head_commit_rev1(code_root);
+    pins = opts.deps_csv;
+end
+env = struct(work_root=work, ext_root=ext_root, deps=deps, use_pool=opts.use_pool, code_commit=code_commit, ...
+    deployed=deployed);
 
 tag = "rev" + opts.rev;
 rev_dir = fullfile(work, "data", tag);
@@ -98,20 +112,22 @@ end
 % Inputs workbook: one sheet per input, unpacked as text; the stages hash these files.
 d0 = fullfile(rev_dir, "inputs");
 lb_cfg = ["radar_systems"; "tx_emission_masks"; "rx_selectivity"; "pair_inputs"; "run_settings"; "gmf_equipment_map"];
-unpack_workbook_rev1(app, opts.inputs_xlsx, fullfile(d0, "link_budget_config"), lb_cfg, lb_cfg + "_rev1.csv");
+unpack_workbook_rev1([], opts.inputs_xlsx, fullfile(d0, "link_budget_config"), lb_cfg, lb_cfg + "_rev1.csv");
 other = ["ga_settings"; "pipeline_settings"; "gmf_exclusions"; "gmf_shared_locations"];
-unpack_workbook_rev1(app, opts.inputs_xlsx, d0, other, other + "_rev1.csv");
+unpack_workbook_rev1([], opts.inputs_xlsx, d0, other, other + "_rev1.csv");
 cfg_dir = fullfile(d0, "link_budget_config");
 cfg_files = fullfile(cfg_dir, lb_cfg + "_rev1.csv");
 ga_settings = fullfile(d0, "ga_settings_rev1.csv");
 ps_file = fullfile(d0, "pipeline_settings_rev1.csv");
 lists = fullfile(d0, ["gmf_exclusions_rev1.csv"; "gmf_shared_locations_rev1.csv"]);
-ps = retune_pipeline_settings_rev1(app, ps_file);
+ps = retune_pipeline_settings_rev1([], ps_file);
 
 rel = @(p) erase(string(p), work + filesep);
 variant = ps.sync_variant;
-code = @(name) fullfile(code_root, "src", "pipeline", name + ".m");
-pins = opts.deps_csv;
+% Step code in each stage hash: the files when running from source; in the
+% compiled app, the build's commits stand in for them (in_hash).
+code = @(name) code_file(deployed, code_root, name);
+in_hash = @(work_, files, settings) stage_inputs_hash(work_, files, settings, deployed, deps, code_commit);
 cache = fullfile(work, "data", "link_budget", "cache");
 
 % ---- 1. Clean GMF ----------------------------------------------------------
@@ -175,7 +191,7 @@ if isfinite(ps.optional_in_db)
 end
 
 % ---- 3. Plans, with blockers added in rounds ------------------------------------
-settings = read_ga_settings_rev1(app, ga_settings);
+settings = read_ga_settings_rev1([], ga_settings);
 b_lo = str2double(settings.value(settings.setting == ps.step1_phase + "_to_lo_mhz"));    % blockers move into the step-1 band
 b_hi = str2double(settings.value(settings.setting == ps.step1_phase + "_to_hi_mhz"));
 if isempty(b_lo) || isempty(b_hi) || isnan(b_lo) || isnan(b_hi)
@@ -184,20 +200,20 @@ end
 h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
     code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], struct(states=states));
 m3 = fullfile(rev_dir, "stage_3_plans.csv");
-if ~opts.force && stage_up_to_date_rev1(app, m3, h3)
+if ~opts.force && stage_up_to_date_rev1([], m3, h3)
     retune_say_rev1(app, "Step 3_plans: inputs unchanged, skipped");
 else
     blockers = table(strings(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["radar_id", "to_lo_mhz", "to_hi_mhz"]);
     for round_k = 1:ps.max_blocker_rounds + 1
         retune_say_rev1(app, "Step 3: plan round " + round_k + " (" + height(blockers) + " blockers added to step 1)");
-        run_dir = retune_step3_staged_rev1(app, lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
+        run_dir = retune_step3_staged_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
             step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, extra_step1=blockers, label="_round" + round_k, ...
             soft_eval_file=soft, soft_mhz=ps.optional_separation_mhz, out_root=d3, lb_label=rel(lb), soft_label=rel(soft));
         kept = readtable(fullfile(run_dir, "kept_" + run_name(run_dir) + ".csv"), TextType="string");
         if height(kept) == 0 || round_k > ps.max_blocker_rounds
             break
         end
-        ud = retune_step3_unblock_rev1(app, lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
+        ud = retune_step3_unblock_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
             phase=ps.unblock_phase, blocker_families=ps.blocker_families, blocker_phases=ps.blocker_phases, ...
             whatif_bands_mhz=ps.whatif_bands_mhz, out_root=d3, lb_label=rel(lb));
         U = readtable(fullfile(ud, "unblock_" + run_name(ud) + ".csv"), TextType="string");
@@ -212,7 +228,7 @@ else
     end
     final = run_name(run_dir);
     outs = string(fullfile(run_dir, {dir(fullfile(run_dir, "*.csv")).name}))';
-    stage_record_rev1(app, m3, h3, rel(outs));
+    stage_record_rev1([], m3, h3, rel(outs));
     writelines(final, fullfile(rev_dir, "final_plan_run.txt"));
 end
 
@@ -233,10 +249,29 @@ end
 
 % ---- local helpers ---------------------------------------------------------------
 
-function call(fn, app, env, v)
+function call(fn, app, env, v) %#ok<INUSL> app only for progress lines
 % Call a step function with the struct fields as name-value arguments.
+% Steps run headless ([]); progress goes through retune_say_rev1.
 args = namedargs2cell(v);
-fn(app, env, args{:});
+fn([], env, args{:});
+end
+
+function f = code_file(deployed, code_root, name)
+% A step's code file (running from source); none in the compiled app.
+if deployed
+    f = strings(0, 1);
+else
+    f = fullfile(code_root, "src", "pipeline", name + ".m");
+end
+end
+
+function h = stage_inputs_hash(work, files, settings, deployed, deps, code_commit)
+% Stage hash: input files plus settings; in the compiled app, the build's
+% commits (pipeline code and every dependency) are added to the settings.
+if deployed
+    settings.build_commits = [code_commit; deps.name + "@" + deps.commit];
+end
+h = in_hash_files(work, files, settings);
 end
 
 function s = merge(a, b)
@@ -246,7 +281,7 @@ end
 s = a;
 end
 
-function h = in_hash(work, files, settings)
+function h = in_hash_files(work, files, settings)
 % Hash of the input files' bytes plus the stage settings, with paths made
 % relative to the work folder so the hash is the same on every machine.
 names = fieldnames(settings);
@@ -262,7 +297,7 @@ end
 function stage(app, work, name, h, folder, force, fn, must_exist)
 % Run fn unless the stage already ran with the same inputs; record its CSV outputs.
 m = fullfile(fileparts(folder), "stage_" + name + ".csv");
-if ~force && stage_up_to_date_rev1(app, m, h)
+if ~force && stage_up_to_date_rev1([], m, h)
     retune_say_rev1(app, "Step " + name + ": inputs unchanged, skipped");
     return
 end
@@ -278,7 +313,7 @@ outs = outs(isfile(outs) & endsWith(outs, ".csv"));
 if ~isfile(must_exist)
     error("retune:pipeline", "Step %s didn't write %s.", name, must_exist);
 end
-stage_record_rev1(app, m, h, erase(unique([outs; must_exist]), work + filesep));
+stage_record_rev1([], m, h, erase(unique([outs; must_exist]), work + filesep));
 end
 
 function f = split_files(main, variant)
