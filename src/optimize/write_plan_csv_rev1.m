@@ -59,6 +59,7 @@ P = P(:, ["radar_id", "moving", "current_freq_mhz", "new_freq_mhz", "moved", "n_
 C = s.rows;
 C.pass = double(C.pass);
 C.fixed_only = double(C.fixed_only);
+C.same_radar = double(C.same_radar);
 
 write_atomic(P, plan_file);
 write_atomic(C, check_file);

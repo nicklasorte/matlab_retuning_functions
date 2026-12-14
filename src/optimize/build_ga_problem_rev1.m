@@ -7,7 +7,10 @@ function P = build_ga_problem_rev1(app, radars, edges)
 %   radars  table, one row per radar record (a two-frequency radar is two
 %           records, linked by its pair-offset edge): radar_id, moving
 %           (logical), current_freq_mhz, candidates_mhz (cell; a fixed
-%           radar has one candidate, its current frequency)
+%           radar has one candidate, its current frequency). Optional
+%           radar_group: records with the same value are one radar (the
+%           two records of a two-frequency radar); they switch together,
+%           so no ghost copy links them (Nick, December 13, 2026).
 %   edges   table of directed required separations: tx, rx (radar_id),
 %           required_mhz (from the link budget CSV; no row means 0 MHz)
 %
@@ -57,6 +60,12 @@ for k = 1:n
     end
 end
 
+if ismember("radar_group", radars.Properties.VariableNames)
+    grp = findgroups(radars.radar_group);
+else
+    grp = (1:n)';
+end
+
 % Nodes: radars 1..n, then one ghost per moving radar.
 mov = find(moving);
 ghost_of = zeros(n, 1);
@@ -82,6 +91,10 @@ eb = [nb; nb; ghost_or_nan(ghost_of, nb); ghost_or_nan(ghost_of, nb)];
 er = [nr; nr; nr; nr];
 valid = ~isnan(ea) & ~isnan(eb);
 ea = ea(valid); eb = eb(valid); er = er(valid);
+% Records of one radar switch together: drop ghost copies between them.
+node_grp = grp(radar_of_node);
+same_radar_ghost = (ea > n | eb > n) & node_grp(ea) == node_grp(eb);
+ea = ea(~same_radar_ghost); eb = eb(~same_radar_ghost); er = er(~same_radar_ghost);
 % The first block always holds; copies hold only where the replaced end moves.
 is_moving_node = false(n_nodes, 1);
 is_moving_node(mov) = true;

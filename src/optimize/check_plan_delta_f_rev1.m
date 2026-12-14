@@ -6,7 +6,9 @@ function s = check_plan_delta_f_rev1(app, radars, edges, new_freq_mhz)
 %   one directed row at a time. It shares no code with the GA's folded
 %   edges (build_ga_problem_rev1), so it is an independent second check.
 %
-%   radars        table: radar_id, moving, current_freq_mhz
+%   radars        table: radar_id, moving, current_freq_mhz; optional
+%                 radar_group (records with the same value are one radar,
+%                 which switches all its frequencies together)
 %   edges         table: tx, rx (radar_id), required_mhz (one row per
 %                 directed pair from the link budget; no row means 0 MHz)
 %   new_freq_mhz  new frequency per radar row; a fixed radar must keep its
@@ -19,7 +21,9 @@ function s = check_plan_delta_f_rev1(app, radars, edges, new_freq_mhz)
 %     sep_tx_cur_rx_new_mhz  |current_tx - new_rx|  (tx moves; else NaN)
 %   min_sep_mhz is the smallest of them, margin_mhz = min_sep_mhz -
 %   required_mhz, and the row passes when margin_mhz >= 0 (exactly equal
-%   is clear). Rows between two fixed radars can't change: they are
+%   is clear). Rows between two records of one radar (same radar_group)
+%   check new against new only, since the records switch together
+%   (same_radar). Rows between two fixed radars can't change: they are
 %   flagged fixed_only and reported, not counted against the plan.
 %
 %   s fields: rows (table, one row per edge, with radar_id values for tx
@@ -61,21 +65,30 @@ if any(t == r)
     error("retune:planCheck", "%d delta F rows go from a radar to itself.", sum(t == r));
 end
 
+if ismember("radar_group", radars.Properties.VariableNames)
+    grp = findgroups(radars.radar_group);
+else
+    grp = (1:n)';
+end
+same_radar = grp(t) == grp(r);
 req = edges.required_mhz;
 sep_new = abs(new_freq_mhz(t) - new_freq_mhz(r));
 sep_tn_rc = abs(new_freq_mhz(t) - cur(r));
 sep_tn_rc(~moving(r)) = NaN;
 sep_tc_rn = abs(cur(t) - new_freq_mhz(r));
 sep_tc_rn(~moving(t)) = NaN;
+sep_tn_rc(same_radar) = NaN;               % switch together: new against new only
+sep_tc_rn(same_radar) = NaN;
 min_sep = min([sep_new, sep_tn_rc, sep_tc_rn], [], 2, "omitnan");
 margin = min_sep - req;
 pass = margin >= 0;
 fixed_only = ~moving(t) & ~moving(r);
 
 rows = table(edges.tx, edges.rx, req, new_freq_mhz(t), new_freq_mhz(r), cur(t), cur(r), ...
-    sep_new, sep_tn_rc, sep_tc_rn, min_sep, margin, pass, fixed_only, ...
+    sep_new, sep_tn_rc, sep_tc_rn, min_sep, margin, pass, fixed_only, same_radar, ...
     VariableNames=["tx", "rx", "required_mhz", "new_tx_mhz", "new_rx_mhz", "current_tx_mhz", "current_rx_mhz", ...
-    "sep_new_mhz", "sep_tx_new_rx_cur_mhz", "sep_tx_cur_rx_new_mhz", "min_sep_mhz", "margin_mhz", "pass", "fixed_only"]);
+    "sep_new_mhz", "sep_tx_new_rx_cur_mhz", "sep_tx_cur_rx_new_mhz", "min_sep_mhz", "margin_mhz", "pass", "fixed_only", ...
+    "same_radar"]);
 
 chk = ~fixed_only;
 idx = [t(chk); r(chk)];
