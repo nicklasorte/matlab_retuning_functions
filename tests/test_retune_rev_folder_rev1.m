@@ -1,7 +1,8 @@
 classdef test_retune_rev_folder_rev1 < matlab.unittest.TestCase
     %TEST_RETUNE_REV_FOLDER_REV1 A rev folder names its run: rev<N> holds
-    %   gmf_rev<N>.xlsx and inputs_rev<N>.xlsx; outputs go in the folder,
-    %   caches in retune_cache beside it.
+    %   gmf_rev<N>.xlsx and inputs_rev<N>.xlsx, and everything the run
+    %   writes goes inside it: outputs, caches (retune_cache), and code
+    %   (external).
 
     methods (TestClassSetup)
         function add_paths(testCase)
@@ -29,8 +30,8 @@ classdef test_retune_rev_folder_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(r.gmf_xlsx, fullfile(d, "gmf_rev7.xlsx"));
             testCase.verifyEqual(r.inputs_xlsx, fullfile(d, "inputs_rev7.xlsx"));
             testCase.verifyEqual(r.rev_dir, d);
-            testCase.verifyEqual(r.work_root, tmp);
-            testCase.verifyEqual(r.cache_dir, fullfile(tmp, "retune_cache"));
+            testCase.verifyEqual(r.work_root, d);
+            testCase.verifyEqual(r.cache_dir, fullfile(d, "retune_cache"));
         end
 
         function capitalRevAndTrailingSeparator(testCase)
