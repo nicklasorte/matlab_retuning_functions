@@ -22,21 +22,36 @@ holds the two Excel files that aren't in this repo, named for the rev:
   `retune_pipeline_settings_rev1` lists), `gmf_exclusions`, and
   `gmf_shared_locations` (GMF review lists).
 
-Everything the run writes goes in the rev folder: the downloaded code
-(`external`), the outputs, the path loss and gain caches (`retune_cache`),
-the stage records, and a run log. Only terrain tiles go to the machine-wide
-terrain cache (`C:\propagation_cache\matlab_itm` on Windows,
-`~/.matlab_itm` elsewhere, or `MATLAB_ITM_CACHE`).
+The rev folder gets the outputs, the stage records, and a run log. By
+default the downloaded code (`external`) and the path loss and gain caches
+(`retune_cache`) go there too, and terrain tiles go to the machine-wide
+matlab_itm cache (`C:\propagation_cache\matlab_itm` on Windows,
+`~/.matlab_itm` elsewhere). The code, cache, and terrain folders can each
+be moved and shared by every rev (settings below). Caches are keyed by
+their inputs, so a new rev reuses every path it shares with an earlier one.
 
 **With MATLAB R2025b** (Mapping, Parallel Computing, and Signal Processing
 toolboxes, and access to GitHub):
 
 1. Download only
    [`run_retune_rev1.m`](https://github.com/nicklasorte/matlab_retuning_functions/blob/main/run_retune_rev1.m).
-1. Set `rev_folder`, `states`, and `workers` at the top.
+1. Set the settings at the top:
+
+   | Setting | What it sets |
+   | --- | --- |
+   | `rev_folder` | The rev folder |
+   | `states` | `"all"`, or two-letter states (`"CA,NV"`) |
+   | `workers` | Parallel pool size; 0 for none |
+   | `code_folder` | Where the code repos are downloaded; `""` for `<rev_folder>\external` |
+   | `terrain_folder` | Where terrain tiles go; `""` for the matlab_itm cache |
+   | `cache_folder` | Path loss and gain caches, shareable by every rev; `""` for `<rev_folder>\retune_cache` |
+   | `pipeline_ref` | The pipeline code commit; `"main"` for the newest |
+
 1. Run it. It downloads this repo at `pipeline_ref`, and the pipeline
    downloads the other code repos at their pinned commits
-   (`config/pipeline_dependencies_rev1.csv`).
+   (`config/pipeline_dependencies_rev1.csv`). A repo already at its pin
+   isn't downloaded or opened again: its commit is read from its `.git`
+   files, which is fast on a network drive.
 
 **With only the MATLAB Runtime** (a server), use the compiled app:
 
