@@ -72,6 +72,24 @@ classdef test_write_plan_csv_rev1 < matlab.unittest.TestCase
             testCase.verifyFalse(isfile(out));
         end
 
+        function placementNeverOverwrites(testCase)
+            % RT-16: with the up-front existence check defeated (isfile
+            % shadowed to return false), the placement itself must refuse
+            % an existing plan file and keep its content.
+            out = fullfile(testCase.folder, "plan_race.csv");
+            fid = fopen(out, "w");
+            fprintf(fid, "keep");
+            fclose(fid);
+            shadow = fullfile(testCase.folder, "shadow_isfile");
+            mkdir(shadow);
+            fid = fopen(fullfile(shadow, "isfile.m"), "w");
+            fprintf(fid, "function tf = isfile(varargin)\ntf = false;\nend\n");
+            fclose(fid);
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(shadow));
+            testCase.verifyError(@() write_plan_csv_rev1([], testCase.s, out), "retune:planCsv");
+            testCase.verifyEqual(fileread(out), 'keep');
+        end
+
         function noTempFilesLeft(testCase)
             out = fullfile(testCase.folder, "plan_tmp.csv");
             write_plan_csv_rev1([], testCase.s, out);

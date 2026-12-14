@@ -68,6 +68,32 @@ classdef test_ga_order_seed_select_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(O.v, [1; 1; 1; 2; 2]);
         end
 
+        function orderPinsRowsAndColumnOne(testCase)
+            % RT-14 laydown, chosen so edge input order differs from the
+            % old check order and a mover sits second in a pair.
+            % Radar 1 fixed 2850, radars 2 and 3 move (2750, 2760; cand
+            % 2800:10:2900), radar 4 fixed 2870. Rows 1->2 10, 1->3 20,
+            % 4->3 30. GA edges {1,2} 10, {1,3} 20, {3,4} 30 (ghost copies
+            % are fixed-only). Degree + 1: F1 3, M2 2, M3 3, F4 2.
+            % Alphabetical F0001, F0004, M0002, M0003; stable by degree:
+            % F0001, M0003, F0004, M0002 (positions 1-4).
+            % Check order by (first, second) positions: {1,3} (1,2),
+            % {1,2} (1,4), {3,4} (2,3) -> first [1;1;3], second [3;2;4],
+            % req [20;10;30]. Column 1 is the mover: v [3;2;3].
+            % Group sizes [2;1;0;0].
+            c = (2800:10:2900)';
+            radars = table((1:4)', [false; true; true; false], [2850; 2750; 2760; 2870], {2850; c; c; 2870}, ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            edges = table([1; 1; 4], [2; 3; 3], [10; 20; 30], VariableNames=["tx", "rx", "required_mhz"]);
+            O = ga_order_rev1([], build_ga_problem_rev1([], radars, edges));
+            testCase.verifyEqual(O.name, ["F0001"; "M0003"; "F0004"; "M0002"]);
+            testCase.verifyEqual(O.first, [1; 1; 3]);
+            testCase.verifyEqual(O.second, [3; 2; 4]);
+            testCase.verifyEqual(O.req, [20; 10; 30]);
+            testCase.verifyEqual(O.v, [3; 2; 3]);
+            testCase.verifyEqual(O.grp_end - O.grp_start + 1, [2; 1; 0; 0]);
+        end
+
         function candidatesHighToLow(testCase)
             % Movers: 2820, 2810, 2800. Fixed radar and ghosts: one value.
             O = ga_order_rev1([], testCase.P);

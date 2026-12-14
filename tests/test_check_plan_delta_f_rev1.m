@@ -133,6 +133,31 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
                 "retune:planCheck");
         end
 
+        function duplicateRadarIdErrors(testCase)
+            % RT-10: records [1; 1; 2] would be matched to the first record
+            % only, so the second record's separations would go unchecked.
+            r = table([1; 1; 2], [true; true; false], [2750; 2760; 2850], ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz"]);
+            e = table([1; 2], [2; 1], [20; 20], VariableNames=["tx", "rx", "required_mhz"]);
+            testCase.verifyError(@() check_plan_delta_f_rev1([], r, e, [2800; 2850; 2850]), "retune:planCheck");
+        end
+
+        function singleFixedOnlyRow(testCase)
+            % RT-11: one row between two fixed radars (2800 and 2805 MHz,
+            % needs 10): today's shortfall is reported, nothing is checked
+            % against the plan. n_checked 0, n_fixed_only_fail 1,
+            % all_pass true (no plan rows), min_margin_mhz NaN, and both
+            % radars have n_rows 0.
+            r = table([1; 2], [false; false], [2800; 2805], VariableNames=["radar_id", "moving", "current_freq_mhz"]);
+            e = table(1, 2, 10, VariableNames=["tx", "rx", "required_mhz"]);
+            s = check_plan_delta_f_rev1([], r, e, [2800; 2805]);
+            testCase.verifyEqual(s.n_checked, 0);
+            testCase.verifyEqual(s.n_fixed_only_fail, 1);
+            testCase.verifyTrue(s.all_pass);
+            testCase.verifyEqual(s.min_margin_mhz, NaN);
+            testCase.verifyEqual(s.radars.n_rows, [0; 0]);
+        end
+
         function fixedRadarMustNotMove(testCase)
             testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, testCase.edges, ...
                 [2900; 2800; 2851; 2855]), "retune:planCheck");

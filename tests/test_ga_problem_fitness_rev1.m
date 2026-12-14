@@ -39,6 +39,20 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() build_ga_problem_rev1([], testCase.radars, e), "retune:gaProblem");
         end
 
+        function emptyEdgesError(testCase)
+            % RT-11: no edges at all is an input error with a retune: id.
+            e = testCase.edges([], :);
+            testCase.verifyError(@() build_ga_problem_rev1([], testCase.radars, e), "retune:gaProblem");
+        end
+
+        function repeatedCandidateErrors(testCase)
+            % RT-15: a candidate listed twice (2810, 2810, 2800) would make
+            % new and old selection disagree on what a duplicate plan is.
+            r = testCase.radars;
+            r.candidates_mhz{1} = [2810; 2810; 2800];
+            testCase.verifyError(@() build_ga_problem_rev1([], r, testCase.edges), "retune:gaProblem");
+        end
+
         function sameRadarRecordsSkipGhostCopies(testCase)
             % Radars 1 and 2 are the two records of one radar (radar_group
             % 10), both moving (current 2750 and 2760 MHz), pair offset
