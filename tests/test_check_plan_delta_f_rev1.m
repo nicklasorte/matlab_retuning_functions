@@ -81,6 +81,26 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(R.pass, [false; false; true; true]);
         end
 
+        function sameRadarRecordsNewToNewOnly(testCase)
+            % Records 1 and 2 of one radar (radar_group 10), current 2750
+            % and 2760 MHz, pair offset 1->2 15 MHz. New: 2770 and 2790.
+            % They switch together, so only new-new counts: |2770-2790| =
+            % 20 >= 15, margin 5, pass; the any-order columns are NaN.
+            % Without radar_group the row also checks new 2770 against
+            % current 2760: 10 < 15, margin -5, fail.
+            r = table([1; 2], [true; true], [2750; 2760], [10; 10], ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "radar_group"]);
+            e = table(1, 2, 15, VariableNames=["tx", "rx", "required_mhz"]);
+            s = check_plan_delta_f_rev1([], r, e, [2770; 2790]);
+            testCase.verifyEqual(s.rows.margin_mhz, 5);
+            testCase.verifyTrue(s.rows.same_radar);
+            testCase.verifyEqual([s.rows.sep_tx_new_rx_cur_mhz, s.rows.sep_tx_cur_rx_new_mhz], [NaN NaN]);
+            testCase.verifyTrue(s.all_pass);
+            s0 = check_plan_delta_f_rev1([], removevars(r, "radar_group"), e, [2770; 2790]);
+            testCase.verifyEqual(s0.rows.margin_mhz, -5);
+            testCase.verifyFalse(s0.all_pass);
+        end
+
         function fixedRadarMustNotMove(testCase)
             testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, testCase.edges, ...
                 [2900; 2800; 2851; 2855]), "retune:planCheck");

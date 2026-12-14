@@ -29,6 +29,28 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function sameRadarRecordsSkipGhostCopies(testCase)
+            % Radars 1 and 2 are the two records of one radar (radar_group
+            % 10), both moving (current 2750 and 2760 MHz), pair offset
+            % 1->2 10 MHz. Radar 3 is fixed at 2850 MHz; 1->3 40 MHz.
+            % The two records switch together (Nick, December 13, 2026), so
+            % no ghost copy between them: GA edges {1,2} 10, {1,3} 40 -> 2;
+            % fixed list {g1,3} 40 only (no {g1,g2}).
+            % Without radar_group: GA edges {1,2}, {1,3}, {g1,2}, {1,g2}
+            % -> 4; fixed list {g1,3}, {g1,g2} -> 2.
+            c = (2800:10:2900)';
+            r = table((1:3)', [true; true; false], [2750; 2760; 2850], {c; c; 2850}, [10; 10; 30], ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz", "radar_group"]);
+            e = table([1; 1], [2; 3], [10; 40], VariableNames=["tx", "rx", "required_mhz"]);
+            P = build_ga_problem_rev1([], r, e);
+            testCase.verifyEqual(height(P.edges), 2);
+            testCase.verifyEqual(sort(P.edges.required_mhz)', [10 40]);
+            testCase.verifyEqual(height(P.fixed_edges), 1);
+            P0 = build_ga_problem_rev1([], removevars(r, "radar_group"), e);
+            testCase.verifyEqual(height(P0.edges), 4);
+            testCase.verifyEqual(height(P0.fixed_edges), 2);
+        end
+
         function ghostNodesForAnyOrder(testCase)
             % 3 radars + 2 ghosts (current frequencies of the 2 movers) = 5
             % nodes; ghosts are fixed at 2750 and 2760 MHz.
