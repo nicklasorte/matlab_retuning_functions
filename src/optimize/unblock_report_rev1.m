@@ -20,8 +20,13 @@ function T = unblock_report_rev1(app, radars, edges, stuck_groups, opts)
 %     blocker_moves  one row per blocker (a fixed radar that rules out
 %                    some of the stuck radar's channels; the n_blockers
 %                    that rule out the most) that has candidates in
-%                    blocker_candidates_mhz: that blocker also moves, and
-%                    the phase is searched again (solve_exact_rev1).
+%                    blocker_candidates_mhz: that blocker moves in an
+%                    earlier step, and the phase is searched again
+%                    (solve_exact_rev1). In the same step it couldn't
+%                    help: under any-order switching its old frequency
+%                    still counts until it switches. So its old frequency
+%                    is dropped, and its new channel must clear everyone's
+%                    current and new frequencies.
 %     band           one row per band in bands_mhz: the stuck radar's
 %                    records take that band's candidates instead, and the
 %                    phase is searched again.
@@ -116,7 +121,13 @@ for gi = 1:numel(stuck_groups)    % one stuck radar at a time; built-ins conside
         R2 = R;
         R2.moving(f) = true;
         R2.candidates_mhz{f} = alt{f}(:);
-        S = solve_exact_rev1([], build_ga_problem_rev1([], R2, edges), max_nodes=opts.max_nodes, max_seconds=opts.max_seconds);
+        P2 = build_ga_problem_rev1([], R2, edges);
+        % The blocker moves in an earlier step: its old frequency is gone
+        % before this phase, so drop its ghost's edges. Its new channel
+        % still clears everyone's current and new frequencies.
+        gh = find(P2.node_kind == "ghost" & P2.radar_of_node == f);
+        P2.edges = P2.edges(~ismember(P2.edges.node_a, gh) & ~ismember(P2.edges.node_b, gh), :);
+        S = solve_exact_rev1([], P2, max_nodes=opts.max_nodes, max_seconds=opts.max_seconds);
         out = [out; one_row(g, name, "blocker_moves", ids(f), S.status, S.status == "solved", NaN, "")]; %#ok<AGROW>
     end
 
