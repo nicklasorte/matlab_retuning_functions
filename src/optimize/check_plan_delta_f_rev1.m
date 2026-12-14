@@ -1,0 +1,96 @@
+function s = check_plan_delta_f_rev1(app, radars, edges, new_freq_mhz)
+%check_plan_delta_f_rev1  Final check of a frequency plan against every directed delta F row.
+%
+%   s = check_plan_delta_f_rev1(app, radars, edges, new_freq_mhz) checks a
+%   finished plan directly against the link budget's required separations,
+%   one directed row at a time. It shares no code with the GA's folded
+%   edges (build_ga_problem_rev1), so it is an independent second check.
+%
+%   radars        table: radar_id, moving, current_freq_mhz
+%   edges         table: tx, rx (radar_id), required_mhz (one row per
+%                 directed pair from the link budget; no row means 0 MHz)
+%   new_freq_mhz  new frequency per radar row; a fixed radar must keep its
+%                 current frequency
+%
+%   For each row tx->rx the separation is checked three ways, so radars
+%   can switch in any order:
+%     sep_new_mhz            |new_tx - new_rx|
+%     sep_tx_new_rx_cur_mhz  |new_tx - current_rx|  (rx moves; else NaN)
+%     sep_tx_cur_rx_new_mhz  |current_tx - new_rx|  (tx moves; else NaN)
+%   min_sep_mhz is the smallest of them, margin_mhz = min_sep_mhz -
+%   required_mhz, and the row passes when margin_mhz >= 0 (exactly equal
+%   is clear). Rows between two fixed radars can't change: they are
+%   flagged fixed_only and reported, not counted against the plan.
+%
+%   s fields: rows (table, one row per edge, with radar_id values for tx
+%   and rx, frequencies, the three separations, min_sep_mhz, margin_mhz,
+%   pass, fixed_only), radars (radar_id, moving, current_freq_mhz,
+%   new_freq_mhz, n_rows, min_margin_mhz, pass; rows that aren't
+%   fixed-only), n_rows, n_checked, n_fail, n_fixed_only_fail, all_pass,
+%   min_margin_mhz.
+%
+%   Errors: retune:planCheck (wrong length, unknown radar, a fixed radar
+%   moved, a row from a radar to itself).
+%
+%   Built-ins: ismember, min with "omitnan", accumarray (per-radar
+%   summary).
+
+arguments
+    app %#ok<INUSA> kept for the Movelist-style signature
+    radars table
+    edges table
+    new_freq_mhz (:, 1) double
+end
+
+n = height(radars);
+if numel(new_freq_mhz) ~= n
+    error("retune:planCheck", "Got %d new frequencies for %d radars.", numel(new_freq_mhz), n);
+end
+moving = logical(radars.moving);
+cur = radars.current_freq_mhz;
+moved_fixed = ~moving & new_freq_mhz ~= cur;
+if any(moved_fixed)
+    error("retune:planCheck", "Fixed radar(s) given a new frequency: rows %s.", strjoin(string(find(moved_fixed)), ", "));
+end
+[ok_t, t] = ismember(edges.tx, radars.radar_id);
+[ok_r, r] = ismember(edges.rx, radars.radar_id);
+if ~all(ok_t & ok_r)
+    error("retune:planCheck", "%d delta F rows name a radar that isn't in the radar table.", sum(~(ok_t & ok_r)));
+end
+if any(t == r)
+    error("retune:planCheck", "%d delta F rows go from a radar to itself.", sum(t == r));
+end
+
+req = edges.required_mhz;
+sep_new = abs(new_freq_mhz(t) - new_freq_mhz(r));
+sep_tn_rc = abs(new_freq_mhz(t) - cur(r));
+sep_tn_rc(~moving(r)) = NaN;
+sep_tc_rn = abs(cur(t) - new_freq_mhz(r));
+sep_tc_rn(~moving(t)) = NaN;
+min_sep = min([sep_new, sep_tn_rc, sep_tc_rn], [], 2, "omitnan");
+margin = min_sep - req;
+pass = margin >= 0;
+fixed_only = ~moving(t) & ~moving(r);
+
+rows = table(edges.tx, edges.rx, req, new_freq_mhz(t), new_freq_mhz(r), cur(t), cur(r), ...
+    sep_new, sep_tn_rc, sep_tc_rn, min_sep, margin, pass, fixed_only, ...
+    VariableNames=["tx", "rx", "required_mhz", "new_tx_mhz", "new_rx_mhz", "current_tx_mhz", "current_rx_mhz", ...
+    "sep_new_mhz", "sep_tx_new_rx_cur_mhz", "sep_tx_cur_rx_new_mhz", "min_sep_mhz", "margin_mhz", "pass", "fixed_only"]);
+
+chk = ~fixed_only;
+idx = [t(chk); r(chk)];
+m2 = [margin(chk); margin(chk)];
+n_rows = accumarray(idx, 1, [n 1]);
+min_m = accumarray(idx, m2, [n 1], @min, NaN);
+rad = table(radars.radar_id, moving, cur, new_freq_mhz, n_rows, min_m, ~(min_m < 0), ...
+    VariableNames=["radar_id", "moving", "current_freq_mhz", "new_freq_mhz", "n_rows", "min_margin_mhz", "pass"]);
+
+checked_margin = margin(chk);
+if isempty(checked_margin)
+    min_margin = NaN;
+else
+    min_margin = min(checked_margin);
+end
+s = struct(rows=rows, radars=rad, n_rows=height(rows), n_checked=sum(chk), n_fail=sum(chk & ~pass), ...
+    n_fixed_only_fail=sum(fixed_only & ~pass), all_pass=all(pass(chk)), min_margin_mhz=min_margin);
+end
