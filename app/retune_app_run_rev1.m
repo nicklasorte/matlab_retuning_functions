@@ -4,7 +4,9 @@ function result = retune_app_run_rev1(app, s)
 %   result = retune_app_run_rev1(app, s) takes s.rev_folder, s.states
 %   ("all" or "CA,NV"), s.workers (parallel pool size; 0 for none), and
 %   optionally s.code_folder (where code repos are downloaded; default
-%   <rev folder>/external).
+%   <rev folder>/external) and s.cache_folder (path loss and gain caches;
+%   default <rev folder>/retune_cache). Caches are keyed by their inputs,
+%   so revs can share one cache folder and reuse each other's paths.
 %   The rev folder is named rev<N> and holds gmf_rev<N>.xlsx and
 %   inputs_rev<N>.xlsx (retune_rev_folder_rev1). Everything the run writes
 %   goes in the rev folder: outputs, the path loss and gain caches
@@ -47,8 +49,12 @@ code_folder = "";
 if isfield(s, "code_folder")
     code_folder = string(s.code_folder);
 end
+cache_dir = r.cache_dir;
+if isfield(s, "cache_folder") && strlength(string(s.cache_folder)) > 0
+    cache_dir = string(s.cache_folder);
+end
 result = retune_pipeline_rev1(app, gmf_xlsx=r.gmf_xlsx, inputs_xlsx=r.inputs_xlsx, rev=r.rev, states=states, ...
-    work_root=r.work_root, rev_dir=r.rev_dir, cache_dir=r.cache_dir, use_pool=use_pool, code_folder=code_folder);
+    work_root=r.work_root, rev_dir=r.rev_dir, cache_dir=cache_dir, use_pool=use_pool, code_folder=code_folder);
 for line = result.summary(:)'
     retune_say_rev1(app, line);
 end

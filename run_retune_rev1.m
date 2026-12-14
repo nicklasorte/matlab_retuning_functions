@@ -14,7 +14,7 @@
 %   (matlab_retuning_functions at pipeline_ref) and the other code repos at
 %   their pinned commits (external\, or code_folder if you set it), the outputs (inputs, step1, step2,
 %   step3, pipeline_summary.txt), the path loss and gain caches
-%   (retune_cache), and a run log. Terrain tiles go to terrain_folder if you
+%   (retune_cache, or cache_folder if you set it), and a run log. Terrain tiles go to terrain_folder if you
 %   set it, or else to the machine-wide matlab_itm cache
 %   (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain
 %   elsewhere); the first run downloads them, which can take hours and tens
@@ -34,6 +34,7 @@ workers        = 4;               % parallel pool size; 0 for none
 code_folder    = "Z:\Matlab_Repos";  % where the code repos are downloaded; "" for <rev_folder>\external
 terrain_folder = "P:\Matlab_Terrain"; % where terrain tiles are downloaded; "" for the matlab_itm cache
                                   % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
+cache_folder   = "";              % path loss and gain caches, shareable by every rev; "" for <rev_folder>\retune_cache
 pipeline_ref   = "478f51e";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
@@ -62,7 +63,7 @@ end
 code = get_pipeline_code(string(code_folder), pipeline_ref);
 addpath(fullfile(code, "app"), fullfile(code, "src", "pipeline"), fullfile(code, "src", "optimize"));
 retune_app_run_rev1([], struct(rev_folder=string(rev_folder), states=string(states), workers=workers, ...
-    code_folder=string(code_folder)));
+    code_folder=string(code_folder), cache_folder=string(cache_folder)));
 
 function code = get_pipeline_code(code_folder, ref)
 % The pipeline code at ref, in <code_folder>/matlab_retuning_functions:
