@@ -29,6 +29,16 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function badSeparationsFailLoudly(testCase)
+            % RT-05: a NaN or negative required separation is an input
+            % error, not a constraint that never binds.
+            e = testCase.edges;
+            e.required_mhz(1) = NaN;
+            testCase.verifyError(@() build_ga_problem_rev1([], testCase.radars, e), "retune:gaProblem");
+            e.required_mhz(1) = -5;
+            testCase.verifyError(@() build_ga_problem_rev1([], testCase.radars, e), "retune:gaProblem");
+        end
+
         function sameRadarRecordsSkipGhostCopies(testCase)
             % Radars 1 and 2 are the two records of one radar (radar_group
             % 10), both moving (current 2750 and 2760 MHz), pair offset
@@ -89,7 +99,7 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
             P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
             c = P.candidates_mhz;
             pop = [find(c{1} == 2900), find(c{2} == 2800); find(c{1} == 2830), find(c{2} == 2800)];
-            [fit, n_conf] = ga_fitness_rev1(P, pop);
+            [fit, n_conf] = ga_fitness_rev1([], P, pop);
             testCase.verifyEqual(fit, [2; 1]);
             testCase.verifyEqual(n_conf, [0 0; 1 0]);
         end
@@ -99,7 +109,7 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
             P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
             c = P.candidates_mhz;
             pop = [find(c{1} == 2890), find(c{2} == 2860)];   % {1,2} 30 = 30; {1,3} 40 = 40; {2,3} 10 < 15 -> radar 2 conflict
-            [fit, n_conf] = ga_fitness_rev1(P, pop);
+            [fit, n_conf] = ga_fitness_rev1([], P, pop);
             testCase.verifyEqual(n_conf, [0 1]);
             testCase.verifyEqual(fit, 1);
         end
@@ -111,7 +121,7 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
             P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
             P.candidates_mhz{2} = [P.candidates_mhz{2}; 2770];
             pop = [find(P.candidates_mhz{1} == 2900), numel(P.candidates_mhz{2})];
-            [~, n_conf] = ga_fitness_rev1(P, pop);
+            [~, n_conf] = ga_fitness_rev1([], P, pop);
             testCase.verifyEqual(n_conf(2), 1);
         end
 

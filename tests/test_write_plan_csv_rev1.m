@@ -47,6 +47,31 @@ classdef test_write_plan_csv_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(C.margin_mhz, [30; 20; 10; 35; -5]);
         end
 
+        function numbersRoundTripExactly(testCase)
+            % RT-06: required 10.183333333333245 MHz gives margins that need
+            % all 17 significant digits; read back, they must be identical.
+            radars = table([1; 2], [true; false], [2750; 2850], VariableNames=["radar_id", "moving", "current_freq_mhz"]);
+            edges = table(1, 2, 10.183333333333245, VariableNames=["tx", "rx", "required_mhz"]);
+            s2 = check_plan_delta_f_rev1([], radars, edges, [2805.25; 2850]);
+            out = fullfile(testCase.folder, "plan_exact.csv");
+            files = write_plan_csv_rev1([], s2, out);
+            C = readtable(files.check);
+            testCase.verifyEqual(C.margin_mhz, s2.rows.margin_mhz);
+            testCase.verifyEqual(C.required_mhz, 10.183333333333245);
+            P = readtable(files.plan);
+            testCase.verifyEqual(P.new_freq_mhz, [2805.25; 2850]);
+        end
+
+        function noLonePlanFile(testCase)
+            % RT-09: if the check file can't be placed (here it already
+            % exists), the plan file must not be left behind.
+            out = fullfile(testCase.folder, "plan_lone.csv");
+            fid = fopen(fullfile(testCase.folder, "plan_lone_delta_f_check.csv"), "w");
+            fclose(fid);
+            testCase.verifyError(@() write_plan_csv_rev1([], testCase.s, out), "retune:planCsv");
+            testCase.verifyFalse(isfile(out));
+        end
+
         function noTempFilesLeft(testCase)
             out = fullfile(testCase.folder, "plan_tmp.csv");
             write_plan_csv_rev1([], testCase.s, out);

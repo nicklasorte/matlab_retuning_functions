@@ -45,8 +45,9 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(T.margin_mhz, [30; 20; 10; 35; -5]);
             testCase.verifyEqual(T.pass, [true; true; true; true; false]);
             testCase.verifyEqual(T.fixed_only, [false; false; false; false; true]);
-            testCase.verifyEqual(T.sep_tx_new_rx_cur_mhz(3), NaN);
-            testCase.verifyEqual(T.sep_tx_cur_rx_new_mhz(4), NaN);
+            % RT-01: current-frequency terms only when both ends move;
+            % rows 3 and 4 have a fixed end, so both terms are NaN there.
+            testCase.verifyEqual(T{3:4, ["sep_tx_new_rx_cur_mhz", "sep_tx_cur_rx_new_mhz"]}, NaN(2, 2));
             testCase.verifyEqual(s.n_rows, 5);
             testCase.verifyEqual(s.n_checked, 4);
             testCase.verifyEqual(s.n_fail, 0);
@@ -99,6 +100,37 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
             s0 = check_plan_delta_f_rev1([], removevars(r, "radar_group"), e, [2770; 2790]);
             testCase.verifyEqual(s0.rows.margin_mhz, -5);
             testCase.verifyFalse(s0.all_pass);
+        end
+
+        function todaysGapNotCountedAgainstPlan(testCase)
+            % RT-01. Radar 1 moves from 2795 to 2900 MHz; radar 2 is fixed
+            % at 2800 MHz; 10 MHz each way. New against new: |2900-2800| =
+            % 100, margin 90, pass. Today's gap |2795-2800| = 5 < 10 can't
+            % be changed by any plan: reported as pre_existing, not
+            % counted. Expected all_pass true, n_fail 0, n_pre_existing 2.
+            r = table([1; 2], [true; false], [2795; 2800], VariableNames=["radar_id", "moving", "current_freq_mhz"]);
+            e = table([1; 2], [2; 1], [10; 10], VariableNames=["tx", "rx", "required_mhz"]);
+            s = check_plan_delta_f_rev1([], r, e, [2900; 2800]);
+            testCase.verifyTrue(s.all_pass);
+            testCase.verifyEqual(s.n_fail, 0);
+            testCase.verifyEqual(s.rows.margin_mhz, [90; 90]);
+            testCase.verifyEqual(s.rows.today_sep_mhz, [5; 5]);
+            testCase.verifyEqual(s.rows.pre_existing, [true; true]);
+            testCase.verifyEqual(s.n_pre_existing, 2);
+        end
+
+        function nonFiniteInputsError(testCase)
+            % RT-03: a NaN new frequency must not pass. RT-05: a NaN or
+            % negative required separation is an input error.
+            testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, testCase.edges, ...
+                [NaN; 2800; 2850; 2855]), "retune:planCheck");
+            e = testCase.edges;
+            e.required_mhz(2) = NaN;
+            testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, e, [2900; 2800; 2850; 2855]), ...
+                "retune:planCheck");
+            e.required_mhz(2) = -1;
+            testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, e, [2900; 2800; 2850; 2855]), ...
+                "retune:planCheck");
         end
 
         function fixedRadarMustNotMove(testCase)
