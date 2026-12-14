@@ -41,7 +41,7 @@ code_folder    = "Z:\Matlab_Repos";  % where the code repos are downloaded; "" f
 terrain_folder = "P:\Matlab_Terrain"; % where terrain tiles are downloaded; "" for the matlab_itm cache
                                   % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
 cache_folder   = "";              % path loss and gain caches, shareable by every rev; "" for <rev_folder>\retune_cache
-pipeline_ref   = "c41d625";       % pipeline code commit; "main" for the newest
+pipeline_ref   = "e39fcd2";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
 if rev_folder == ""
