@@ -10,7 +10,8 @@ function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
 %   in the exclusion CSV (or the location in the shared-locations CSV),
 %   and run again.
 %
-%   env: work_root (outputs must be under work_root/data).
+%   env: allowed_root (outputs must be under it: the folder that holds the
+%   rev folders).
 %
 %   Built-ins: none beyond the called functions.
 
@@ -27,7 +28,7 @@ end
 
 args = {"exclusion_csv", opts.exclusion_csv, "shared_locations_csv", opts.shared_csv};
 [radars, sites, out_csv] = run_inventory_rev1(app, opts.gmf_xlsx, opts.equip_map, opts.out_folder, ...
-    "run_id", opts.run_id, "allowed_root", fullfile(env.work_root, "data"), args{:});
+    "run_id", opts.run_id, "allowed_root", env.allowed_root, args{:});
 map_png = fullfile(opts.out_folder, "clean_gmf_sites_map_" + opts.run_id + ".png");
 plot_radar_sites_conus_rev1(app, sites, map_png, title_text="Step 1 radar sites (" + opts.run_id + "), lower 48 states");
 out_csv = [out_csv; map_png];

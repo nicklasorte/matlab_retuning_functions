@@ -102,7 +102,7 @@ else
     pins = opts.deps_csv;
 end
 env = struct(work_root=work, ext_root=ext_root, deps=deps, use_pool=opts.use_pool, code_commit=code_commit, ...
-    deployed=deployed);
+    deployed=deployed, allowed_root="");
 
 tag = "rev" + opts.rev;
 rev_dir = fullfile(work, "data", tag);
@@ -112,6 +112,7 @@ if opts.rev_dir ~= ""
         error("retune:pipeline", "rev_dir must be inside work_root (%s): %s", work, rev_dir);
     end
 end
+env.allowed_root = string(fileparts(rev_dir));       % outputs with GMF data stay under the folder that holds the revs
 d1 = fullfile(rev_dir, "step1");
 d2 = fullfile(rev_dir, "step2");
 d3 = fullfile(rev_dir, "step3");

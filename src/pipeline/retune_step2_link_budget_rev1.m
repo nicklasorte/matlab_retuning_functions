@@ -25,8 +25,7 @@ function [out_csv, eval_csv] = retune_step2_link_budget_rev1(app, env, opts)
 %   one I/N criterion for every type pair (the stage checks keep the
 %   configured values). in_kind and notes are written on every row.
 %
-%   env: work_root (outputs under work_root/data), ext_root, deps,
-%   code_commit.
+%   env: allowed_root (outputs must be under it), deps, code_commit.
 %
 %   Built-ins: readtable, ismember, outerjoin, isequaln.
 
@@ -200,7 +199,7 @@ write_table_atomic_rev1(L_in, fullfile(folder_, name_ + "_in_parameters.csv"));
 fprintf("Main CSV: %d columns (of %d); run, systems (%d types), and I/N parameters (%d type pairs) listed once\n", ...
     width(slim), width(out), height(systems), height(L_in));
 out = slim;
-info = write_link_budget_csv_rev1(app, out, evaluated, out_csv, allowed_root=fullfile(env.work_root, "data"));
+info = write_link_budget_csv_rev1(app, out, evaluated, out_csv, allowed_root=env.allowed_root);
 
 eval_csv = replace(out_csv, ".csv", "_evaluated.csv");
 fprintf("Link budget %s: %d evaluated pairs, %d rows above 0 MHz\n", run_id, info.n_evaluated, info.n_rows);
