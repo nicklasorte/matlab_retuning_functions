@@ -54,15 +54,17 @@ if code_folder == ""
     code_folder = fullfile(strip(string(rev_folder), "right", filesep), "external");
 end
 if terrain_folder ~= ""
-    % matlab_itm reads MATLAB_ITM_TERRAIN_DIR for its terrain tiles. Pool
-    % workers copy the environment when they start, so an open pool is
-    % closed and starts again with the new folder.
+    % matlab_itm reads MATLAB_ITM_TERRAIN_DIR for its terrain tiles. A new
+    % pool copies the environment when it starts; an open pool's workers
+    % get it with parfevalOnAll. (Closing the pool instead breaks a batch
+    % job: its workers can't start a new pool.)
     if ~isfolder(terrain_folder)
         mkdir(terrain_folder);
     end
-    if getenv("MATLAB_ITM_TERRAIN_DIR") ~= string(terrain_folder)
-        setenv("MATLAB_ITM_TERRAIN_DIR", string(terrain_folder));
-        delete(gcp("nocreate"));
+    setenv("MATLAB_ITM_TERRAIN_DIR", string(terrain_folder));
+    pool = gcp("nocreate");
+    if ~isempty(pool)
+        wait(parfevalOnAll(pool, @setenv, 0, "MATLAB_ITM_TERRAIN_DIR", string(terrain_folder)));
     end
     fprintf("Terrain tiles: %s\n", terrain_folder);
 end
