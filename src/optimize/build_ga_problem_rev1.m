@@ -49,6 +49,9 @@ end
 if ~all(ok_t & ok_r)
     error("retune:gaProblem", "%d edges name a radar that isn't in the radar table.", sum(~(ok_t & ok_r)));
 end
+if height(edges) == 0
+    error("retune:gaProblem", "The edge table is empty; the GA needs at least one required separation.");
+end
 bad_req = ~isfinite(edges.required_mhz) | edges.required_mhz < 0;
 if any(bad_req)
     error("retune:gaProblem", "%d edges have a NaN, infinite, or negative required separation.", sum(bad_req));
@@ -58,6 +61,9 @@ for k = 1:n
     c = radars.candidates_mhz{k};
     if moving(k) && isempty(c)
         error("retune:gaProblem", "Moving radar %d has no candidate frequencies.", radars.radar_id(k));
+    end
+    if numel(unique(c)) ~= numel(c)
+        error("retune:gaProblem", "Radar %d lists a candidate frequency more than once.", radars.radar_id(k));
     end
     if ~moving(k) && ~(isscalar(c) && c == radars.current_freq_mhz(k))
         error("retune:gaProblem", "Fixed radar %d must have one candidate, its current frequency.", radars.radar_id(k));

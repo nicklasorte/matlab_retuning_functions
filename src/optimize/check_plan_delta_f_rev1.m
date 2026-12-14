@@ -65,14 +65,17 @@ bad_req = ~isfinite(edges.required_mhz) | edges.required_mhz < 0;
 if any(bad_req)
     error("retune:planCheck", "%d delta F rows have a NaN, infinite, or negative required separation.", sum(bad_req));
 end
+if numel(unique(radars.radar_id)) ~= n
+    error("retune:planCheck", "radar_id values must be unique; give each record of a two-frequency radar its own id and a shared radar_group.");
+end
 moving = logical(radars.moving);
 cur = radars.current_freq_mhz;
 moved_fixed = ~moving & new_freq_mhz ~= cur;
 if any(moved_fixed)
     error("retune:planCheck", "Fixed radar(s) given a new frequency: rows %s.", strjoin(string(find(moved_fixed)), ", "));
 end
-[ok_t, t] = ismember(edges.tx, radars.radar_id);
-[ok_r, r] = ismember(edges.rx, radars.radar_id);
+[ok_t, t] = ismember(edges.tx(:), radars.radar_id);
+[ok_r, r] = ismember(edges.rx(:), radars.radar_id);
 if ~all(ok_t & ok_r)
     error("retune:planCheck", "%d delta F rows name a radar that isn't in the radar table.", sum(~(ok_t & ok_r)));
 end
@@ -109,8 +112,8 @@ rows = table(edges.tx, edges.rx, req, new_freq_mhz(t), new_freq_mhz(r), cur(t), 
     "same_radar", "today_sep_mhz", "pre_existing"]);
 
 chk = ~fixed_only;
-idx = [t(chk); r(chk)];
-m2 = [margin(chk); margin(chk)];
+idx = [reshape(t(chk), [], 1); reshape(r(chk), [], 1)];   % column shape even when nothing is checked
+m2 = [reshape(margin(chk), [], 1); reshape(margin(chk), [], 1)];
 n_rows = accumarray(idx, 1, [n 1]);
 min_m = accumarray(idx, m2, [n 1], @min, NaN);
 rad = table(radars.radar_id, moving, cur, new_freq_mhz, n_rows, min_m, ~(min_m < 0), ...
