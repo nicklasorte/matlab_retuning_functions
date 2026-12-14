@@ -14,11 +14,17 @@ function s = check_plan_delta_f_rev1(app, radars, edges, new_freq_mhz)
 %   new_freq_mhz  new frequency per radar row; a fixed radar must keep its
 %                 current frequency
 %
-%   For each row tx->rx the separation is checked three ways, so radars
-%   can switch in any order:
+%   For each row tx->rx the separation is checked so radars can switch in
+%   any order:
 %     sep_new_mhz            |new_tx - new_rx|
-%     sep_tx_new_rx_cur_mhz  |new_tx - current_rx|  (rx moves; else NaN)
-%     sep_tx_cur_rx_new_mhz  |current_tx - new_rx|  (tx moves; else NaN)
+%     sep_tx_new_rx_cur_mhz  |new_tx - current_rx|  (both move; else NaN)
+%     sep_tx_cur_rx_new_mhz  |current_tx - new_rx|  (both move; else NaN)
+%   When one end is fixed, its current frequency is its new one, so only
+%   the new-to-new gap counts; the mover's current frequency against the
+%   fixed radar is today's gap, which no plan can change. Today's gap
+%   |current_tx - current_rx| is reported (today_sep_mhz) and flagged
+%   pre_existing when short, but never counted against the plan
+%   (reviews/red-team/2026-12-13-ga-code.md, RT-01).
 %   min_sep_mhz is the smallest of them, margin_mhz = min_sep_mhz -
 %   required_mhz, and the row passes when margin_mhz >= 0 (exactly equal
 %   is clear). Rows between two records of one radar (same radar_group)
@@ -28,13 +34,14 @@ function s = check_plan_delta_f_rev1(app, radars, edges, new_freq_mhz)
 %
 %   s fields: rows (table, one row per edge, with radar_id values for tx
 %   and rx, frequencies, the three separations, min_sep_mhz, margin_mhz,
-%   pass, fixed_only), radars (radar_id, moving, current_freq_mhz,
+%   pass, fixed_only, same_radar, today_sep_mhz, pre_existing), radars (radar_id, moving, current_freq_mhz,
 %   new_freq_mhz, n_rows, min_margin_mhz, pass; rows that aren't
-%   fixed-only), n_rows, n_checked, n_fail, n_fixed_only_fail, all_pass,
-%   min_margin_mhz.
+%   fixed-only), n_rows, n_checked, n_fail, n_fixed_only_fail,
+%   n_pre_existing, all_pass, min_margin_mhz.
 %
-%   Errors: retune:planCheck (wrong length, unknown radar, a fixed radar
-%   moved, a row from a radar to itself).
+%   Errors: retune:planCheck (wrong length, a NaN or infinite new
+%   frequency, a NaN, infinite, or negative required separation, unknown
+%   radar, a fixed radar moved, a row from a radar to itself).
 %
 %   Built-ins: ismember, min with "omitnan", accumarray (per-radar
 %   summary).
@@ -49,6 +56,14 @@ end
 n = height(radars);
 if numel(new_freq_mhz) ~= n
     error("retune:planCheck", "Got %d new frequencies for %d radars.", numel(new_freq_mhz), n);
+end
+if any(~isfinite(new_freq_mhz))
+    error("retune:planCheck", "New frequency is NaN or infinite for radar row(s) %s.", ...
+        strjoin(string(find(~isfinite(new_freq_mhz))'), ", "));
+end
+bad_req = ~isfinite(edges.required_mhz) | edges.required_mhz < 0;
+if any(bad_req)
+    error("retune:planCheck", "%d delta F rows have a NaN, infinite, or negative required separation.", sum(bad_req));
 end
 moving = logical(radars.moving);
 cur = radars.current_freq_mhz;
@@ -73,22 +88,25 @@ end
 same_radar = grp(t) == grp(r);
 req = edges.required_mhz;
 sep_new = abs(new_freq_mhz(t) - new_freq_mhz(r));
+both_move = moving(t) & moving(r);
 sep_tn_rc = abs(new_freq_mhz(t) - cur(r));
-sep_tn_rc(~moving(r)) = NaN;
+sep_tn_rc(~both_move) = NaN;
 sep_tc_rn = abs(cur(t) - new_freq_mhz(r));
-sep_tc_rn(~moving(t)) = NaN;
+sep_tc_rn(~both_move) = NaN;
 sep_tn_rc(same_radar) = NaN;               % switch together: new against new only
 sep_tc_rn(same_radar) = NaN;
 min_sep = min([sep_new, sep_tn_rc, sep_tc_rn], [], 2, "omitnan");
 margin = min_sep - req;
 pass = margin >= 0;
 fixed_only = ~moving(t) & ~moving(r);
+today_sep = abs(cur(t) - cur(r));
+pre_existing = today_sep < req;
 
 rows = table(edges.tx, edges.rx, req, new_freq_mhz(t), new_freq_mhz(r), cur(t), cur(r), ...
-    sep_new, sep_tn_rc, sep_tc_rn, min_sep, margin, pass, fixed_only, same_radar, ...
+    sep_new, sep_tn_rc, sep_tc_rn, min_sep, margin, pass, fixed_only, same_radar, today_sep, pre_existing, ...
     VariableNames=["tx", "rx", "required_mhz", "new_tx_mhz", "new_rx_mhz", "current_tx_mhz", "current_rx_mhz", ...
     "sep_new_mhz", "sep_tx_new_rx_cur_mhz", "sep_tx_cur_rx_new_mhz", "min_sep_mhz", "margin_mhz", "pass", "fixed_only", ...
-    "same_radar"]);
+    "same_radar", "today_sep_mhz", "pre_existing"]);
 
 chk = ~fixed_only;
 idx = [t(chk); r(chk)];
@@ -105,5 +123,5 @@ else
     min_margin = min(checked_margin);
 end
 s = struct(rows=rows, radars=rad, n_rows=height(rows), n_checked=sum(chk), n_fail=sum(chk & ~pass), ...
-    n_fixed_only_fail=sum(fixed_only & ~pass), all_pass=all(pass(chk)), min_margin_mhz=min_margin);
+    n_fixed_only_fail=sum(fixed_only & ~pass), n_pre_existing=sum(pre_existing), all_pass=all(pass(chk)), min_margin_mhz=min_margin);
 end

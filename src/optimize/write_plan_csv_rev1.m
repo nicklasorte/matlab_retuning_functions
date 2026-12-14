@@ -9,9 +9,13 @@ function files = write_plan_csv_rev1(app, s, out_file, opts)
 %                                   run_id
 %     <out_file>_delta_f_check.csv  one row per directed delta F row, with
 %                                   the three separations, margin, and pass
-%   Each file is written to a temporary name in the same folder and moved
-%   into place atomically, so a reader never sees a partial file. An
-%   existing file is never overwritten.
+%   Numbers are written with 17 significant digits, so they read back
+%   exactly. Both files are first written to temporary names in the same
+%   folder, then each is placed with a hard link that fails if the target
+%   exists (create-if-absent, so an existing file is never overwritten,
+%   even by a writer that appears between the check and the placement). If
+%   the second file can't be placed, the first is removed, so a plan file
+%   never stands alone.
 %
 %   Name-value options: run_id (string, "" by default) copied into the
 %   plan file.
@@ -20,8 +24,9 @@ function files = write_plan_csv_rev1(app, s, out_file, opts)
 %
 %   Errors: retune:planCsv (not a .csv name, file exists, write failed).
 %
-%   Built-ins: writetable, tempname, java.nio.file.Files.move with
-%   ATOMIC_MOVE (MATLAB movefile isn't atomic).
+%   Built-ins: writetable, compose ("%.17g"), tempname,
+%   java.nio.file.Files.createLink (atomic create-if-absent; movefile and
+%   Files.move with ATOMIC_MOVE can replace an existing target).
 
 arguments
     app %#ok<INUSA> kept for the Movelist-style signature
@@ -61,23 +66,40 @@ C.pass = double(C.pass);
 C.fixed_only = double(C.fixed_only);
 C.same_radar = double(C.same_radar);
 
-write_atomic(P, plan_file);
-write_atomic(C, check_file);
+tmp_plan = write_temp(P, folder);
+tmp_check = write_temp(C, folder);
+cleanup = onCleanup(@() delete_if(tmp_plan, tmp_check)); %#ok<NASGU> temporary files go either way
+place(tmp_plan, plan_file);
+try
+    place(tmp_check, check_file);
+catch err
+    delete(plan_file);                         % never leave a plan file without its check
+    rethrow(err);
+end
 files = struct(plan=plan_file, check=check_file);
 end
 
-function write_atomic(T, f)
-[folder, ~] = fileparts(f);
+function tmp = write_temp(T, folder)
+num = varfun(@isnumeric, T, OutputFormat="uniform");
+for v = string(T.Properties.VariableNames(num))    % full precision; built-ins considered: writetable has no precision option
+    T.(v) = compose("%.17g", T.(v));
+end
 tmp = tempname(folder) + ".csv";
+writetable(T, tmp);
+end
+
+function place(tmp, f)
 try
-    writetable(T, tmp);
-    opt = javaArray("java.nio.file.CopyOption", 1);
-    opt(1) = java.nio.file.StandardCopyOption.ATOMIC_MOVE;
-    java.nio.file.Files.move(java.io.File(char(tmp)).toPath(), java.io.File(char(f)).toPath(), opt);
+    java.nio.file.Files.createLink(java.io.File(char(f)).toPath(), java.io.File(char(tmp)).toPath());
 catch err
-    if isfile(tmp)
-        delete(tmp);
+    error("retune:planCsv", "Placing %s failed (it may already exist): %s", f, err.message);
+end
+end
+
+function delete_if(varargin)
+for k = 1:numel(varargin)
+    if isfile(varargin{k})
+        delete(varargin{k});
     end
-    error("retune:planCsv", "Writing %s failed: %s", f, err.message);
 end
 end

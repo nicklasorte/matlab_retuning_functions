@@ -1,7 +1,7 @@
-function [fit, n_conf] = ga_fitness_rev1(P, pop)
+function [fit, n_conf] = ga_fitness_rev1(app, P, pop)
 %ga_fitness_rev1  Vectorized fitness of a population of frequency plans.
 %
-%   [fit, n_conf] = ga_fitness_rev1(P, pop) scores each row of pop
+%   [fit, n_conf] = ga_fitness_rev1(app, P, pop) scores each row of pop
 %   (pop_size-by-n_moving indices into P.candidates_mhz, one column per
 %   moving radar) against every GA edge of P (build_ga_problem_rev1): an
 %   edge conflicts when |f_a - f_b| < required separation (exactly equal is
@@ -13,6 +13,7 @@ function [fit, n_conf] = ga_fitness_rev1(P, pop)
 %   column), sum.
 
 arguments
+    app %#ok<INUSA> kept for the Movelist-style signature
     P (1, 1) struct
     pop (:, :) double {mustBeInteger, mustBePositive}
 end

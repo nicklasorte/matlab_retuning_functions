@@ -49,6 +49,10 @@ end
 if ~all(ok_t & ok_r)
     error("retune:gaProblem", "%d edges name a radar that isn't in the radar table.", sum(~(ok_t & ok_r)));
 end
+bad_req = ~isfinite(edges.required_mhz) | edges.required_mhz < 0;
+if any(bad_req)
+    error("retune:gaProblem", "%d edges have a NaN, infinite, or negative required separation.", sum(bad_req));
+end
 moving = logical(radars.moving);
 for k = 1:n
     c = radars.candidates_mhz{k};
