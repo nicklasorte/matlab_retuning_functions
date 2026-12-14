@@ -1,0 +1,35 @@
+function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
+%retune_step1_clean_gmf_rev1  Step 1: clean the GMF Excel pull into a radar record CSV.
+%
+%   out_csv = retune_step1_clean_gmf_rev1(app, env, gmf_xlsx=...,
+%   equip_map=..., out_folder=..., run_id=..., exclusion_csv=...,
+%   shared_csv=...) calls run_inventory_rev1 (matlab_retuning_linkbudget)
+%   and writes clean_gmf_<run_id>.csv, clean_gmf_sites_<run_id>.csv, and a
+%   site map. If it stops with retune:siteConflicts, pick the records to
+%   keep in the clean_gmf_conflicts_<run_id>.csv it wrote, list the others
+%   in the exclusion CSV (or the location in the shared-locations CSV),
+%   and run again.
+%
+%   env: work_root (outputs must be under work_root/data).
+%
+%   Built-ins: none beyond the called functions.
+
+arguments
+    app
+    env (1, 1) struct
+    opts.gmf_xlsx (1, 1) string
+    opts.equip_map (1, 1) string
+    opts.out_folder (1, 1) string
+    opts.run_id (1, 1) string
+    opts.exclusion_csv (1, 1) string
+    opts.shared_csv (1, 1) string
+end
+
+args = {"exclusion_csv", opts.exclusion_csv, "shared_locations_csv", opts.shared_csv};
+[radars, sites, out_csv] = run_inventory_rev1(app, opts.gmf_xlsx, opts.equip_map, opts.out_folder, ...
+    "run_id", opts.run_id, "allowed_root", fullfile(env.work_root, "data"), args{:});
+map_png = fullfile(opts.out_folder, "clean_gmf_sites_map_" + opts.run_id + ".png");
+plot_radar_sites_conus_rev1(app, sites, map_png, title_text="Step 1 radar sites (" + opts.run_id + "), lower 48 states");
+out_csv = [out_csv; map_png];
+retune_say_rev1(app, sprintf("Step 1: %d records at %d sites", height(radars), height(sites)));
+end

@@ -1,0 +1,319 @@
+function out = retune_pipeline_rev1(app, opts)
+%retune_pipeline_rev1  The whole retuning pipeline, from a GMF Excel file and an inputs workbook to frequency plans.
+%
+%   out = retune_pipeline_rev1(app, gmf_xlsx=..., inputs_xlsx=..., rev=...)
+%   runs every step. run_retune_rev1.m at the repo root is the simple way
+%   to call it.
+%
+%     0. Setup: downloads the dependency repos at their pinned commits
+%        (deps_csv; retune_setup_rev1) into work_root/external.
+%     1. Cleans the GMF records (retune_step1_clean_gmf_rev1).
+%     2. Link budget: pair screen and path loss
+%        (retune_step2_pathloss_rev1), mutual antenna gain
+%        (retune_step2_gain_rev1), worst-case gain for radars that rotate
+%        in step (retune_step2_sync_gain_rev1), and the link budget with
+%        the separation ceiling (retune_step2_link_budget_rev1). A second
+%        link budget at optional_in_db finds the pairs that get the
+%        optional separation.
+%     3. Plans: step1_phase then step2_phase, solved together
+%        (retune_step3_staged_rev1; exact search, GA fallback). If radars
+%        stay stuck, the blockers that would free them
+%        (retune_step3_unblock_rev1, blocker_radar_types only) join step 1
+%        in the step-1 band, and the plan is solved again, up to
+%        max_blocker_rounds times.
+%
+%   Both Excel files are inputs. The inputs workbook has one sheet per
+%   input: radar_systems, tx_emission_masks, rx_selectivity, pair_inputs,
+%   run_settings, gmf_equipment_map (link budget configuration),
+%   ga_settings (phases and bands), pipeline_settings
+%   (retune_pipeline_settings_rev1 lists every row), gmf_exclusions, and
+%   gmf_shared_locations (GMF review lists). The sheets are unpacked, as
+%   text, into work_root/data/rev<rev>/inputs.
+%
+%   Outputs go to work_root/data/rev<rev>/ (step1, step2, step3). Each
+%   stage records a hash of its inputs (input files, settings, pinned
+%   commits, and the step code) in stage_<name>.csv and is skipped on a
+%   rerun when nothing changed. Path loss and gain tables are also cached
+%   across revs (work_root/data/link_budget/cache), so a new GMF file only
+%   computes the paths that are new.
+%
+%   Name-value options:
+%     gmf_xlsx     GMF Excel file (required)
+%     inputs_xlsx  inputs workbook (required)
+%     rev          revision number for the output folder (required)
+%     states       two-letter states, or "all" (required)
+%     work_root    folder for outputs, caches, and dependency repos
+%                  (default: the current folder)
+%     deps_csv     dependency pins (default: this repo's
+%                  config/pipeline_dependencies_rev1.csv)
+%     use_pool     parallel pool for path loss and gain (true)
+%     force        rerun every stage (false)
+%
+%   out: rev_dir, clean_csv, link_budget_csv, plan_step1_csv,
+%   plan_step2_csv, kept_csv, blockers (added to step 1), summary.
+%
+%   Built-ins: the work is in the step functions and the functions they call.
+
+arguments
+    app
+    opts.gmf_xlsx (1, 1) string
+    opts.inputs_xlsx (1, 1) string
+    opts.rev (1, 1) double {mustBeInteger, mustBePositive}
+    opts.states (1, :) string
+    opts.work_root (1, 1) string = string(pwd)
+    opts.deps_csv (1, 1) string = ""
+    opts.use_pool (1, 1) logical = true
+    opts.force (1, 1) logical = false
+end
+
+code_root = string(fileparts(fileparts(fileparts(mfilename("fullpath")))));
+if opts.deps_csv == ""
+    opts.deps_csv = fullfile(code_root, "config", "pipeline_dependencies_rev1.csv");
+end
+work = string(abs_folder(opts.work_root));
+opts.gmf_xlsx = find_input(opts.gmf_xlsx, work, "GMF file");
+opts.inputs_xlsx = find_input(opts.inputs_xlsx, work, "Inputs workbook");
+opts.deps_csv = find_input(opts.deps_csv, work, "Dependency list");
+here = pwd;
+back = onCleanup(@() cd(here));
+cd(work);                                         % stage records are relative to the work folder
+addpath(fullfile(code_root, "src", "pipeline"), fullfile(code_root, "src", "optimize"));
+retune_say_rev1(app, "Setup: downloading the pinned dependency repos");
+ext_root = fullfile(work, "external");
+deps = retune_setup_rev1(app, ext_root, opts.deps_csv);
+env = struct(work_root=work, ext_root=ext_root, deps=deps, use_pool=opts.use_pool, ...
+    code_commit=git_head_commit_rev1(code_root));
+
+tag = "rev" + opts.rev;
+rev_dir = fullfile(work, "data", tag);
+d1 = fullfile(rev_dir, "step1");
+d2 = fullfile(rev_dir, "step2");
+d3 = fullfile(rev_dir, "step3");
+for f = [d1, d2, d3]
+    if ~isfolder(f)
+        mkdir(f);
+    end
+end
+
+% Inputs workbook: one sheet per input, unpacked as text; the stages hash these files.
+d0 = fullfile(rev_dir, "inputs");
+lb_cfg = ["radar_systems"; "tx_emission_masks"; "rx_selectivity"; "pair_inputs"; "run_settings"; "gmf_equipment_map"];
+unpack_workbook_rev1(app, opts.inputs_xlsx, fullfile(d0, "link_budget_config"), lb_cfg, lb_cfg + "_rev1.csv");
+other = ["ga_settings"; "pipeline_settings"; "gmf_exclusions"; "gmf_shared_locations"];
+unpack_workbook_rev1(app, opts.inputs_xlsx, d0, other, other + "_rev1.csv");
+cfg_dir = fullfile(d0, "link_budget_config");
+cfg_files = fullfile(cfg_dir, lb_cfg + "_rev1.csv");
+ga_settings = fullfile(d0, "ga_settings_rev1.csv");
+ps_file = fullfile(d0, "pipeline_settings_rev1.csv");
+lists = fullfile(d0, ["gmf_exclusions_rev1.csv"; "gmf_shared_locations_rev1.csv"]);
+ps = retune_pipeline_settings_rev1(app, ps_file);
+
+rel = @(p) erase(string(p), work + filesep);
+variant = ps.sync_variant;
+code = @(name) fullfile(code_root, "src", "pipeline", name + ".m");
+pins = opts.deps_csv;
+cache = fullfile(work, "data", "link_budget", "cache");
+
+% ---- 1. Clean GMF ----------------------------------------------------------
+clean = fullfile(d1, "clean_gmf_" + tag + ".csv");
+v1 = struct(gmf_xlsx=opts.gmf_xlsx, equip_map=fullfile(cfg_dir, "gmf_equipment_map_rev1.csv"), out_folder=d1, ...
+    run_id=tag, exclusion_csv=lists(1), shared_csv=lists(2));
+h = in_hash(work, [opts.gmf_xlsx; lists; pins; cfg_files; code("retune_step1_clean_gmf_rev1")], v1);
+stage(app, work, "1_clean_gmf", h, d1, opts.force, @() call(@retune_step1_clean_gmf_rev1, app, env, v1), clean);
+
+% States: a list, or every state in the clean records.
+states = opts.states;
+if isscalar(states) && lower(states) == "all"
+    c = readtable(clean, TextType="string", Delimiter=",");
+    states = unique(c.state)';
+    run2 = tag;
+    pieces_states = strings(1, 0);
+else
+    run2 = tag + "_partial_" + strjoin(states, "");
+    pieces_states = states;
+end
+
+% ---- 2. Link budget ------------------------------------------------------------
+pl = fullfile(d2, "step2_pathloss_" + run2 + ".csv");
+v = struct(radar_csv=clean, config_dir=cfg_dir, states=pieces_states, dropped_margin_db=ps.dropped_margin_db, ...
+    cache_dir=fullfile(cache, "pieces"), out_folder=d2, run_id=tag);
+h = in_hash(work, [clean; cfg_files; pins; code("retune_step2_pathloss_rev1")], v);
+stage(app, work, "2a_pathloss", h, d2, opts.force, @() call(@retune_step2_pathloss_rev1, app, env, v), pl);
+
+grid = struct(nexrad_pattern=ps.nexrad_pattern, el_step_deg=ps.gain_el_step_deg, el_round_deg=ps.gain_el_round_deg, ...
+    el_pad_deg=ps.gain_el_pad_deg);
+mg = fullfile(d2, "step2_mag_" + run2 + ".csv");
+v = merge(struct(pathloss_csv=pl, config_dir=cfg_dir, types=ps.gain_types, models=ps.gain_models, ...
+    cache_dir=fullfile(cache, "mag"), out_folder=d2), grid);
+h = in_hash(work, [split_files(pl, variant); cfg_files; pins; code("retune_step2_gain_rev1"); code("retune_gain_grid_rev1")], v);
+stage(app, work, "2b_gain", h, d2, opts.force, @() call(@retune_step2_gain_rev1, app, env, v), mg);
+
+ms = fullfile(d2, "step2_mag_" + run2 + "_" + variant + ".csv");
+v = merge(struct(run_id=run2, out_folder=d2, cache_dir=fullfile(cache, "mag"), sync_types=ps.sync_radar_types, ...
+    off_axis_deg=ps.sync_off_axis_deg, variant=variant, check_type=ps.sync_check_type, check_dbi=ps.sync_check_dbi), grid);
+h = in_hash(work, [split_files(pl, variant); split_files(mg, variant); pins; code("retune_step2_sync_gain_rev1"); code("retune_gain_grid_rev1")], v);
+stage(app, work, "2c_sync_gain", h, d2, opts.force, @() call(@retune_step2_sync_gain_rev1, app, env, v), ms);
+
+cap = "";
+if isfinite(ps.separation_ceiling_mhz)
+    cap = "_cap" + ps.separation_ceiling_mhz;
+end
+lb = fullfile(d2, "link_budget_" + run2 + "_" + variant + cap + ".csv");
+v = struct(radar_csv=clean, config_dir=cfg_dir, out_folder=d2, run_id=run2, states=pieces_states, mag_variant=variant, ...
+    in_db_override=NaN, separation_ceiling_mhz=ps.separation_ceiling_mhz, in_kind=ps.lb_in_kind, notes=ps.lb_notes);
+lb_inputs = [clean; split_files(pl, variant); split_files(ms, variant); cfg_files; pins; code("retune_step2_link_budget_rev1")];
+h = in_hash(work, lb_inputs, v);
+stage(app, work, "2d_link_budget", h, d2, opts.force, @() call(@retune_step2_link_budget_rev1, app, env, v), lb);
+
+soft = "";
+if isfinite(ps.optional_in_db)
+    sfx = "_in" + replace(string(ps.optional_in_db), "-", "m");
+    soft = fullfile(d2, "link_budget_" + run2 + "_" + variant + cap + sfx + "_evaluated.csv");
+    v.in_db_override = ps.optional_in_db;
+    h = in_hash(work, lb_inputs, v);
+    stage(app, work, "2e_link_budget_optional", h, d2, opts.force, @() call(@retune_step2_link_budget_rev1, app, env, v), soft);
+end
+
+% ---- 3. Plans, with blockers added in rounds ------------------------------------
+settings = read_ga_settings_rev1(app, ga_settings);
+b_lo = str2double(settings.value(settings.setting == ps.step1_phase + "_to_lo_mhz"));    % blockers move into the step-1 band
+b_hi = str2double(settings.value(settings.setting == ps.step1_phase + "_to_hi_mhz"));
+if isempty(b_lo) || isempty(b_hi) || isnan(b_lo) || isnan(b_hi)
+    error("retune:pipeline", "The GA settings have no band for phase %s.", ps.step1_phase);
+end
+h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
+    code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], struct(states=states));
+m3 = fullfile(rev_dir, "stage_3_plans.csv");
+if ~opts.force && stage_up_to_date_rev1(app, m3, h3)
+    retune_say_rev1(app, "Step 3_plans: inputs unchanged, skipped");
+else
+    blockers = table(strings(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["radar_id", "to_lo_mhz", "to_hi_mhz"]);
+    for round_k = 1:ps.max_blocker_rounds + 1
+        retune_say_rev1(app, "Step 3: plan round " + round_k + " (" + height(blockers) + " blockers added to step 1)");
+        run_dir = retune_step3_staged_rev1(app, lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
+            step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, extra_step1=blockers, label="_round" + round_k, ...
+            soft_eval_file=soft, soft_mhz=ps.optional_separation_mhz, out_root=d3, lb_label=rel(lb), soft_label=rel(soft));
+        kept = readtable(fullfile(run_dir, "kept_" + run_name(run_dir) + ".csv"), TextType="string");
+        if height(kept) == 0 || round_k > ps.max_blocker_rounds
+            break
+        end
+        ud = retune_step3_unblock_rev1(app, lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
+            phase=ps.unblock_phase, blocker_families=ps.blocker_families, blocker_phases=ps.blocker_phases, ...
+            whatif_bands_mhz=ps.whatif_bands_mhz, out_root=d3, lb_label=rel(lb));
+        U = readtable(fullfile(ud, "unblock_" + run_name(ud) + ".csv"), TextType="string");
+        stuck = contains(U.radar_ids, kept.radar_id);
+        add = unique(U.detail(stuck & U.lever == "blocker_moves" & U.frees & ismember(U.blocker_type, ps.blocker_radar_types)));
+        add = setdiff(add, blockers.radar_id);
+        if isempty(add)
+            break
+        end
+        blockers = [blockers; table(add(:), b_lo * ones(numel(add), 1), b_hi * ones(numel(add), 1), ...
+            VariableNames=blockers.Properties.VariableNames)]; %#ok<AGROW> a few rounds
+    end
+    final = run_name(run_dir);
+    outs = string(fullfile(run_dir, {dir(fullfile(run_dir, "*.csv")).name}))';
+    stage_record_rev1(app, m3, h3, rel(outs));
+    writelines(final, fullfile(rev_dir, "final_plan_run.txt"));
+end
+
+% ---- Summary -------------------------------------------------------------------
+final = strtrim(readlines(fullfile(rev_dir, "final_plan_run.txt"), EmptyLineRule="skip"));
+fd = fullfile(d3, final);
+out = struct(rev_dir=rev_dir, clean_csv=clean, link_budget_csv=lb, ...
+    plan_step1_csv=fullfile(fd, "plan_" + final + "_step1.csv"), plan_step2_csv=fullfile(fd, "plan_" + final + "_step2.csv"), ...
+    kept_csv=fullfile(fd, "kept_" + final + ".csv"), blockers=readtable(fullfile(fd, "extra_step1_" + final + ".csv"), TextType="string"), ...
+    summary=readlines(fullfile(fd, "run_summary.txt"), EmptyLineRule="skip"));
+[~, gname, gext] = fileparts(opts.gmf_xlsx);
+[~, iname, iext] = fileparts(opts.inputs_xlsx);
+writelines(["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; GMF " + gname + gext + "; inputs " + iname + iext + ...
+    "; pipeline code " + extractBefore(env.code_commit + "       ", 8); "final plan: " + final; out.summary], ...
+    fullfile(rev_dir, "pipeline_summary.txt"));
+retune_say_rev1(app, "Done. Final plan: " + rel(fd));
+end
+
+% ---- local helpers ---------------------------------------------------------------
+
+function call(fn, app, env, v)
+% Call a step function with the struct fields as name-value arguments.
+args = namedargs2cell(v);
+fn(app, env, args{:});
+end
+
+function s = merge(a, b)
+for f = string(fieldnames(b))'
+    a.(f) = b.(f);
+end
+s = a;
+end
+
+function h = in_hash(work, files, settings)
+% Hash of the input files' bytes plus the stage settings, with paths made
+% relative to the work folder so the hash is the same on every machine.
+names = fieldnames(settings);
+for k = 1:numel(names)
+    v = settings.(names{k});
+    if isstring(v)
+        settings.(names{k}) = erase(v, work + filesep);
+    end
+end
+h = stage_hash_rev1(file_sha256_rev1([], files), settings);
+end
+
+function stage(app, work, name, h, folder, force, fn, must_exist)
+% Run fn unless the stage already ran with the same inputs; record its CSV outputs.
+m = fullfile(fileparts(folder), "stage_" + name + ".csv");
+if ~force && stage_up_to_date_rev1(app, m, h)
+    retune_say_rev1(app, "Step " + name + ": inputs unchanged, skipped");
+    return
+end
+retune_say_rev1(app, "Step " + name + ": running");
+before = dir(folder);
+fn();
+after = dir(folder);
+new = setdiff(string({after.name}) + "|" + string([after.datenum]), string({before.name}) + "|" + string([before.datenum]));
+names = extractBefore(new, "|");
+names = names(~startsWith(names, "."));
+outs = fullfile(folder, names(:));
+outs = outs(isfile(outs) & endsWith(outs, ".csv"));
+if ~isfile(must_exist)
+    error("retune:pipeline", "Step %s didn't write %s.", name, must_exist);
+end
+stage_record_rev1(app, m, h, erase(unique([outs; must_exist]), work + filesep));
+end
+
+function f = split_files(main, variant)
+% A split CSV and its companion files. Files of the variant (for example
+% the synchronized gain, step2_mag_<run>_<variant>*.csv) share the prefix
+% of the main file, so they are left out unless main is the variant file.
+[folder, name, ext] = fileparts(main);
+f = [main; string(fullfile(folder, {dir(fullfile(folder, name + "_*" + ext)).name}))'];
+f = f(~contains(f, "_sample"));
+if ~contains(name, "_" + variant)
+    f = f(~contains(f, "_" + variant));
+end
+end
+
+function n = run_name(d)
+[~, n] = fileparts(d);
+n = string(n);
+end
+
+function f = find_input(f, work, what)
+% Absolute path of an input file, given relative to the current folder or the work folder.
+if isfile(f)
+    s = dir(f);
+    f = string(fullfile(s(1).folder, s(1).name));
+elseif isfile(fullfile(work, f))
+    f = fullfile(work, f);
+else
+    error("retune:pipeline", "%s not found: %s", what, f);
+end
+end
+
+function f = abs_folder(f)
+if ~isfolder(f)
+    mkdir(f);
+end
+s = dir(f);
+f = s(1).folder;
+end

@@ -1,0 +1,107 @@
+function s = retune_pipeline_settings_rev1(app, file)
+%retune_pipeline_settings_rev1  Read and check the pipeline settings sheet (setting, value).
+%
+%   s = retune_pipeline_settings_rev1(app, file) reads the settings CSV
+%   (read_ga_settings_rev1: every value as text) and returns a struct.
+%   Every setting below is required; there are no defaults in code.
+%
+%   Numbers (Inf and NaN allowed where noted):
+%     separation_ceiling_mhz  ceiling on every required separation (Inf: none)
+%     optional_in_db          I/N for the optional-separation pairs (NaN: none)
+%     optional_separation_mhz optional separation given where the plan can
+%     sync_off_axis_lo_deg, sync_off_axis_hi_deg  off-axis range for radars
+%                             that rotate in step (s.sync_off_axis_deg)
+%     max_blocker_rounds      rounds of adding blockers to step 1
+%     dropped_margin_db       margin for the dropped-pair terrain check
+%     gain_el_step_deg, gain_el_round_deg, gain_el_pad_deg  gain-table grid
+%     sync_check_dbi          expected synchronized gain check (NaN: skip)
+%   Text:
+%     step1_phase, step2_phase, unblock_phase  phase names in the GA settings
+%     nexrad_pattern          antenna pattern key for "nexrad" gain models
+%     sync_variant            file suffix of the synchronized gain
+%     sync_check_type         radar type of the synchronized gain check
+%     lb_in_kind, lb_notes    text written on every link budget row
+%   Lists (";" between items):
+%     blocker_radar_types     radar types that may move as blockers
+%     blocker_band_phases     family=phase: a blocker of that family moves
+%                             into that phase's band (s.blocker_families,
+%                             s.blocker_phases)
+%     whatif_bands_mhz        lo-hi bands tried for a stuck radar (cell)
+%     gain_models             radar type=antenna model (s.gain_types,
+%                             s.gain_models)
+%     sync_radar_types        radar types that rotate in step
+%
+%   Errors: retune:pipelineSettings (a missing row, a number that isn't
+%   one, a badly formed list).
+%
+%   Built-ins: split, strtrim, str2double.
+
+arguments
+    app
+    file (1, 1) string
+end
+
+T = read_ga_settings_rev1(app, file);
+T.setting = strtrim(T.setting);
+T.value = strtrim(fillmissing(T.value, "constant", ""));
+numbers = ["separation_ceiling_mhz", "optional_in_db", "optional_separation_mhz", "sync_off_axis_lo_deg", ...
+    "sync_off_axis_hi_deg", "max_blocker_rounds", "dropped_margin_db", "gain_el_step_deg", "gain_el_round_deg", ...
+    "gain_el_pad_deg", "sync_check_dbi"];
+texts = ["step1_phase", "step2_phase", "unblock_phase", "nexrad_pattern", "sync_variant", "sync_check_type", ...
+    "lb_in_kind", "lb_notes"];
+lists = ["blocker_radar_types", "blocker_band_phases", "whatif_bands_mhz", "gain_models", "sync_radar_types"];
+missing = setdiff([numbers, texts, lists], T.setting, "stable");
+if ~isempty(missing)
+    error("retune:pipelineSettings", "%s is missing these settings: %s.", file, strjoin(missing, ", "));
+end
+get = @(name) T.value(T.setting == name);
+
+s = struct();
+for name = numbers
+    v = get(name);
+    x = str2double(v);
+    if isnan(x) && lower(v) ~= "nan"
+        error("retune:pipelineSettings", "Setting %s isn't a number: %s.", name, v);
+    end
+    s.(name) = x;
+end
+for name = texts
+    s.(name) = get(name);
+end
+s.sync_off_axis_deg = [s.sync_off_axis_lo_deg, s.sync_off_axis_hi_deg];
+s.blocker_radar_types = items(get("blocker_radar_types"), "blocker_radar_types");
+s.sync_radar_types = items(get("sync_radar_types"), "sync_radar_types");
+[s.blocker_families, s.blocker_phases] = pairs(get("blocker_band_phases"), "blocker_band_phases");
+[s.gain_types, s.gain_models] = pairs(get("gain_models"), "gain_models");
+b = items(get("whatif_bands_mhz"), "whatif_bands_mhz");
+s.whatif_bands_mhz = cell(numel(b), 1);
+for k = 1:numel(b)    % a few bands; built-ins considered: split and str2double parse each one
+    lohi = str2double(split(b(k), "-"));
+    if numel(lohi) ~= 2 || any(isnan(lohi)) || lohi(2) < lohi(1)
+        error("retune:pipelineSettings", "whatif_bands_mhz needs lo-hi bands; got %s.", b(k));
+    end
+    s.whatif_bands_mhz{k} = (lohi(1):lohi(2))';
+end
+end
+
+function v = items(text, name)
+v = strtrim(split(text, ";"));
+v = v(v ~= "");
+if isempty(v)
+    error("retune:pipelineSettings", "Setting %s lists nothing.", name);
+end
+end
+
+function [a, b] = pairs(text, name)
+v = items(text, name);
+a = strings(numel(v), 1);
+b = strings(numel(v), 1);
+for k = 1:numel(v)    % a few pairs; built-ins considered: split parses each one
+    ab = strtrim(split(v(k), "="));
+    if numel(ab) ~= 2 || any(ab == "")
+        error("retune:pipelineSettings", "Setting %s needs key=value items; got %s.", name, v(k));
+    end
+    a(k) = ab(1);
+    b(k) = ab(2);
+end
+end

@@ -1,0 +1,84 @@
+function deps = retune_setup_rev1(app, ext_root, deps_csv)
+%retune_setup_rev1  Download the pipeline's dependency repos at their pinned commits and add them to the path.
+%
+%   deps = retune_setup_rev1(app, ext_root, deps_csv) reads the dependency
+%   list (read_dependencies_rev1: name, url, ref, paths), clones each repo
+%   into ext_root/<name> if it isn't there, moves it to the pinned commit
+%   (a local pin_<ref> branch), checks it, and adds its listed folders
+%   (";" between them) to the path. Returns the list with a commit column.
+%
+%   Errors: retune:dependency (uncommitted changes in a repo that must
+%   move, or a repo not at its pin after the move).
+%
+%   Built-ins: gitclone, gitrepo, createBranch, switchBranch, fetch. Git is
+%   never run through system().
+
+arguments
+    app
+    ext_root (1, 1) string
+    deps_csv (1, 1) string
+end
+
+if isdeployed
+    deps = table();
+    return
+end
+deps = read_dependencies_rev1(app, deps_csv);
+if ~isfolder(ext_root)
+    mkdir(ext_root);
+end
+deps.commit = strings(height(deps), 1);
+for k = 1:height(deps)    % one repo at a time; built-ins considered: gitclone and gitrepo do each step
+    folder = fullfile(ext_root, deps.name(k));
+    ref = deps.ref(k);
+    if ~isfolder(fullfile(folder, ".git"))
+        retune_say_rev1(app, "Downloading " + deps.name(k));
+        r = clone_with_retry(deps.url(k), folder);
+    else
+        r = gitrepo(folder);
+    end
+    if ~startsWith(r.LastCommit.ID, ref)
+        if ~isempty(r.ModifiedFiles)
+            error("retune:dependency", "%s has uncommitted changes; can't move it to %s.", folder, ref);
+        end
+        pin = "pin_" + ref;
+        try
+            switchBranch(r, pin);
+        catch
+            try
+                createBranch(r, pin, StartPoint=ref);
+            catch
+                fetch(r);
+                createBranch(r, pin, StartPoint=ref);
+            end
+            switchBranch(r, pin);
+        end
+        r = gitrepo(folder);
+    end
+    if ~startsWith(r.LastCommit.ID, ref)
+        error("retune:dependency", "%s is at %s, not the pinned %s.", deps.name(k), extractBefore(r.LastCommit.ID, 8), ref);
+    end
+    deps.commit(k) = extractBefore(r.LastCommit.ID, 8);
+    for p = split(deps.paths(k), ";")'
+        addpath(fullfile(folder, p));
+    end
+end
+end
+
+function r = clone_with_retry(url, folder)
+n_try = 3;
+for t = 1:n_try    % bounded retries
+    try
+        r = gitclone(url, folder);
+        return
+    catch e
+        if isfolder(folder)
+            rmdir(folder, "s");
+        end
+        if t == n_try
+            rethrow(e);
+        end
+        pause(5 * t);
+    end
+end
+end
