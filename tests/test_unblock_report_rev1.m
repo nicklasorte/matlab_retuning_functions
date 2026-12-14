@@ -55,6 +55,23 @@ classdef test_unblock_report_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(s.shortfall_mhz, 5);
         end
 
+        function bindingNamesTheRadarWhenARecordIsBlockedAlone(testCase)
+            % Red team RT-06: record P1 alone is blocked by fixed Q2 (2820,
+            % 60 MHz: every channel in 2800-2840 is within 40 of it, margin
+            % at best |2800 - 2820| - 60 = -40 at 2800 or 2840... the best
+            % is c = 2800 or 2840 with |c - 2820| = 20, margin -40). The pair
+            % offset can't do worse than that, so the binding constraint is
+            % Q2, not "pair offset". Shortfall 40 MHz.
+            c = (2800:2840)';
+            R = table(["P1"; "P2"; "Q2"], [true; true; false], [2700; 2730; 2820], {c; c; 2820}, [7; 7; 9], ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz", "radar_group"]);
+            E = table(["P1"; "P1"], ["Q2"; "P2"], [60; 30], VariableNames=["tx", "rx", "required_mhz"]);
+            T = unblock_report_rev1([], R, E, 7);
+            s = test_unblock_report_rev1.rows_for(T, "shortfall");
+            testCase.verifyEqual(s.shortfall_mhz, 40);
+            testCase.verifyEqual(s.binding_radar_id, "Q2");
+        end
+
         function blockerMoveFrees(testCase)
             % B may move to 2900:2950: S then fits (2800 is 100 MHz from
             % 2900), so the lever frees S, and A still gets a channel.

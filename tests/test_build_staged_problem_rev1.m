@@ -70,6 +70,20 @@ classdef test_build_staged_problem_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S.status, "infeasible");
         end
 
+        function stepTwoRadarsStillAnyOrder(testCase)
+            % Red team RT-05: two step-2 radars keep the any-order rule
+            % between them. S2 (step 2, current 2815, candidates 2800:2840)
+            % needs 30 MHz from S: S's candidates within 30 of S2's current
+            % 2815 (2786 to 2844) are ruled out, which is all of 2800:2840:
+            % no plan.
+            [R, E, step] = test_build_staged_problem_rev1.laydown();
+            R = [R; table("S2", true, 2815, {(2800:2840)'}, 5, VariableNames=R.Properties.VariableNames)];
+            E = [E; table("S2", "S", 30, VariableNames=E.Properties.VariableNames)];
+            P = build_staged_problem_rev1([], R, E, [step; 2]);
+            S = solve_exact_rev1([], P);
+            testCase.verifyEqual(S.status, "infeasible");
+        end
+
         function stepChecks(testCase)
             % A fixed radar must have step 0; a mover needs step 1 or 2.
             [R, E] = test_build_staged_problem_rev1.laydown();
