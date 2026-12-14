@@ -31,7 +31,7 @@
 rev_folder     = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
 states         = "all";           % "all", or two-letter states separated by commas ("CA,NV")
 workers        = 4;               % parallel pool size; 0 for none
-code_folder    = "";              % where the code repos are downloaded; "" for <rev_folder>\external
+code_folder    = "Z:\Matlab_Repos";  % where the code repos are downloaded; "" for <rev_folder>\external
 terrain_folder = "";              % where terrain tiles are downloaded; "" for the matlab_itm cache
                                   % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
 pipeline_ref   = "21d4962";       % pipeline code commit; "main" for the newest
