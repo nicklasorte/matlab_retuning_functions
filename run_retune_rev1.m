@@ -1,52 +1,53 @@
-%run_retune_rev1  Run the whole retuning pipeline from two Excel files. This file is all you download.
+%run_retune_rev1  Run the whole retuning pipeline on a rev folder. This file is all you download.
 %
-%   How to use it:
-%     1. Download this one file (no clone needed). Open MATLAB R2025b.
-%     2. Set the lines under "Settings" below. You need two Excel files
-%        that aren't public: the GMF pull and the inputs workbook (link
-%        budget configuration, GA and pipeline settings, GMF review lists).
-%     3. Run this file. It downloads the pipeline code
-%        (matlab_retuning_functions, at pipeline_ref) into
-%        <work_folder>/external, and the pipeline then downloads the other
-%        code repos at their pinned commits. The first run also downloads
-%        terrain and computes path loss, which can take hours for a
-%        national run and tens of GB of disk for terrain. Later runs reuse
-%        every stage whose inputs didn't change.
+%   How to use it (a computer with MATLAB R2025b):
+%     1. Download this one file. No clone needed.
+%     2. Make a folder named rev<N>, for example C:\retune\rev2, holding the
+%        two Excel files that aren't public, named for the rev:
+%          gmf_rev<N>.xlsx     the GMF pull
+%          inputs_rev<N>.xlsx  the inputs workbook (link budget
+%                              configuration, GA and pipeline settings,
+%                              GMF review lists)
+%     3. Set rev_folder, states, and workers below, and run this file.
 %
-%   Outputs go to <work_folder>/data/rev<rev>/: inputs (the workbook
-%   sheets), step1 (clean GMF records), step2 (path loss, gain, link
-%   budget), step3 (plans), and pipeline_summary.txt. The outputs hold GMF
-%   data: keep the work folder private.
+%   It downloads the pipeline code (matlab_retuning_functions at
+%   pipeline_ref) into external\ beside the rev folder; the pipeline then
+%   downloads the other code repos at their pinned commits. Outputs go in
+%   the rev folder (inputs, step1, step2, step3, pipeline_summary.txt);
+%   path loss and gain caches go in retune_cache beside it, shared by every
+%   rev. The first run also downloads terrain and computes path loss, which
+%   can take hours and tens of GB of disk for the lower 48. A rerun skips
+%   every stage whose inputs didn't change. The outputs hold GMF data: keep
+%   the folders private.
 %
-%   Needs MATLAB R2025b with the Mapping, Parallel Computing, and
-%   Statistics and Machine Learning toolboxes, and access to GitHub.
+%   Needs the Mapping, Parallel Computing, and Signal Processing toolboxes
+%   and access to GitHub. The compiled app (app/retune_app_rev1.m) runs the
+%   same thing on a computer with only the MATLAB Runtime.
 
 % ---- Settings --------------------------------------------------------------
-gmf_xlsx     = "";              % the GMF Excel pull
-inputs_xlsx  = "";              % the inputs workbook
-rev          = 1;               % output folder data/rev<rev>
-states       = "all";           % "all", or a list of two-letter states
-work_folder  = "";              % folder for outputs, caches, and downloaded repos
-pipeline_ref = "bf72854";       % pipeline code commit; "main" for the newest
+rev_folder   = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
+states       = "all";           % "all", or two-letter states separated by commas ("CA,NV")
+workers      = 4;               % parallel pool size; 0 for none
+pipeline_ref = "b41a7fe";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
-if gmf_xlsx == "" || inputs_xlsx == "" || work_folder == ""
-    error("retune:runSettings", "Set gmf_xlsx, inputs_xlsx, and work_folder at the top of run_retune_rev1.m.");
+if rev_folder == ""
+    error("retune:runSettings", "Set rev_folder at the top of run_retune_rev1.m.");
 end
-if ~isfolder(work_folder)
-    mkdir(work_folder);
+if ~isfolder(rev_folder)
+    error("retune:runSettings", "Rev folder not found: %s", rev_folder);
 end
-code = get_pipeline_code(work_folder, pipeline_ref);
-addpath(fullfile(code, "src", "pipeline"), fullfile(code, "src", "optimize"));
-result = retune_pipeline_rev1([], gmf_xlsx=gmf_xlsx, inputs_xlsx=inputs_xlsx, rev=rev, states=states, work_root=work_folder);
-disp(result.summary)
+rev_parent = fileparts(strip(string(rev_folder), "right", filesep));
+code = get_pipeline_code(rev_parent, pipeline_ref);
+addpath(fullfile(code, "app"), fullfile(code, "src", "pipeline"), fullfile(code, "src", "optimize"));
+retune_app_run_rev1([], struct(rev_folder=string(rev_folder), states=string(states), workers=workers));
 
-function code = get_pipeline_code(work_folder, ref)
-% The pipeline code at ref: cloned into <work_folder>/external on first use
-% and moved to ref (a local pin_<ref> branch) when it isn't there yet.
-% Built-ins: gitclone, gitrepo, fetch, createBranch, switchBranch (no git
-% through system()).
-code = fullfile(work_folder, "external", "matlab_retuning_functions");
+function code = get_pipeline_code(parent, ref)
+% The pipeline code at ref, in <parent>/external/matlab_retuning_functions:
+% cloned on first use and moved to ref (a local pin_<ref> branch).
+% Built-ins: gitclone, gitrepo, fetch, merge, createBranch, switchBranch (no
+% git through system()).
+code = fullfile(parent, "external", "matlab_retuning_functions");
 url = "https://github.com/nicklasorte/matlab_retuning_functions.git";
 if ~isfolder(fullfile(code, ".git"))
     if ~isfolder(fileparts(code))
@@ -77,9 +78,9 @@ elseif ~startsWith(r.LastCommit.ID, ref)
         switchBranch(r, pin);
     end
     r = gitrepo(code);
-end
-if ref ~= "main" && ~startsWith(r.LastCommit.ID, ref)
-    error("retune:dependency", "The pipeline code is at %s, not %s.", extractBefore(r.LastCommit.ID, 8), ref);
+    if ~startsWith(r.LastCommit.ID, ref)
+        error("retune:dependency", "The pipeline code is at %s, not %s.", extractBefore(r.LastCommit.ID, 8), ref);
+    end
 end
 fprintf("Pipeline code: %s\n", extractBefore(r.LastCommit.ID, 8));
 end

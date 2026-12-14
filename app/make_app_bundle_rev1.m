@@ -112,7 +112,8 @@ if isfile(z)
     delete(z);
 end
 zip(z, b, options.output_dir);
-n = numel(dir(fullfile(b, "**", "*.*"))) - numel(dir(fullfile(b, "**")));
+d = dir(fullfile(b, "**", "*"));
+n = nnz(~[d.isdir]);
 info = struct(folder=b, zip=z, code_commit=extractBefore(code_commit, 8), deps=deps(:, ["name", "ref", "commit"]), n_files=n);
 fprintf("Bundle: %s\nZip: %s\n", b, z);
 end
