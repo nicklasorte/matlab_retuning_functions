@@ -25,7 +25,8 @@ function P = build_ga_problem_rev1(app, radars, edges)
 %   P.fixed_edges and P.n_fixed_conflicts reports how many of them today's
 %   plan already breaks.
 %
-%   P fields: radar_ids (the radar_id column), n_nodes, node_kind ("radar" or "ghost"), radar_of_node,
+%   P fields: radar_ids (the radar_id column), radar_group (group number
+%   per radar row; each row its own group without the column), n_nodes, node_kind ("radar" or "ghost"), radar_of_node,
 %   fixed_freq_mhz (NaN for moving nodes), moving_nodes (node index of each
 %   GA column), candidates_mhz (cell, one per GA column), edges (node_a,
 %   node_b, required_mhz; at least one end moving), fixed_edges (with
@@ -126,6 +127,7 @@ P = struct(n_nodes=n_nodes, node_kind=node_kind, radar_of_node=radar_of_node, fi
     moving_nodes=mov, edges=E, fixed_edges=FE, n_fixed_conflicts=sum(FE.conflict), inc_a=inc_a, inc_b=inc_b);
 P.candidates_mhz = radars.candidates_mhz(mov);   % a cell field set after struct(), which would expand it
 P.radar_ids = radars.radar_id;                   % numeric or text, as given
+P.radar_group = grp;                             % group number per radar row (records of one radar share it)
 end
 
 function out = ghost_or_nan(ghost_of, nodes)
