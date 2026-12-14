@@ -56,14 +56,15 @@ classdef test_unblock_report_rev1 < matlab.unittest.TestCase
         end
 
         function bindingNamesTheRadarWhenARecordIsBlockedAlone(testCase)
-            % Red team RT-06: record P1 alone is blocked by fixed Q2 (2820,
-            % 30 MHz): margin |c - 2820| - 30, best -10 at 2800 or 2840. P2
-            % has no fixed blocker. With P1 at 2800, P2 at 2820 makes the pair
-            % gap |2800 - 2820| - 30 = -10 too, a tie at the best value. The
-            % record's own blocker binds whatever P2 does, so the shortfall
-            % is 10 MHz and the binding radar is Q2, not "pair offset".
+            % Red team RT-06: record P1 (one candidate, 2800) is blocked
+            % alone by fixed Q2 (2820, 30 MHz): margin |2800 - 2820| - 30 =
+            % -10. P2 (2800:2840) has no fixed blocker. The first P2 channel
+            % that reaches the best value, 2820, also makes the pair gap
+            % |2800 - 2820| - 30 = -10: a tie. P1's own blocker binds whatever
+            % P2 does, so the shortfall is 10 MHz and the binding radar is
+            % Q2, not "pair offset".
             c = (2800:2840)';
-            R = table(["P1"; "P2"; "Q2"], [true; true; false], [2700; 2730; 2820], {c; c; 2820}, [7; 7; 9], ...
+            R = table(["P1"; "P2"; "Q2"], [true; true; false], [2700; 2730; 2820], {2800; c; 2820}, [7; 7; 9], ...
                 VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz", "radar_group"]);
             E = table(["P1"; "P1"], ["Q2"; "P2"], [30; 30], VariableNames=["tx", "rx", "required_mhz"]);
             T = unblock_report_rev1([], R, E, 7);
