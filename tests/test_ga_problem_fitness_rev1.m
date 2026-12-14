@@ -94,14 +94,19 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
         end
 
         function preExistingFixedConflictsReported(testCase)
-            % Today: radar 1 at 2750 and radar 3 at 2850 need 40 MHz: 100 ok.
-            % Make radar 3 fixed at 2770: ghost 1 (2750) vs 3 (2770) = 20 < 40
-            % -> one pre-existing conflict, reported, not counted in fitness.
+            % Fixed-only pairs are today's plan and can't change: they are
+            % reported, not counted in fitness. Baseline: ghost 1 (2750) and
+            % ghost 2 (2760) need 30 MHz but are 10 apart -> 1 conflict;
+            % ghost 1 vs radar 3 (2850): 100 >= 40 ok; ghost 2 vs radar 3:
+            % 90 >= 15 ok. With radar 3 fixed at 2770: ghost 1 vs 3 = 20 < 40
+            % and ghost 2 vs 3 = 10 < 15 -> 3 conflicts.
+            P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
+            testCase.verifyEqual(P.n_fixed_conflicts, 1);
             r = testCase.radars;
             r.current_freq_mhz(3) = 2770;
             r.candidates_mhz{3} = 2770;
             P = build_ga_problem_rev1([], r, testCase.edges);
-            testCase.verifyEqual(P.n_fixed_conflicts, 1);
+            testCase.verifyEqual(P.n_fixed_conflicts, 3);
         end
 
         function badInputsError(testCase)
