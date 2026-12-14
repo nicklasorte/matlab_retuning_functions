@@ -102,7 +102,7 @@ else
     end
     opts.deps_csv = find_input(opts.deps_csv, work, "Dependency list");
     addpath(fullfile(code_root, "src", "pipeline"), fullfile(code_root, "src", "optimize"));
-    retune_say_rev1(app, "Setup: downloading the pinned dependency repos");
+    retune_say_rev1(app, "Setup: checking the pinned code repos (downloads only missing or old ones)");
     deps = retune_setup_rev1([], ext_root, opts.deps_csv);
     code_commit = git_head_commit_rev1(code_root);
     pins = opts.deps_csv;
