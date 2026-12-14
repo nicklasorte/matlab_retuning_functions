@@ -10,19 +10,24 @@
 %                              GMF review lists)
 %     3. Set rev_folder, states, and workers below, and run this file.
 %
-%   Everything the run writes goes in the rev folder: the pipeline code
-%   (matlab_retuning_functions at pipeline_ref) and the other code repos at
-%   their pinned commits (external\, or code_folder if you set it), the outputs (inputs, step1, step2,
-%   step3, pipeline_summary.txt), the path loss and gain caches
-%   (retune_cache, or cache_folder if you set it), and a run log. Terrain
-%   tiles go to terrain_folder if you set it, or else to the machine-wide
-%   matlab_itm cache
-%   (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain
-%   elsewhere); the first run downloads them, which can take hours and tens
-%   of GB of disk for the lower 48. Every rev can share one code folder and
-%   one terrain folder. A rerun skips
-%   every stage whose inputs didn't change. The outputs hold GMF data: keep
-%   the folders private.
+%   The rev folder gets the outputs (inputs, step1, step2, step3,
+%   stage records, pipeline_summary.txt) and a run log. Three folders can
+%   be shared by every rev; each defaults to a place inside the rev folder
+%   or on the machine:
+%     code_folder     the pipeline code (matlab_retuning_functions at
+%                     pipeline_ref) and the other code repos at their
+%                     pinned commits; a repo already at its pin isn't
+%                     downloaded again (default <rev_folder>\external)
+%     cache_folder    path loss and gain caches, keyed by their inputs, so
+%                     a new rev reuses every path it shares with an earlier
+%                     one (default <rev_folder>\retune_cache)
+%     terrain_folder  terrain tiles (default: the matlab_itm cache,
+%                     C:\propagation_cache\matlab_itm\terrain on Windows,
+%                     ~/.matlab_itm/terrain elsewhere); the first run
+%                     downloads them, which can take hours and tens of GB
+%                     of disk for the lower 48
+%   A rerun skips every stage whose inputs didn't change. The outputs and
+%   caches hold GMF data: keep the folders private.
 %
 %   Needs the Mapping, Parallel Computing, and Signal Processing toolboxes
 %   and access to GitHub. The compiled app (app/retune_app_rev1.m) runs the
