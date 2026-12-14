@@ -29,7 +29,7 @@
 rev_folder   = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
 states       = "all";           % "all", or two-letter states separated by commas ("CA,NV")
 workers      = 4;               % parallel pool size; 0 for none
-pipeline_ref = "b41a7fe";       % pipeline code commit; "main" for the newest
+pipeline_ref = "0962f9a";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
 if rev_folder == ""
