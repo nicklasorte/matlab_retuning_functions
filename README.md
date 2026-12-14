@@ -11,33 +11,45 @@ GMF data, no study inputs, and no results.
 
 ## Run the whole pipeline
 
-You need MATLAB R2025b with the Mapping, Parallel Computing, and
-Statistics and Machine Learning toolboxes, access to GitHub, and two Excel
-files that aren't in this repo:
+A run is one folder named `rev<N>` (for example `C:\retune\rev2`) that
+holds the two Excel files that aren't in this repo, named for the rev:
 
-- **The GMF pull.**
-- **The inputs workbook**, one sheet per input: `radar_systems`,
-  `tx_emission_masks`, `rx_selectivity`, `pair_inputs`, `run_settings`,
-  `gmf_equipment_map` (link budget configuration), `ga_settings` (phases
-  and bands), `pipeline_settings` (every row that
+- `gmf_rev<N>.xlsx`: the GMF pull.
+- `inputs_rev<N>.xlsx`: the inputs workbook, one sheet per input:
+  `radar_systems`, `tx_emission_masks`, `rx_selectivity`, `pair_inputs`,
+  `run_settings`, `gmf_equipment_map` (link budget configuration),
+  `ga_settings` (phases and bands), `pipeline_settings` (every row that
   `retune_pipeline_settings_rev1` lists), `gmf_exclusions`, and
   `gmf_shared_locations` (GMF review lists).
 
-Then:
+Everything the run writes goes in the rev folder: the downloaded code
+(`external`), the outputs, the path loss and gain caches (`retune_cache`),
+the stage records, and a run log. Only terrain tiles go to the machine-wide
+terrain cache (`C:\propagation_cache\matlab_itm` on Windows,
+`~/.matlab_itm` elsewhere, or `MATLAB_ITM_CACHE`).
+
+**With MATLAB R2025b** (Mapping, Parallel Computing, and Signal Processing
+toolboxes, and access to GitHub):
 
 1. Download only
-   [`run_retune_rev1.m`](https://github.com/nicklasorte/matlab_retuning_functions/blob/main/run_retune_rev1.m);
-   no clone needed.
-1. Set `gmf_xlsx`, `inputs_xlsx`, `rev`, `states`, and `work_folder` at the
-   top. `pipeline_ref` picks the pipeline code commit.
-1. Run it.
+   [`run_retune_rev1.m`](https://github.com/nicklasorte/matlab_retuning_functions/blob/main/run_retune_rev1.m).
+1. Set `rev_folder`, `states`, and `workers` at the top.
+1. Run it. It downloads this repo at `pipeline_ref`, and the pipeline
+   downloads the other code repos at their pinned commits
+   (`config/pipeline_dependencies_rev1.csv`).
 
-The file downloads this repo into `<work_folder>/external` at
-`pipeline_ref`. The pipeline then downloads the other code repos at their pinned commits
-(`config/pipeline_dependencies_rev1.csv`) into `<work_folder>/external`,
-then runs each stage (`src/pipeline/retune_pipeline_rev1.m`):
+**With only the MATLAB Runtime** (a server), use the compiled app:
 
-| Stage | Function | Output in `<work_folder>/data/rev<rev>/` |
+1. On a Windows computer with MATLAB R2025b and MATLAB Compiler, run
+   `app/make_app_bundle_rev1.m`. It gathers everything the app needs in one
+   folder (`build/retune_app_bundle_rev1`, and a zip). In that folder, run
+   `compile_retune_app` to build `build\app\retune_app.exe`.
+1. On the server, run `retune_app.exe` for a window, or
+   `retune_app.exe <rev_folder> <states> <workers>` from a command line.
+
+The stages (`src/pipeline/retune_pipeline_rev1.m`):
+
+| Stage | Function | Output in the rev folder |
 | --- | --- | --- |
 | 1 | `retune_step1_clean_gmf_rev1` | `step1/clean_gmf_rev<rev>.csv` |
 | 2a | `retune_step2_pathloss_rev1`: pair screen and ITM path loss | `step2/step2_pathloss_*.csv` |
@@ -49,14 +61,15 @@ then runs each stage (`src/pipeline/retune_pipeline_rev1.m`):
 Every study value comes from the inputs workbook; the code has no study
 defaults, and a missing setting stops the run. Each stage records a hash
 of its inputs and is skipped on a rerun when nothing changed. Path loss and
-gain tables are cached in `<work_folder>/data/link_budget/cache`, so a new
-GMF pull computes only new paths.
+gain tables are cached in `retune_cache`, so a rerun computes only new
+paths.
 
 ## What goes here
 
 | Folder | Contents |
 | --- | --- |
-| `run_retune_rev1.m` | Runs the whole pipeline from the two Excel files |
+| `run_retune_rev1.m` | Runs the whole pipeline on a rev folder; the only file to download |
+| `app/` | The server app (window or command line), the one-folder bundle, and its compile script |
 | `src/pipeline/` | The pipeline, its step functions, the settings reader, stage hashes and skipping, and the inputs-workbook reader and writer |
 | `config/` | Pinned commits of the code repos the pipeline downloads |
 | `src/optimize/` | The phase loader and settings reader; the GA: problem setup from the link budget pairs, seeding, fitness, mutation, selection, population and frequency-hole expansion, fallback, final check, subgroups and stitching |
