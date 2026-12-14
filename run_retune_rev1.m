@@ -14,10 +14,12 @@
 %   (matlab_retuning_functions at pipeline_ref) and the other code repos at
 %   their pinned commits (external\, or code_folder if you set it), the outputs (inputs, step1, step2,
 %   step3, pipeline_summary.txt), the path loss and gain caches
-%   (retune_cache), and a run log. Only terrain tiles go to the machine-wide
-%   terrain cache (C:\propagation_cache\matlab_itm on Windows,
-%   ~/.matlab_itm elsewhere, or MATLAB_ITM_CACHE); the first run downloads
-%   them, which can take hours and tens of GB of disk for the lower 48. A rerun skips
+%   (retune_cache), and a run log. Terrain tiles go to terrain_folder if you
+%   set it, or else to the machine-wide matlab_itm cache
+%   (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain
+%   elsewhere); the first run downloads them, which can take hours and tens
+%   of GB of disk for the lower 48. Every rev can share one code folder and
+%   one terrain folder. A rerun skips
 %   every stage whose inputs didn't change. The outputs hold GMF data: keep
 %   the folders private.
 %
@@ -26,11 +28,13 @@
 %   same thing on a computer with only the MATLAB Runtime.
 
 % ---- Settings --------------------------------------------------------------
-rev_folder   = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
-states       = "all";           % "all", or two-letter states separated by commas ("CA,NV")
-workers      = 4;               % parallel pool size; 0 for none
-code_folder  = "";              % where the code repos are downloaded; "" for <rev_folder>\external
-pipeline_ref = "21d4962";       % pipeline code commit; "main" for the newest
+rev_folder     = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
+states         = "all";           % "all", or two-letter states separated by commas ("CA,NV")
+workers        = 4;               % parallel pool size; 0 for none
+code_folder    = "";            % where the code repos are downloaded; "" for <rev_folder>\external
+terrain_folder = "";            % where terrain tiles are downloaded; "" for the matlab_itm cache
+                                % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
+pipeline_ref   = "21d4962";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
 if rev_folder == ""
@@ -41,6 +45,19 @@ if ~isfolder(rev_folder)
 end
 if code_folder == ""
     code_folder = fullfile(strip(string(rev_folder), "right", filesep), "external");
+end
+if terrain_folder ~= ""
+    % matlab_itm reads MATLAB_ITM_TERRAIN_DIR for its terrain tiles. Pool
+    % workers copy the environment when they start, so an open pool is
+    % closed and starts again with the new folder.
+    if ~isfolder(terrain_folder)
+        mkdir(terrain_folder);
+    end
+    if getenv("MATLAB_ITM_TERRAIN_DIR") ~= string(terrain_folder)
+        setenv("MATLAB_ITM_TERRAIN_DIR", string(terrain_folder));
+        delete(gcp("nocreate"));
+    end
+    fprintf("Terrain tiles: %s\n", terrain_folder);
 end
 code = get_pipeline_code(string(code_folder), pipeline_ref);
 addpath(fullfile(code, "app"), fullfile(code, "src", "pipeline"), fullfile(code, "src", "optimize"));
