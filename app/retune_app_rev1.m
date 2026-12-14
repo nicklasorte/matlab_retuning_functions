@@ -59,7 +59,8 @@ app.log_area.Layout.Column = [1 3];
 app.status = uilabel(g, Text="DRAFT//PRE-DECISIONAL outputs hold GMF data; keep the work folder private.");
 app.status.Layout.Row = 9;
 app.status.Layout.Column = [1 3];
-app.run.ButtonPushedFcn = @(~, ~) on_run(app);
+run_button = app.run;    % a handle: setting its callback changes the button itself
+run_button.ButtonPushedFcn = @(~, ~) on_run(app);
 uiwait(fig);    % keeps a compiled app open until the window closes
 end
 
