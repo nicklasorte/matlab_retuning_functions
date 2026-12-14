@@ -32,7 +32,7 @@ rev_folder     = "";              % a folder named rev<N> with gmf_rev<N>.xlsx a
 states         = "all";           % "all", or two-letter states separated by commas ("CA,NV")
 workers        = 4;               % parallel pool size; 0 for none
 code_folder    = "Z:\Matlab_Repos";  % where the code repos are downloaded; "" for <rev_folder>\external
-terrain_folder = "";              % where terrain tiles are downloaded; "" for the matlab_itm cache
+terrain_folder = "P:\Matlab_Terrain"; % where terrain tiles are downloaded; "" for the matlab_itm cache
                                   % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
 pipeline_ref   = "21d4962";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
