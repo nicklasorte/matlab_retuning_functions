@@ -1,50 +1,34 @@
 function result = retune_app_run_rev1(app, s)
-%retune_app_run_rev1  Run the pipeline with the app's settings: check them, start the pool, run, log.
+%retune_app_run_rev1  Run the pipeline on a rev folder: check it, start the pool, run, log.
 %
-%   result = retune_app_run_rev1(app, s) takes s.gmf_xlsx, s.inputs_xlsx,
-%   s.work_folder, s.rev, s.states ("all" or "CA,NV"), and s.workers
-%   (parallel pool size; 0 for none). It writes a run log to
-%   <work_folder>/data/rev<rev>/app_log_<time>.txt and calls
-%   retune_pipeline_rev1. The window and the command line both call it;
-%   it also runs headless (app = []) for tests.
+%   result = retune_app_run_rev1(app, s) takes s.rev_folder, s.states
+%   ("all" or "CA,NV"), and s.workers (parallel pool size; 0 for none).
+%   The rev folder is named rev<N> and holds gmf_rev<N>.xlsx and
+%   inputs_rev<N>.xlsx (retune_rev_folder_rev1). The outputs go in the rev
+%   folder, the path loss and gain caches in retune_cache beside it, and a
+%   run log in <rev folder>/app_log_<time>.txt. The window and the command
+%   line both call it; it also runs headless (app = []) for tests.
 %
-%   Errors: retune:appSettings (a missing file or folder, a bad rev,
-%   states, or workers value), and any pipeline error.
+%   Errors: retune:revFolder, retune:appSettings (a bad states or workers
+%   value), and any pipeline error.
 %
-%   Built-ins: isfile, isfolder, gcp, parpool, diary.
+%   Built-ins: gcp, parpool, diary.
 
 arguments
     app
     s (1, 1) struct
 end
 
-if ~isfile(s.gmf_xlsx)
-    error("retune:appSettings", "GMF file not found: %s", s.gmf_xlsx);
-end
-if ~isfile(s.inputs_xlsx)
-    error("retune:appSettings", "Inputs workbook not found: %s", s.inputs_xlsx);
-end
-if strlength(s.work_folder) == 0
-    error("retune:appSettings", "Choose a work folder.");
-end
-if ~isfolder(s.work_folder)
-    mkdir(s.work_folder);
-end
-if ~(isscalar(s.rev) && s.rev >= 1 && s.rev == round(s.rev))
-    error("retune:appSettings", "rev must be a whole number of 1 or more.");
-end
+r = retune_rev_folder_rev1(s.rev_folder);
 if ~(isscalar(s.workers) && s.workers >= 0 && s.workers == round(s.workers))
     error("retune:appSettings", "workers must be a whole number of 0 or more.");
 end
 states = parse_states(s.states);
 
-log_dir = fullfile(s.work_folder, "data", "rev" + s.rev);
-if ~isfolder(log_dir)
-    mkdir(log_dir);
-end
-diary(fullfile(log_dir, "app_log_" + string(datetime("now", Format="yyyyMMdd_HHmmss")) + ".txt"));
+diary(fullfile(r.rev_dir, "app_log_" + string(datetime("now", Format="yyyyMMdd_HHmmss")) + ".txt"));
 stop_diary = onCleanup(@() diary("off"));
-retune_say_rev1(app, "Retuning pipeline: rev " + s.rev + ", states " + strjoin(states, ",") + ", " + s.workers + " workers");
+retune_say_rev1(app, "Retuning pipeline: rev " + r.rev + " (" + r.rev_dir + "), states " + strjoin(states, ",") + ...
+    ", " + s.workers + " workers");
 
 use_pool = s.workers > 0;
 if use_pool
@@ -55,8 +39,8 @@ if use_pool
         parpool("Processes", s.workers);
     end
 end
-result = retune_pipeline_rev1(app, gmf_xlsx=s.gmf_xlsx, inputs_xlsx=s.inputs_xlsx, rev=s.rev, states=states, ...
-    work_root=s.work_folder, use_pool=use_pool);
+result = retune_pipeline_rev1(app, gmf_xlsx=r.gmf_xlsx, inputs_xlsx=r.inputs_xlsx, rev=r.rev, states=states, ...
+    work_root=r.work_root, rev_dir=r.rev_dir, cache_dir=r.cache_dir, use_pool=use_pool);
 for line = result.summary(:)'
     retune_say_rev1(app, line);
 end

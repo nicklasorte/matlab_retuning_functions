@@ -49,6 +49,10 @@ function out = retune_pipeline_rev1(app, opts)
 %     deps_csv     dependency pins (default: this repo's
 %                  config/pipeline_dependencies_rev1.csv)
 %     use_pool     parallel pool for path loss and gain (true)
+%     rev_dir      output folder (default: work_root/data/rev<rev>); must
+%                  be inside work_root
+%     cache_dir    path loss and gain caches (default:
+%                  work_root/data/link_budget/cache)
 %     force        rerun every stage (false)
 %
 %   out: rev_dir, clean_csv, link_budget_csv, plan_step1_csv,
@@ -65,6 +69,8 @@ arguments
     opts.work_root (1, 1) string = string(pwd)
     opts.deps_csv (1, 1) string = ""
     opts.use_pool (1, 1) logical = true
+    opts.rev_dir (1, 1) string = ""
+    opts.cache_dir (1, 1) string = ""
     opts.force (1, 1) logical = false
 end
 
@@ -100,6 +106,12 @@ env = struct(work_root=work, ext_root=ext_root, deps=deps, use_pool=opts.use_poo
 
 tag = "rev" + opts.rev;
 rev_dir = fullfile(work, "data", tag);
+if opts.rev_dir ~= ""
+    rev_dir = string(abs_folder(opts.rev_dir));
+    if ~startsWith(rev_dir, work + filesep)
+        error("retune:pipeline", "rev_dir must be inside work_root (%s): %s", work, rev_dir);
+    end
+end
 d1 = fullfile(rev_dir, "step1");
 d2 = fullfile(rev_dir, "step2");
 d3 = fullfile(rev_dir, "step3");
@@ -129,6 +141,9 @@ variant = ps.sync_variant;
 code = @(name) code_file(deployed, code_root, name);
 in_hash = @(work_, files, settings) stage_inputs_hash(work_, files, settings, deployed, deps, code_commit);
 cache = fullfile(work, "data", "link_budget", "cache");
+if opts.cache_dir ~= ""
+    cache = string(abs_folder(opts.cache_dir));
+end
 
 % ---- 1. Clean GMF ----------------------------------------------------------
 clean = fullfile(d1, "clean_gmf_" + tag + ".csv");
