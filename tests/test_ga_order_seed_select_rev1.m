@@ -1,0 +1,111 @@
+classdef test_ga_order_seed_select_rev1 < matlab.unittest.TestCase
+    %TEST_GA_ORDER_SEED_SELECT_REV1 Node order and check groups
+    %   (ga_order_rev1), top-half seeding (ga_seed_rev1), and selection
+    %   (ga_select_rev1). Expected values worked out by hand.
+    %
+    %   Laydown (made up):
+    %     radar 1  mover, current 2750, candidates 2800, 2810, 2820 MHz
+    %     radar 2  mover, current 2760, same candidates
+    %     radar 3  mover, current 2770, same candidates, no edges
+    %     radar 4  fixed at 2850; radar 5 at 2860; radar 6 at 2870
+    %   Directed rows: 1->2 20, 2->1 30, 1->4 40, 4->2 15, 5->6 25 MHz.
+    %   Names (M mover, F fixed, G ghost, then the radar row): GA rows
+    %   {M1,M2} 30, {M1,F4} 40, {M2,F4} 15, {G1,M2} 30, {M1,G2} 30.
+    %   Degree counts the node itself: M1 4, M2 4, F4 3, G1 2, G2 2. Ties
+    %   keep alphabetical name order, so the order is M0001, M0002, F0004,
+    %   G0001, G0002.
+
+    properties
+        P
+    end
+
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+        end
+    end
+
+    methods (TestMethodSetup)
+        function make_problem(testCase)
+            c = (2800:10:2820)';
+            radars = table((1:6)', [true; true; true; false; false; false], ...
+                [2750; 2760; 2770; 2850; 2860; 2870], {c; c; c; 2850; 2860; 2870}, ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            edges = table([1; 2; 1; 4; 5], [2; 1; 4; 2; 6], [20; 30; 40; 15; 25], ...
+                VariableNames=["tx", "rx", "required_mhz"]);
+            testCase.P = build_ga_problem_rev1([], radars, edges);
+        end
+    end
+
+    methods (Test)
+        function orderAndNames(testCase)
+            O = ga_order_rev1([], testCase.P);
+            testCase.verifyEqual(O.name, ["M0001"; "M0002"; "F0004"; "G0001"; "G0002"]);
+            testCase.verifyEqual(O.n, 5);
+            testCase.verifyEqual(O.pos(O.order), (1:5)');
+        end
+
+        function checkGroupsInOldOrder(testCase)
+            % Each pair sits in the group of its earlier node, sorted by
+            % the later node's position. Group 1 (M0001): M0002 (2),
+            % F0004 (3), G0002 (5). Group 2 (M0002): F0004 (3), G0001 (4).
+            % Column 1 (v): the mover when one end moves; both move: the
+            % earlier node. Rows in order:
+            %   M0001-M0002 30 (v M0001), M0001-F0004 40 (v M0001),
+            %   M0001-G0002 30 (v M0001), M0002-F0004 15 (v M0002),
+            %   M0002-G0001 30 (v M0002)
+            % first, second, and v are node numbers from
+            % build_ga_problem_rev1: radars 1-6, then ghosts of movers 1, 2,
+            % 3 as nodes 7, 8, 9. So M0002 = 2, F0004 = 4, G0001 = 7,
+            % G0002 = 8.
+            O = ga_order_rev1([], testCase.P);
+            testCase.verifyEqual(O.grp_end - O.grp_start + 1, [3; 2; 0; 0; 0]);
+            testCase.verifyEqual(O.first, [1; 1; 1; 2; 2]);
+            testCase.verifyEqual(O.second, [2; 4; 8; 4; 7]);
+            testCase.verifyEqual(O.pos(O.second), [2; 3; 5; 3; 4]);
+            testCase.verifyEqual(O.req, [30; 40; 30; 15; 30]);
+            testCase.verifyEqual(O.v, [1; 1; 1; 2; 2]);
+        end
+
+        function candidatesHighToLow(testCase)
+            % Movers: 2820, 2810, 2800. Fixed radar and ghosts: one value.
+            O = ga_order_rev1([], testCase.P);
+            testCase.verifyEqual(O.cand{1}, [2820; 2810; 2800]);
+            testCase.verifyEqual(O.cand{3}, 2850);
+            testCase.verifyEqual(O.cand{4}, 2750);
+            testCase.verifyEqual(O.cand{5}, 2760);
+        end
+
+        function seedTopHalf(testCase)
+            % Top half of 3 candidates is ceil(3/2) = 2: indexes 1 or 2
+            % (2820 or 2810 MHz). One candidate: always index 1.
+            O = ga_order_rev1([], testCase.P);
+            s = RandStream("mrg32k3a", Seed=5);
+            pop = ga_seed_rev1([], O, 50, s);
+            testCase.verifyEqual(size(pop), [50 5]);
+            testCase.verifyTrue(all(ismember(pop(:, 1:2), [1 2]), "all"));
+            testCase.verifyTrue(all(pop(:, 3:5) == 1, "all"));
+            testCase.verifyTrue(any(pop(:, 1) == 1) && any(pop(:, 1) == 2));   % both halves drawn in 50 tries
+            pop2 = ga_seed_rev1([], O, 50, RandStream("mrg32k3a", Seed=5));
+            testCase.verifyEqual(pop2, pop);
+        end
+
+        function selectDedupThenSort(testCase)
+            % Rows: r1 [1 2], r2 [1 1], r3 [1 2] (duplicate of r1), r4 [2 2].
+            % lead [1 0 1 1], fitness [1 0 1 2]. Unique keeps r1, r2, r4 in
+            % order; sort by lead (descending), then fitness (descending),
+            % stable: r4 (1, 2), r1 (1, 1), r2 (0, 0) -> [4 1 2].
+            pop = [1 2; 1 1; 1 2; 2 2];
+            keep = ga_select_rev1([], pop, [1; 0; 1; 1], [1; 0; 1; 2]);
+            testCase.verifyEqual(keep, [4; 1; 2]);
+        end
+
+        function selectStableOnTies(testCase)
+            % Equal lead and fitness keep their input order.
+            pop = [1 1; 2 1; 1 2];
+            keep = ga_select_rev1([], pop, [2; 2; 2], [2; 2; 2]);
+            testCase.verifyEqual(keep, [1; 2; 3]);
+        end
+    end
+end
