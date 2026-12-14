@@ -4,9 +4,11 @@ function result = retune_app_run_rev1(app, s)
 %   result = retune_app_run_rev1(app, s) takes s.rev_folder, s.states
 %   ("all" or "CA,NV"), and s.workers (parallel pool size; 0 for none).
 %   The rev folder is named rev<N> and holds gmf_rev<N>.xlsx and
-%   inputs_rev<N>.xlsx (retune_rev_folder_rev1). The outputs go in the rev
-%   folder, the path loss and gain caches in retune_cache beside it, and a
-%   run log in <rev folder>/app_log_<time>.txt. The window and the command
+%   inputs_rev<N>.xlsx (retune_rev_folder_rev1). Everything the run writes
+%   goes in the rev folder: outputs, the path loss and gain caches
+%   (retune_cache), downloaded code (external, when not compiled), and a run
+%   log (app_log_<time>.txt). Only terrain tiles go to the machine-wide
+%   terrain cache. The window and the command
 %   line both call it; it also runs headless (app = []) for tests.
 %
 %   Errors: retune:revFolder, retune:appSettings (a bad states or workers

@@ -10,8 +10,7 @@ function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
 %   in the exclusion CSV (or the location in the shared-locations CSV),
 %   and run again.
 %
-%   env: allowed_root (outputs must be under it: the folder that holds the
-%   rev folders).
+%   env: allowed_root (outputs must be under it: the rev folder).
 %
 %   Built-ins: none beyond the called functions.
 

@@ -8,8 +8,8 @@ function r = retune_rev_folder_rev1(rev_folder)
 %     gmf_xlsx     <rev_folder>/gmf_rev<N>.xlsx
 %     inputs_xlsx  <rev_folder>/inputs_rev<N>.xlsx
 %     rev_dir      the rev folder; the outputs go here
-%     work_root    the folder that holds the rev folder
-%     cache_dir    <work_root>/retune_cache, shared by every rev
+%     work_root    the rev folder too: everything the run writes stays in it
+%     cache_dir    <rev folder>/retune_cache (path loss and gain caches)
 %
 %   Errors: retune:revFolder (no such folder, a name that isn't rev<N>, a
 %   missing input file).
@@ -26,7 +26,7 @@ if ~isfolder(rev_folder)
 end
 s = dir(rev_folder);
 rev_folder = string(s(1).folder);                 % absolute path
-[work_root, name] = fileparts(rev_folder);
+[~, name] = fileparts(rev_folder);
 tok = regexp(name, "^[Rr][Ee][Vv](\d+)$", "tokens", "once");
 if isempty(tok)
     error("retune:revFolder", "The rev folder must be named rev<N>, for example rev2; got %s.", name);
@@ -40,6 +40,6 @@ if ~isempty(missing)
     error("retune:revFolder", "%s needs gmf_rev%d.xlsx and inputs_rev%d.xlsx; missing: %s.", rev_folder, n, n, ...
         strjoin(missing, ", "));
 end
-r = struct(rev=n, gmf_xlsx=gmf, inputs_xlsx=inputs, rev_dir=rev_folder, work_root=string(work_root), ...
-    cache_dir=fullfile(string(work_root), "retune_cache"));
+r = struct(rev=n, gmf_xlsx=gmf, inputs_xlsx=inputs, rev_dir=rev_folder, work_root=rev_folder, ...
+    cache_dir=fullfile(rev_folder, "retune_cache"));
 end

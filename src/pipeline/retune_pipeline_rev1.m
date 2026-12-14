@@ -50,7 +50,7 @@ function out = retune_pipeline_rev1(app, opts)
 %                  config/pipeline_dependencies_rev1.csv)
 %     use_pool     parallel pool for path loss and gain (true)
 %     rev_dir      output folder (default: work_root/data/rev<rev>); must
-%                  be inside work_root
+%                  be work_root or inside it
 %     cache_dir    path loss and gain caches (default:
 %                  work_root/data/link_budget/cache)
 %     force        rerun every stage (false)
@@ -108,11 +108,11 @@ tag = "rev" + opts.rev;
 rev_dir = fullfile(work, "data", tag);
 if opts.rev_dir ~= ""
     rev_dir = string(abs_folder(opts.rev_dir));
-    if ~startsWith(rev_dir, work + filesep)
-        error("retune:pipeline", "rev_dir must be inside work_root (%s): %s", work, rev_dir);
+    if rev_dir ~= work && ~startsWith(rev_dir, work + filesep)
+        error("retune:pipeline", "rev_dir must be work_root or inside it (%s): %s", work, rev_dir);
     end
 end
-env.allowed_root = string(fileparts(rev_dir));       % outputs with GMF data stay under the folder that holds the revs
+env.allowed_root = rev_dir;                           % outputs with GMF data stay in the rev folder
 d1 = fullfile(rev_dir, "step1");
 d2 = fullfile(rev_dir, "step2");
 d3 = fullfile(rev_dir, "step3");

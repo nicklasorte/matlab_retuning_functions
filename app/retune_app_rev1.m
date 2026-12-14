@@ -2,10 +2,10 @@ function retune_app_rev1(varargin)
 %retune_app_rev1  Server app for the retuning pipeline: a window, or a command line with no window.
 %
 %   A run is one rev folder, named rev<N>, that holds gmf_rev<N>.xlsx (the
-%   GMF pull) and inputs_rev<N>.xlsx (the inputs workbook). The outputs go
-%   in the rev folder; the path loss and gain caches go in retune_cache
-%   beside it, shared by every rev; a rerun skips every stage whose inputs
-%   didn't change.
+%   GMF pull) and inputs_rev<N>.xlsx (the inputs workbook). Everything the
+%   run writes goes in the rev folder, the path loss and gain caches
+%   (retune_cache) included; a rerun skips every stage whose inputs didn't
+%   change. Only terrain tiles go elsewhere (the machine-wide cache below).
 %
 %   Window: run the app with no arguments. Pick the rev folder, set states
 %   and workers, and press Run. Progress shows in the log.
