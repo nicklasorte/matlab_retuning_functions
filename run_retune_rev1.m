@@ -34,7 +34,7 @@ workers        = 4;               % parallel pool size; 0 for none
 code_folder    = "Z:\Matlab_Repos";  % where the code repos are downloaded; "" for <rev_folder>\external
 terrain_folder = "P:\Matlab_Terrain"; % where terrain tiles are downloaded; "" for the matlab_itm cache
                                   % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
-pipeline_ref   = "396f0af";       % pipeline code commit; "main" for the newest
+pipeline_ref   = "478f51e";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
 if rev_folder == ""
