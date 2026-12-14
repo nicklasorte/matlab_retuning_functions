@@ -13,8 +13,8 @@ function F = check_mover_feasibility_rev1(app, P)
 %   Pair check (Nick, December 14, 2026): the records of one radar
 %   (same radar_group, both moving) switch together and still need their
 %   pair offset between them. For each such pair, the check looks for one
-%   surviving candidate of each record that are far enough apart. If none
-%   exist, both records get 0 feasible candidates, pair_blocked true, and
+%   surviving candidate of each record that are far enough apart. If both
+%   records have candidates left but no such pair exists, both records get 0 feasible candidates, pair_blocked true, and
 %   the pair offset as their tightest constraint (kind "pair"), so the
 %   whole radar is blocked even though each record alone has channels.
 %
@@ -78,6 +78,9 @@ if isfield(P, "radar_group")
     for e = find(same)'    % one check per pair; built-ins considered: abs with implicit expansion does each check
         x = keep_c{ca(e)};
         y = keep_c{cb(e)};
+        if isempty(x) || isempty(y)
+            continue    % a record already blocked on its own keeps that reason
+        end
         if ~any(abs(x - y') >= E.required_mhz(e), "all")
             pair_blocked([ca(e) cb(e)]) = true;
             pair_other([ca(e) cb(e)]) = [mv(cb(e)) mv(ca(e))];
