@@ -12,7 +12,7 @@
 %
 %   Everything the run writes goes in the rev folder: the pipeline code
 %   (matlab_retuning_functions at pipeline_ref) and the other code repos at
-%   their pinned commits (external\), the outputs (inputs, step1, step2,
+%   their pinned commits (external\, or code_folder if you set it), the outputs (inputs, step1, step2,
 %   step3, pipeline_summary.txt), the path loss and gain caches
 %   (retune_cache), and a run log. Only terrain tiles go to the machine-wide
 %   terrain cache (C:\propagation_cache\matlab_itm on Windows,
@@ -29,6 +29,7 @@
 rev_folder   = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
 states       = "all";           % "all", or two-letter states separated by commas ("CA,NV")
 workers      = 4;               % parallel pool size; 0 for none
+code_folder  = "";              % where the code repos are downloaded; "" for <rev_folder>\external
 pipeline_ref = "0962f9a";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
@@ -38,16 +39,20 @@ end
 if ~isfolder(rev_folder)
     error("retune:runSettings", "Rev folder not found: %s", rev_folder);
 end
-code = get_pipeline_code(strip(string(rev_folder), "right", filesep), pipeline_ref);
+if code_folder == ""
+    code_folder = fullfile(strip(string(rev_folder), "right", filesep), "external");
+end
+code = get_pipeline_code(string(code_folder), pipeline_ref);
 addpath(fullfile(code, "app"), fullfile(code, "src", "pipeline"), fullfile(code, "src", "optimize"));
-retune_app_run_rev1([], struct(rev_folder=string(rev_folder), states=string(states), workers=workers));
+retune_app_run_rev1([], struct(rev_folder=string(rev_folder), states=string(states), workers=workers, ...
+    code_folder=string(code_folder)));
 
-function code = get_pipeline_code(rev_folder, ref)
-% The pipeline code at ref, in <rev folder>/external/matlab_retuning_functions:
+function code = get_pipeline_code(code_folder, ref)
+% The pipeline code at ref, in <code_folder>/matlab_retuning_functions:
 % cloned on first use and moved to ref (a local pin_<ref> branch).
 % Built-ins: gitclone, gitrepo, fetch, merge, createBranch, switchBranch (no
 % git through system()).
-code = fullfile(rev_folder, "external", "matlab_retuning_functions");
+code = fullfile(code_folder, "matlab_retuning_functions");
 url = "https://github.com/nicklasorte/matlab_retuning_functions.git";
 if ~isfolder(fullfile(code, ".git"))
     if ~isfolder(fileparts(code))

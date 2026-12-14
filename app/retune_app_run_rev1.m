@@ -2,7 +2,9 @@ function result = retune_app_run_rev1(app, s)
 %retune_app_run_rev1  Run the pipeline on a rev folder: check it, start the pool, run, log.
 %
 %   result = retune_app_run_rev1(app, s) takes s.rev_folder, s.states
-%   ("all" or "CA,NV"), and s.workers (parallel pool size; 0 for none).
+%   ("all" or "CA,NV"), s.workers (parallel pool size; 0 for none), and
+%   optionally s.code_folder (where code repos are downloaded; default
+%   <rev folder>/external).
 %   The rev folder is named rev<N> and holds gmf_rev<N>.xlsx and
 %   inputs_rev<N>.xlsx (retune_rev_folder_rev1). Everything the run writes
 %   goes in the rev folder: outputs, the path loss and gain caches
@@ -41,8 +43,12 @@ if use_pool
         parpool("Processes", s.workers);
     end
 end
+code_folder = "";
+if isfield(s, "code_folder")
+    code_folder = string(s.code_folder);
+end
 result = retune_pipeline_rev1(app, gmf_xlsx=r.gmf_xlsx, inputs_xlsx=r.inputs_xlsx, rev=r.rev, states=states, ...
-    work_root=r.work_root, rev_dir=r.rev_dir, cache_dir=r.cache_dir, use_pool=use_pool);
+    work_root=r.work_root, rev_dir=r.rev_dir, cache_dir=r.cache_dir, use_pool=use_pool, code_folder=code_folder);
 for line = result.summary(:)'
     retune_say_rev1(app, line);
 end

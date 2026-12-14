@@ -53,6 +53,8 @@ function out = retune_pipeline_rev1(app, opts)
 %                  be work_root or inside it
 %     cache_dir    path loss and gain caches (default:
 %                  work_root/data/link_budget/cache)
+%     code_folder  where the dependency repos are downloaded (default:
+%                  work_root/external)
 %     force        rerun every stage (false)
 %
 %   out: rev_dir, clean_csv, link_budget_csv, plan_step1_csv,
@@ -71,6 +73,7 @@ arguments
     opts.use_pool (1, 1) logical = true
     opts.rev_dir (1, 1) string = ""
     opts.cache_dir (1, 1) string = ""
+    opts.code_folder (1, 1) string = ""
     opts.force (1, 1) logical = false
 end
 
@@ -82,6 +85,9 @@ here = pwd;
 back = onCleanup(@() cd(here));
 cd(work);                                         % stage records are relative to the work folder
 ext_root = fullfile(work, "external");
+if opts.code_folder ~= ""
+    ext_root = string(abs_folder(opts.code_folder));
+end
 if deployed
     % Compiled app: every code repo is built in; the commits come from the
     % build (retune_build_info_rev1, written by build_retune_app_rev1).
