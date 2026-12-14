@@ -100,9 +100,8 @@ inc_a = sparse(find(ia > 0), ia(ia > 0), 1, ne, numel(mov));
 inc_b = sparse(find(ib > 0), ib(ib > 0), 1, ne, numel(mov));
 
 P = struct(n_nodes=n_nodes, node_kind=node_kind, radar_of_node=radar_of_node, fixed_freq_mhz=fixed_freq, ...
-    moving_nodes=mov, candidates_mhz={radars.candidates_mhz(mov)}, edges=E, fixed_edges=FE, ...
-    n_fixed_conflicts=sum(FE.conflict), inc_a=inc_a, inc_b=inc_b);
-P.candidates_mhz = radars.candidates_mhz(mov);
+    moving_nodes=mov, edges=E, fixed_edges=FE, n_fixed_conflicts=sum(FE.conflict), inc_a=inc_a, inc_b=inc_b);
+P.candidates_mhz = radars.candidates_mhz(mov);   % a cell field set after struct(), which would expand it
 end
 
 function out = ghost_or_nan(ghost_of, nodes)
