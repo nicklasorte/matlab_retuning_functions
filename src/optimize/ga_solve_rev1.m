@@ -17,9 +17,9 @@ function S = ga_solve_rev1(app, P, opts)
 %       probability 1 - explore, otherwise a random candidate
 %       (min-conflicts repair). No crossover (Nick's decision).
 %     - When the best score hasn't improved for max_no_change generations,
-%       the population doubles, up to max_pop_size; at the largest size the
-%       run stops. It also stops at a plan with no conflicts or at
-%       max_generations.
+%       the population doubles, up to max_pop_size; at the largest size
+%       the best plan is kept and the rest restart from random plans. The
+%       run stops at a plan with no conflicts or at max_generations.
 %
 %   S fields: status ("solved" or "not_solved"), plan_mhz (new frequency
 %   per GA column), plan_index (candidate indexes, 1-by-n), n_conflicts
@@ -87,11 +87,14 @@ while gen < opts.max_generations
         stall = stall + 1;
     end
     if stall >= opts.max_no_change
+        stall = 0;
         if pop_size >= opts.max_pop_size
-            break
+            % Stuck at the largest size: keep the best plan and restart the
+            % rest from fresh random plans (the old GA had no way out).
+            pop = [pop(1, :); draw(rs, n_cand, pop_size - 1)];
+            continue
         end
         pop_size = min(2 * pop_size, opts.max_pop_size);
-        stall = 0;
     end
     % Keep the better half; mutated copies of it fill the rest.
     keep = max(1, floor(pop_size / 2));
