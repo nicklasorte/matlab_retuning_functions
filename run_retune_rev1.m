@@ -14,8 +14,9 @@
 %   (matlab_retuning_functions at pipeline_ref) and the other code repos at
 %   their pinned commits (external\, or code_folder if you set it), the outputs (inputs, step1, step2,
 %   step3, pipeline_summary.txt), the path loss and gain caches
-%   (retune_cache, or cache_folder if you set it), and a run log. Terrain tiles go to terrain_folder if you
-%   set it, or else to the machine-wide matlab_itm cache
+%   (retune_cache, or cache_folder if you set it), and a run log. Terrain
+%   tiles go to terrain_folder if you set it, or else to the machine-wide
+%   matlab_itm cache
 %   (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain
 %   elsewhere); the first run downloads them, which can take hours and tens
 %   of GB of disk for the lower 48. Every rev can share one code folder and
