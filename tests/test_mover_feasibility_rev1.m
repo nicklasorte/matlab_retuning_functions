@@ -114,6 +114,23 @@ classdef test_mover_feasibility_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(F.tightest_required_mhz, [40; 40]);
         end
 
+        function recordBlockedAloneKeepsItsReason(testCase)
+            % Fixed radar 8 at 2830 needs 50 MHz from record 71, which
+            % blocks all of 2800-2840 for it (0 feasible on its own). The
+            % pair check doesn't replace that reason: 71 keeps 50 MHz
+            % against radar 8, kind "radar", and pair_blocked stays false.
+            % Record 72 keeps 2800-2820 (21) against radar 9 at 40 MHz.
+            [R, E] = test_mover_feasibility_rev1.pair_laydown(30);
+            R = [R; table(8, false, 2830, {2830}, 8, VariableNames=R.Properties.VariableNames)];
+            E = [E; table(71, 8, 50, VariableNames=E.Properties.VariableNames)];
+            F = check_mover_feasibility_rev1([], build_ga_problem_rev1([], R, E));
+            testCase.verifyEqual(F.n_feasible, [0; 21]);
+            testCase.verifyEqual(F.pair_blocked, [false; false]);
+            testCase.verifyEqual(F.tightest_required_mhz, [50; 40]);
+            testCase.verifyEqual(F.tightest_against, [8; 9]);
+            testCase.verifyEqual(F.tightest_kind, ["radar"; "radar"]);
+        end
+
         function pairBlockedRadarKeptWhole(testCase)
             % exempt_infeasible_movers_rev1 keeps both records of the
             % blocked pair in place.
