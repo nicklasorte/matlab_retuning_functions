@@ -71,6 +71,10 @@ function code = get_pipeline_code(code_folder, ref)
 % git through system()).
 code = fullfile(code_folder, "matlab_retuning_functions");
 url = "https://github.com/nicklasorte/matlab_retuning_functions.git";
+if ref ~= "main" && startsWith(head_commit(code), ref)
+    fprintf("Pipeline code: %s (already downloaded)\n", ref);    % no gitrepo: slow on a network drive
+    return
+end
 if ~isfolder(fullfile(code, ".git"))
     if ~isfolder(fileparts(code))
         mkdir(fileparts(code));
@@ -105,4 +109,29 @@ elseif ~startsWith(r.LastCommit.ID, ref)
     end
 end
 fprintf("Pipeline code: %s\n", extractBefore(r.LastCommit.ID, 8));
+end
+
+function c = head_commit(folder)
+% The checked-out commit, read from .git files ("" if unknown), so a repo
+% already at its pin isn't opened with gitrepo. Same rules as
+% retune_head_commit_rev1, which isn't on the path until the code is here.
+c = "";
+g = fullfile(folder, ".git");
+if ~isfile(fullfile(g, "HEAD"))
+    return
+end
+head = strtrim(string(fileread(fullfile(g, "HEAD"))));
+if ~startsWith(head, "ref:")
+    c = head;
+    return
+end
+ref = strtrim(extractAfter(head, "ref:"));
+if isfile(fullfile(g, ref))
+    c = strtrim(string(fileread(fullfile(g, ref))));
+elseif isfile(fullfile(g, "packed-refs"))
+    tok = regexp(fileread(fullfile(g, "packed-refs")), "(?m)^([0-9a-f]{40}) " + regexptranslate("escape", ref) + "\s*$", "tokens", "once");
+    if ~isempty(tok)
+        c = string(tok{1});
+    end
+end
 end

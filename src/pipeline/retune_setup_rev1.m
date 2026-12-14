@@ -2,10 +2,13 @@ function deps = retune_setup_rev1(app, ext_root, deps_csv)
 %retune_setup_rev1  Download the pipeline's dependency repos at their pinned commits and add them to the path.
 %
 %   deps = retune_setup_rev1(app, ext_root, deps_csv) reads the dependency
-%   list (read_dependencies_rev1: name, url, ref, paths), clones each repo
-%   into ext_root/<name> if it isn't there, moves it to the pinned commit
-%   (a local pin_<ref> branch), checks it, and adds its listed folders
-%   (";" between them) to the path. Returns the list with a commit column.
+%   list (read_dependencies_rev1: name, url, ref, paths). A repo already at
+%   its pinned commit is used as it is: the commit is read from its .git
+%   files (retune_head_commit_rev1), which is fast on a network drive.
+%   Only a missing repo is cloned, and only a repo at another commit is
+%   opened with gitrepo and moved to the pin (a local pin_<ref> branch).
+%   Each repo's listed folders (";" between them) go on the path. Returns
+%   the list with a commit column.
 %
 %   Errors: retune:dependency (uncommitted changes in a repo that must
 %   move, or a repo not at its pin after the move).
@@ -31,6 +34,15 @@ deps.commit = strings(height(deps), 1);
 for k = 1:height(deps)    % one repo at a time; built-ins considered: gitclone and gitrepo do each step
     folder = fullfile(ext_root, deps.name(k));
     ref = deps.ref(k);
+    head = retune_head_commit_rev1(folder);
+    if head ~= "" && startsWith(head, ref)
+        deps.commit(k) = extractBefore(head, 8);    % already at the pin: no gitrepo
+        for p = split(deps.paths(k), ";")'
+            addpath(fullfile(folder, p));
+        end
+        continue
+    end
+    retune_say_rev1(app, "Updating " + deps.name(k) + " to " + ref);
     if ~isfolder(fullfile(folder, ".git"))
         retune_say_rev1(app, "Downloading " + deps.name(k));
         r = clone_with_retry(deps.url(k), folder);
