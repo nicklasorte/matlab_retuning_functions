@@ -1,0 +1,87 @@
+classdef test_mover_feasibility_rev1 < matlab.unittest.TestCase
+    %TEST_MOVER_FEASIBILITY_REV1 Per-mover feasibility against radars that
+    %   don't move (check_mover_feasibility_rev1), and keeping blocked
+    %   radars fixed (exempt_infeasible_movers_rev1). Made-up laydown:
+    %
+    %     radar 1  mover, current 2750, candidates 2800:10:2900 (11)
+    %     radar 2  fixed at 2934
+    %     radar 3  mover, current 2760, same candidates
+    %     radar 4  fixed at 2850
+    %   Rows: 1->2 217 MHz, 3->4 30 MHz.
+    %
+    %   Radar 1: |c - 2934| >= 217 needs c <= 2717; no candidate does it,
+    %   so 0 feasible; tightest constraint 217 MHz against radar 2.
+    %   Radar 3: |c - 2850| >= 30 keeps 2800, 2810, 2820, 2880, 2890, 2900,
+    %   so 6 feasible; tightest 30 MHz against radar 4.
+
+    properties
+        radars
+        edges
+    end
+
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+        end
+    end
+
+    methods (TestMethodSetup)
+        function make_inputs(testCase)
+            c = (2800:10:2900)';
+            testCase.radars = table((1:4)', [true; false; true; false], [2750; 2934; 2760; 2850], {c; 2934; c; 2850}, ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            testCase.edges = table([1; 3], [2; 4], [217; 30], VariableNames=["tx", "rx", "required_mhz"]);
+        end
+    end
+
+    methods (Test)
+        function countsFeasibleCandidates(testCase)
+            P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
+            F = check_mover_feasibility_rev1([], P);
+            testCase.verifyEqual(F.radar_id, [1; 3]);
+            testCase.verifyEqual(F.n_candidates, [11; 11]);
+            testCase.verifyEqual(F.n_feasible, [0; 6]);
+            testCase.verifyEqual(F.tightest_required_mhz, [217; 30]);
+            testCase.verifyEqual(F.tightest_against, [2; 4]);
+        end
+
+        function ghostConstraintsCount(testCase)
+            % Radar 3's current 2760 MHz is a ghost that radar 1 must clear
+            % when both move: add 1->3 100 MHz. Radar 1's candidates need
+            % |c - 2760| >= 100, so c >= 2860, and the 217 MHz row still
+            % blocks them all; radar 3 must clear radar 1's ghost at 2750
+            % by 100: c >= 2850 -> with |c - 2850| >= 30: 2880, 2890, 2900
+            % -> 3 feasible.
+            e = [testCase.edges; table(1, 3, 100, VariableNames=["tx", "rx", "required_mhz"])];
+            F = check_mover_feasibility_rev1([], build_ga_problem_rev1([], testCase.radars, e));
+            testCase.verifyEqual(F.n_feasible, [0; 3]);
+        end
+
+        function exemptKeepsWholeRadarFixed(testCase)
+            % Add radar 5, the second record of radar 1's radar (radar_group
+            % 1), moving from 2850 MHz. Radar 1 is blocked, so both of its
+            % records stay fixed; radar 3 still moves.
+            r = testCase.radars;
+            r(5, :) = {5, true, 2850, {(2800:10:2900)'}};
+            r.radar_group = [1; 2; 3; 4; 1];
+            e = [testCase.edges; table(1, 5, 30, VariableNames=["tx", "rx", "required_mhz"])];
+            [r2, ex] = exempt_infeasible_movers_rev1([], r, e);
+            testCase.verifyEqual(r2.moving, [false; false; true; false; false]);
+            testCase.verifyEqual(r2.candidates_mhz{1}, 2750);
+            testCase.verifyEqual(r2.candidates_mhz{5}, 2850);
+            testCase.verifyEqual(sort(ex.radar_id), [1; 5]);
+            testCase.verifyEqual(ex.round, [1; 1]);
+            F = check_mover_feasibility_rev1([], build_ga_problem_rev1([], r2, e));
+            testCase.verifyTrue(all(F.n_feasible > 0));
+        end
+
+        function nothingToExempt(testCase)
+            % Drop the 217 MHz row: every mover has a channel; nothing changes.
+            e = testCase.edges(2, :);
+            [r2, ex] = exempt_infeasible_movers_rev1([], testCase.radars, e);
+            testCase.verifyEqual(r2.moving, testCase.radars.moving);
+            testCase.verifyEqual(height(ex), 0);
+        end
+    end
+end
