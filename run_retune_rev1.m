@@ -30,7 +30,7 @@ rev_folder   = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and
 states       = "all";           % "all", or two-letter states separated by commas ("CA,NV")
 workers      = 4;               % parallel pool size; 0 for none
 code_folder  = "";              % where the code repos are downloaded; "" for <rev_folder>\external
-pipeline_ref = "0962f9a";       % pipeline code commit; "main" for the newest
+pipeline_ref = "21d4962";       % pipeline code commit; "main" for the newest
 % ----------------------------------------------------------------------------
 
 if rev_folder == ""
