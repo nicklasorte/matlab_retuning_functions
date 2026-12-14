@@ -45,7 +45,7 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(T.margin_mhz, [30; 20; 10; 35; -5]);
             testCase.verifyEqual(T.pass, [true; true; true; true; false]);
             testCase.verifyEqual(T.fixed_only, [false; false; false; false; true]);
-            % RT-01: current-frequency terms only when both ends move;
+            % current-frequency terms only when both ends move;
             % rows 3 and 4 have a fixed end, so both terms are NaN there.
             testCase.verifyEqual(T{3:4, ["sep_tx_new_rx_cur_mhz", "sep_tx_cur_rx_new_mhz"]}, NaN(2, 2));
             testCase.verifyEqual(s.n_rows, 5);
@@ -103,7 +103,7 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
         end
 
         function todaysGapNotCountedAgainstPlan(testCase)
-            % RT-01. Radar 1 moves from 2795 to 2900 MHz; radar 2 is fixed
+            % Radar 1 moves from 2795 to 2900 MHz; radar 2 is fixed
             % at 2800 MHz; 10 MHz each way. New against new: |2900-2800| =
             % 100, margin 90, pass. Today's gap |2795-2800| = 5 < 10 can't
             % be changed by any plan: reported as pre_existing, not
@@ -120,7 +120,7 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
         end
 
         function nonFiniteInputsError(testCase)
-            % RT-03: a NaN new frequency must not pass. RT-05: a NaN or
+            % a NaN new frequency must not pass. A NaN or
             % negative required separation is an input error.
             testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, testCase.edges, ...
                 [NaN; 2800; 2850; 2855]), "retune:planCheck");
@@ -134,7 +134,7 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
         end
 
         function duplicateRadarIdErrors(testCase)
-            % RT-10: records [1; 1; 2] would be matched to the first record
+            % records [1; 1; 2] would be matched to the first record
             % only, so the second record's separations would go unchecked.
             r = table([1; 1; 2], [true; true; false], [2750; 2760; 2850], ...
                 VariableNames=["radar_id", "moving", "current_freq_mhz"]);
@@ -143,7 +143,7 @@ classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
         end
 
         function singleFixedOnlyRow(testCase)
-            % RT-11: one row between two fixed radars (2800 and 2805 MHz,
+            % one row between two fixed radars (2800 and 2805 MHz,
             % needs 10): today's shortfall is reported, nothing is checked
             % against the plan. n_checked 0, n_fixed_only_fail 1,
             % all_pass true (no plan rows), min_margin_mhz NaN, and both

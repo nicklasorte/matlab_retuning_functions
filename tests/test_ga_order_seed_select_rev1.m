@@ -69,7 +69,7 @@ classdef test_ga_order_seed_select_rev1 < matlab.unittest.TestCase
         end
 
         function orderPinsRowsAndColumnOne(testCase)
-            % RT-14 laydown, chosen so edge input order differs from the
+            % Laydown chosen so edge input order differs from the
             % old check order and a mover sits second in a pair.
             % Radar 1 fixed 2850, radars 2 and 3 move (2750, 2760; cand
             % 2800:10:2900), radar 4 fixed 2870. Rows 1->2 10, 1->3 20,

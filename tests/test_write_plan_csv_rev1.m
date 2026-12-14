@@ -48,7 +48,7 @@ classdef test_write_plan_csv_rev1 < matlab.unittest.TestCase
         end
 
         function numbersRoundTripExactly(testCase)
-            % RT-06: required 10.183333333333245 MHz gives margins that need
+            % required 10.183333333333245 MHz gives margins that need
             % all 17 significant digits; read back, they must be identical.
             radars = table([1; 2], [true; false], [2750; 2850], VariableNames=["radar_id", "moving", "current_freq_mhz"]);
             edges = table(1, 2, 10.183333333333245, VariableNames=["tx", "rx", "required_mhz"]);
@@ -63,7 +63,7 @@ classdef test_write_plan_csv_rev1 < matlab.unittest.TestCase
         end
 
         function noLonePlanFile(testCase)
-            % RT-09: if the check file can't be placed (here it already
+            % if the check file can't be placed (here it already
             % exists), the plan file must not be left behind.
             out = fullfile(testCase.folder, "plan_lone.csv");
             fid = fopen(fullfile(testCase.folder, "plan_lone_delta_f_check.csv"), "w");
@@ -73,7 +73,7 @@ classdef test_write_plan_csv_rev1 < matlab.unittest.TestCase
         end
 
         function placementNeverOverwrites(testCase)
-            % RT-16: with the up-front existence check defeated (isfile
+            % with the up-front existence check defeated (isfile
             % shadowed to return false), the placement itself must refuse
             % an existing plan file and keep its content.
             out = fullfile(testCase.folder, "plan_race.csv");

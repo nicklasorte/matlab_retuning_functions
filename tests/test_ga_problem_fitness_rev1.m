@@ -30,7 +30,7 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
 
     methods (Test)
         function badSeparationsFailLoudly(testCase)
-            % RT-05: a NaN or negative required separation is an input
+            % a NaN or negative required separation is an input
             % error, not a constraint that never binds.
             e = testCase.edges;
             e.required_mhz(1) = NaN;
@@ -40,13 +40,13 @@ classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
         end
 
         function emptyEdgesError(testCase)
-            % RT-11: no edges at all is an input error with a retune: id.
+            % no edges at all is an input error with a retune: id.
             e = testCase.edges([], :);
             testCase.verifyError(@() build_ga_problem_rev1([], testCase.radars, e), "retune:gaProblem");
         end
 
         function repeatedCandidateErrors(testCase)
-            % RT-15: a candidate listed twice (2810, 2810, 2800) would make
+            % a candidate listed twice (2810, 2810, 2800) would make
             % new and old selection disagree on what a duplicate plan is.
             r = testCase.radars;
             r.candidates_mhz{1} = [2810; 2810; 2800];

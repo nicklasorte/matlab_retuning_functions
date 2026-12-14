@@ -23,8 +23,7 @@ function s = check_plan_delta_f_rev1(app, radars, edges, new_freq_mhz)
 %   the new-to-new gap counts; the mover's current frequency against the
 %   fixed radar is today's gap, which no plan can change. Today's gap
 %   |current_tx - current_rx| is reported (today_sep_mhz) and flagged
-%   pre_existing when short, but never counted against the plan
-%   (reviews/red-team/2026-12-13-ga-code.md, RT-01).
+%   pre_existing when short, but never counted against the plan.
 %   min_sep_mhz is the smallest of them, margin_mhz = min_sep_mhz -
 %   required_mhz, and the row passes when margin_mhz >= 0 (exactly equal
 %   is clear). Rows between two records of one radar (same radar_group)

@@ -9,12 +9,14 @@ runs. **Public repo.**
   real records, link budget outputs, or results. `.gitignore` blocks
   `data/`, `.xlsx`, `.xls`, `.mat`, and `external/`; don't force-add them.
 - **No study inputs or pre-decisional material.** Study settings, Rev
-  folders, and real-data results live in the private `general_retuning`
-  repo. Tests use made-up radars and made-up link budget pairs.
+  folders, and real-data results aren't kept here. Tests use made-up
+  radars and made-up link budget pairs.
+- **Don't mention private repos** by name, link, or file path in code,
+  comments, docs, or commit messages (Nick, December 14, 2026).
 - No credentials or API keys.
 - Keep functions generic: nothing specific to one band or study.
 
-## Decisions that apply (from general_retuning)
+## Decisions that apply
 
 - Build from Nick's MATLAB GA (newest chain:
   `full_ga_p2p_pop_chunks_expand_node_freq_topfreqrand_rev11` and the
