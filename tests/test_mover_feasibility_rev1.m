@@ -83,5 +83,53 @@ classdef test_mover_feasibility_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(r2.moving, testCase.radars.moving);
             testCase.verifyEqual(height(ex), 0);
         end
+
+        function pairOffsetCannotFit(testCase)
+            % Pair check (Nick, December 14, 2026). Radar 7 has two
+            % records, 71 and 72 (radar_group 7), both moving, candidates
+            % 2800:2840. Fixed radar 9 at 2860 needs 40 MHz from each, so
+            % each record keeps 2800-2820 (21 channels). The records need
+            % 30 MHz between them; the widest gap in 2800-2820 is 20 MHz,
+            % so no pair fits: both records 0 feasible, pair_blocked true,
+            % tightest constraint the 30 MHz pair offset against the
+            % other record.
+            [R, E] = test_mover_feasibility_rev1.pair_laydown(30);
+            F = check_mover_feasibility_rev1([], build_ga_problem_rev1([], R, E));
+            testCase.verifyEqual(F.radar_id, [71; 72]);
+            testCase.verifyEqual(F.n_feasible, [0; 0]);
+            testCase.verifyEqual(F.pair_blocked, [true; true]);
+            testCase.verifyEqual(F.tightest_required_mhz, [30; 30]);
+            testCase.verifyEqual(F.tightest_against, [72; 71]);
+            testCase.verifyEqual(F.tightest_kind, ["pair"; "pair"]);
+        end
+
+        function pairOffsetFits(testCase)
+            % Same laydown with a 15 MHz pair offset: 2800 and 2815 fit,
+            % so each record keeps its 21 channels and the pair isn't
+            % blocked; tightest stays the 40 MHz against radar 9.
+            [R, E] = test_mover_feasibility_rev1.pair_laydown(15);
+            F = check_mover_feasibility_rev1([], build_ga_problem_rev1([], R, E));
+            testCase.verifyEqual(F.n_feasible, [21; 21]);
+            testCase.verifyEqual(F.pair_blocked, [false; false]);
+            testCase.verifyEqual(F.tightest_required_mhz, [40; 40]);
+        end
+
+        function pairBlockedRadarKeptWhole(testCase)
+            % exempt_infeasible_movers_rev1 keeps both records of the
+            % blocked pair in place.
+            [R, E] = test_mover_feasibility_rev1.pair_laydown(30);
+            [R2, ex] = exempt_infeasible_movers_rev1([], R, E);
+            testCase.verifyEqual(sort(ex.radar_id), [71; 72]);
+            testCase.verifyFalse(any(R2.moving));
+        end
+    end
+
+    methods (Static)
+        function [R, E] = pair_laydown(offset_mhz)
+            c = (2800:2840)';
+            R = table([71; 72; 9], [true; true; false], [2700; 2730; 2860], {c; c; 2860}, [7; 7; 9], ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz", "radar_group"]);
+            E = table([71; 72; 71], [9; 9; 72], [40; 40; offset_mhz], VariableNames=["tx", "rx", "required_mhz"]);
+        end
     end
 end
