@@ -68,7 +68,7 @@ C.same_radar = double(C.same_radar);
 
 tmp_plan = write_temp(P, folder);
 tmp_check = write_temp(C, folder);
-cleanup = onCleanup(@() delete_if(tmp_plan, tmp_check)); %#ok<NASGU> temporary files go either way
+cleanup = onCleanup(@() delete_if(tmp_plan, tmp_check));   % temporary files go either way
 place(tmp_plan, plan_file);
 try
     place(tmp_check, check_file);
