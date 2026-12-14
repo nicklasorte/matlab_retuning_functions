@@ -55,10 +55,15 @@ classdef test_ga_order_seed_select_rev1 < matlab.unittest.TestCase
             %   M0001-M0002 30 (v M0001), M0001-F0004 40 (v M0001),
             %   M0001-G0002 30 (v M0001), M0002-F0004 15 (v M0002),
             %   M0002-G0001 30 (v M0002)
+            % first, second, and v are node numbers from
+            % build_ga_problem_rev1: radars 1-6, then ghosts of movers 1, 2,
+            % 3 as nodes 7, 8, 9. So M0002 = 2, F0004 = 4, G0001 = 7,
+            % G0002 = 8.
             O = ga_order_rev1([], testCase.P);
             testCase.verifyEqual(O.grp_end - O.grp_start + 1, [3; 2; 0; 0; 0]);
             testCase.verifyEqual(O.first, [1; 1; 1; 2; 2]);
-            testCase.verifyEqual(O.second, [2; 3; 5; 3; 4]);
+            testCase.verifyEqual(O.second, [2; 4; 8; 4; 7]);
+            testCase.verifyEqual(O.pos(O.second), [2; 3; 5; 3; 4]);
             testCase.verifyEqual(O.req, [30; 40; 30; 15; 30]);
             testCase.verifyEqual(O.v, [1; 1; 1; 2; 2]);
         end
