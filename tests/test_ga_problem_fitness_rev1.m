@@ -1,0 +1,116 @@
+classdef test_ga_problem_fitness_rev1 < matlab.unittest.TestCase
+    %TEST_GA_PROBLEM_FITNESS_REV1 GA problem setup and vectorized fitness on
+    %   made-up radars. Expected values are worked out by hand in comments.
+    %
+    %   Laydown: radars 1 and 2 move (current 2750 and 2760 MHz); radar 3 is
+    %   fixed at 2850 MHz. Candidates 2800:10:2900 MHz. Required separations
+    %   (directed): 1->2 20 MHz, 2->1 30 MHz, 1->3 40 MHz, 3->2 15 MHz.
+
+    properties
+        radars
+        edges
+    end
+
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+        end
+    end
+
+    methods (TestMethodSetup)
+        function make_inputs(testCase)
+            testCase.radars = table((1:3)', [true; true; false], [2750; 2760; 2850], ...
+                {(2800:10:2900)'; (2800:10:2900)'; 2850}, ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            testCase.edges = table([1; 2; 1; 3], [2; 1; 3; 2], [20; 30; 40; 15], ...
+                VariableNames=["tx", "rx", "required_mhz"]);
+        end
+    end
+
+    methods (Test)
+        function ghostNodesForAnyOrder(testCase)
+            % 3 radars + 2 ghosts (current frequencies of the 2 movers) = 5
+            % nodes; ghosts are fixed at 2750 and 2760 MHz.
+            P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
+            testCase.verifyEqual(P.n_nodes, 5);
+            testCase.verifyEqual(P.moving_nodes(:)', [1 2]);
+            g = P.node_kind == "ghost";
+            testCase.verifyEqual(sort(P.fixed_freq_mhz(g)), [2750; 2760]);
+        end
+
+        function edgesFoldedPerPair(testCase)
+            % Per unordered node pair the GA needs max of both directions:
+            % {1,2}: max(20, 30) = 30. {1,3}: 40. {2,3}: 15. Ghost copies:
+            % each edge touching mover 1 is repeated with ghost 1 in its
+            % place (except 1 with its own ghost): {g1,2} 30, {g1,3} 40;
+            % for mover 2: {1,g2} 30, {g2,3} 15. Ghost-ghost {g1,g2} and
+            % fixed-only pairs ({g1,3}, {g2,3}) can't change, so they go to
+            % the fixed list, not the GA edges. GA edges: {1,2} 30, {1,3} 40,
+            % {2,3} 15, {g1,2} 30, {1,g2} 30 -> 5 edges.
+            P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
+            testCase.verifyEqual(height(P.edges), 5);
+            testCase.verifyEqual(sort(P.edges.required_mhz)', [15 30 30 30 40]);
+            testCase.verifyEqual(height(P.fixed_edges), 3);
+            testCase.verifyFalse(any(P.edges.node_a == P.edges.node_b));
+        end
+
+        function fitnessCountsNodesWithoutConflict(testCase)
+            % Plan A: radar 1 = 2900, radar 2 = 2800 MHz.
+            %   {1,2} |2900-2800| = 100 >= 30 ok; {1,3} |2900-2850| = 50 >= 40
+            %   ok; {2,3} |2800-2850| = 50 >= 15 ok; {g1=2750,2=2800} 50 >= 30
+            %   ok; {1=2900,g2=2760} 140 ok -> both movers clean: fitness 2.
+            % Plan B: radar 1 = 2830, radar 2 = 2800 MHz.
+            %   {1,2} 30 >= 30 ok; {1,3} |2830-2850| = 20 < 40 conflict
+            %   (radar 1); {g1,2} 50 ok; {1,g2} 70 ok -> radar 1 has a
+            %   conflict: fitness 1.
+            P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
+            c = P.candidates_mhz;
+            pop = [find(c{1} == 2900), find(c{2} == 2800); find(c{1} == 2830), find(c{2} == 2800)];
+            [fit, n_conf] = ga_fitness_rev1(P, pop);
+            testCase.verifyEqual(fit, [2; 1]);
+            testCase.verifyEqual(n_conf, [0 0; 1 0]);
+        end
+
+        function separationExactlyEqualIsAllowed(testCase)
+            % |f_i - f_j| = required counts as clear (>=), as in the plan.
+            P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
+            c = P.candidates_mhz;
+            pop = [find(c{1} == 2890), find(c{2} == 2860)];   % {1,2} 30 = 30; {1,3} 40 = 40; {2,3} 10 < 15 -> radar 2 conflict
+            [fit, n_conf] = ga_fitness_rev1(P, pop);
+            testCase.verifyEqual(n_conf, [0 1]);
+            testCase.verifyEqual(fit, 1);
+        end
+
+        function ghostConflictCounts(testCase)
+            % Radar 2 moved to 2770 MHz while radar 1's old frequency
+            % (ghost, 2750) still runs: |2770 - 2750| = 20 < 30 -> radar 2
+            % conflicts through the ghost even though radar 1 moved away.
+            P = build_ga_problem_rev1([], testCase.radars, testCase.edges);
+            P.candidates_mhz{2} = [P.candidates_mhz{2}; 2770];
+            pop = [find(P.candidates_mhz{1} == 2900), numel(P.candidates_mhz{2})];
+            [~, n_conf] = ga_fitness_rev1(P, pop);
+            testCase.verifyEqual(n_conf(2), 1);
+        end
+
+        function preExistingFixedConflictsReported(testCase)
+            % Today: radar 1 at 2750 and radar 3 at 2850 need 40 MHz: 100 ok.
+            % Make radar 3 fixed at 2770: ghost 1 (2750) vs 3 (2770) = 20 < 40
+            % -> one pre-existing conflict, reported, not counted in fitness.
+            r = testCase.radars;
+            r.current_freq_mhz(3) = 2770;
+            r.candidates_mhz{3} = 2770;
+            P = build_ga_problem_rev1([], r, testCase.edges);
+            testCase.verifyEqual(P.n_fixed_conflicts, 1);
+        end
+
+        function badInputsError(testCase)
+            e = testCase.edges;
+            e.tx(1) = 9;
+            testCase.verifyError(@() build_ga_problem_rev1([], testCase.radars, e), "retune:gaProblem");
+            r = testCase.radars;
+            r.candidates_mhz{3} = [2850; 2860];     % a fixed radar must have one candidate: its frequency
+            testCase.verifyError(@() build_ga_problem_rev1([], r, testCase.edges), "retune:gaProblem");
+        end
+    end
+end
