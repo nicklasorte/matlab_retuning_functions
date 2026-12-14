@@ -25,12 +25,15 @@ files that aren't in this repo:
 
 Then:
 
-1. Clone this repo and open `run_retune_rev1.m`.
-1. Set `gmf_xlsx`, `inputs_xlsx`, `rev`, `states`, and `work_folder`. Keep
-   the work folder outside this repo: the outputs hold GMF data.
-1. Run `run_retune_rev1`.
+1. Download only
+   [`run_retune_rev1.m`](https://github.com/nicklasorte/matlab_retuning_functions/blob/main/run_retune_rev1.m);
+   no clone needed.
+1. Set `gmf_xlsx`, `inputs_xlsx`, `rev`, `states`, and `work_folder` at the
+   top. `pipeline_ref` picks the pipeline code commit.
+1. Run it.
 
-The pipeline downloads the other code repos at their pinned commits
+The file downloads this repo into `<work_folder>/external` at
+`pipeline_ref`. The pipeline then downloads the other code repos at their pinned commits
 (`config/pipeline_dependencies_rev1.csv`) into `<work_folder>/external`,
 then runs each stage (`src/pipeline/retune_pipeline_rev1.m`):
 
