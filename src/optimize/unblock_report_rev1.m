@@ -188,12 +188,14 @@ if numel(cols) == 2
     W = min(min(A, B), gap);
     [best, idx] = max(W(:));
     [ix, iy] = ind2sub(size(W), idx);
-    if gap(ix, iy) == best
-        bind = ids(P.radar_of_node(mv(cols(2)))) + " (pair offset)";
-    elseif A(ix, iy) == best
+    % A record's own blocker binds before the pair offset when they tie
+    % (red team RT-06): no choice of the other record helps it.
+    if A(ix, iy) == best
         bind = who{1}(ix);
-    else
+    elseif B(ix, iy) == best
         bind = who{2}(iy);
+    else
+        bind = ids(P.radar_of_node(mv(cols(2)))) + " (pair offset)";
     end
 else
     best = Inf;
