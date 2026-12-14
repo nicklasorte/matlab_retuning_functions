@@ -1,0 +1,98 @@
+classdef test_check_plan_delta_f_rev1 < matlab.unittest.TestCase
+    %TEST_CHECK_PLAN_DELTA_F_REV1 Final check of a frequency plan against
+    %   every directed required separation (delta F) from the link budget,
+    %   with the any-order rule. Expected values worked out by hand.
+    %
+    %   Laydown: radars 1 and 2 move (current 2750 and 2760 MHz); radars 3
+    %   and 4 are fixed at 2850 and 2855 MHz. Directed rows: 1->2 20,
+    %   2->1 30, 1->3 40, 3->2 15, 3->4 10 MHz.
+
+    properties
+        radars
+        edges
+    end
+
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+        end
+    end
+
+    methods (TestMethodSetup)
+        function make_inputs(testCase)
+            testCase.radars = table((1:4)', [true; true; false; false], [2750; 2760; 2850; 2855], ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz"]);
+            testCase.edges = table([1; 2; 1; 3; 3], [2; 1; 3; 2; 4], [20; 30; 40; 15; 10], ...
+                VariableNames=["tx", "rx", "required_mhz"]);
+        end
+    end
+
+    methods (Test)
+        function clearPlan(testCase)
+            % New: 1 = 2900, 2 = 2800 MHz.
+            % 1->2: new-new 100, new tx vs current rx |2900-2760| 140,
+            %       current tx vs new rx |2750-2800| 50 -> min 50, margin 30
+            % 2->1: 100, |2800-2750| 50, |2760-2900| 140 -> 50, margin 20
+            % 1->3: |2900-2850| 50, rx fixed (n/a), |2750-2850| 100 -> 50,
+            %       margin 10
+            % 3->2: 50, |2850-2760| 90, tx fixed (n/a) -> 50, margin 35
+            % 3->4: fixed only, |2850-2855| 5 < 10 -> today's conflict,
+            %       margin -5, not counted against the plan
+            s = check_plan_delta_f_rev1([], testCase.radars, testCase.edges, [2900; 2800; 2850; 2855]);
+            T = s.rows;
+            testCase.verifyEqual(T.min_sep_mhz, [50; 50; 50; 50; 5]);
+            testCase.verifyEqual(T.margin_mhz, [30; 20; 10; 35; -5]);
+            testCase.verifyEqual(T.pass, [true; true; true; true; false]);
+            testCase.verifyEqual(T.fixed_only, [false; false; false; false; true]);
+            testCase.verifyEqual(T.sep_tx_new_rx_cur_mhz(3), NaN);
+            testCase.verifyEqual(T.sep_tx_cur_rx_new_mhz(4), NaN);
+            testCase.verifyEqual(s.n_rows, 5);
+            testCase.verifyEqual(s.n_checked, 4);
+            testCase.verifyEqual(s.n_fail, 0);
+            testCase.verifyEqual(s.n_fixed_only_fail, 1);
+            testCase.verifyTrue(s.all_pass);
+            testCase.verifyEqual(s.min_margin_mhz, 10);
+        end
+
+        function anyOrderFailure(testCase)
+            % New: 1 = 2900, 2 = 2770 MHz.
+            % 1->2: new-new 130, |2900-2760| 140, |2750-2770| 20 -> 20 =
+            %       required 20: passes (exactly equal is clear), margin 0
+            % 2->1: 130, new tx 2770 vs current rx 2750 = 20 < 30 -> fails,
+            %       margin -10
+            s = check_plan_delta_f_rev1([], testCase.radars, testCase.edges, [2900; 2770; 2850; 2855]);
+            testCase.verifyEqual(s.rows.margin_mhz(1:2), [0; -10]);
+            testCase.verifyEqual(s.rows.pass(1:2), [true; false]);
+            testCase.verifyEqual(s.n_fail, 1);
+            testCase.verifyFalse(s.all_pass);
+            testCase.verifyEqual(s.min_margin_mhz, -10);
+        end
+
+        function perRadarSummary(testCase)
+            % Plan from anyOrderFailure: radar 1 is in rows 1-3 (min margin
+            % -10, row 2 fails), radar 2 in rows 1, 2, 4 (min -10), radar 3
+            % in rows 3, 4 and the fixed-only row 5 (plan rows only: min 10),
+            % radar 4 only in the fixed-only row (no plan rows: NaN).
+            s = check_plan_delta_f_rev1([], testCase.radars, testCase.edges, [2900; 2770; 2850; 2855]);
+            R = s.radars;
+            testCase.verifyEqual(R.n_rows, [3; 3; 2; 0]);
+            testCase.verifyEqual(R.min_margin_mhz, [-10; -10; 10; NaN]);
+            testCase.verifyEqual(R.pass, [false; false; true; true]);
+        end
+
+        function fixedRadarMustNotMove(testCase)
+            testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, testCase.edges, ...
+                [2900; 2800; 2851; 2855]), "retune:planCheck");
+        end
+
+        function badInputs(testCase)
+            testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, testCase.edges, [2900; 2800]), ...
+                "retune:planCheck");
+            e = testCase.edges;
+            e.rx(1) = 9;
+            testCase.verifyError(@() check_plan_delta_f_rev1([], testCase.radars, e, [2900; 2800; 2850; 2855]), ...
+                "retune:planCheck");
+        end
+    end
+end
