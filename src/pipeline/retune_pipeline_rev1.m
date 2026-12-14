@@ -77,6 +77,7 @@ arguments
     opts.force (1, 1) logical = false
 end
 
+t_total = tic;
 deployed = isdeployed;
 work = string(abs_folder(opts.work_root));
 opts.gmf_xlsx = find_input(opts.gmf_xlsx, work, "GMF file");
@@ -103,7 +104,9 @@ else
     opts.deps_csv = find_input(opts.deps_csv, work, "Dependency list");
     addpath(fullfile(code_root, "src", "pipeline"), fullfile(code_root, "src", "optimize"));
     retune_say_rev1(app, "Setup: checking the pinned code repos (downloads only missing or old ones)");
+    t_setup = tic;
     deps = retune_setup_rev1([], ext_root, opts.deps_csv);
+    retune_say_rev1(app, "Setup: done in " + took(toc(t_setup)));
     code_commit = git_head_commit_rev1(code_root);
     pins = opts.deps_csv;
 end
@@ -129,6 +132,7 @@ for f = [d1, d2, d3]
 end
 
 % Inputs workbook: one sheet per input, unpacked as text; the stages hash these files.
+t_in = tic;
 d0 = fullfile(rev_dir, "inputs");
 lb_cfg = ["radar_systems"; "tx_emission_masks"; "rx_selectivity"; "pair_inputs"; "run_settings"; "gmf_equipment_map"];
 unpack_workbook_rev1([], opts.inputs_xlsx, fullfile(d0, "link_budget_config"), lb_cfg, lb_cfg + "_rev1.csv");
@@ -140,6 +144,7 @@ ga_settings = fullfile(d0, "ga_settings_rev1.csv");
 ps_file = fullfile(d0, "pipeline_settings_rev1.csv");
 lists = fullfile(d0, ["gmf_exclusions_rev1.csv"; "gmf_shared_locations_rev1.csv"]);
 ps = retune_pipeline_settings_rev1([], ps_file);
+retune_say_rev1(app, "Inputs: workbook unpacked and settings read in " + took(toc(t_in)));
 
 rel = @(p) erase(string(p), work + filesep);
 variant = ps.sync_variant;
@@ -225,20 +230,26 @@ m3 = fullfile(rev_dir, "stage_3_plans.csv");
 if ~opts.force && stage_up_to_date_rev1([], m3, h3)
     retune_say_rev1(app, "Step 3_plans: inputs unchanged, skipped");
 else
+    t3 = tic;
     blockers = table(strings(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["radar_id", "to_lo_mhz", "to_hi_mhz"]);
     for round_k = 1:ps.max_blocker_rounds + 1
         retune_say_rev1(app, "Step 3: plan round " + round_k + " (" + height(blockers) + " blockers added to step 1)");
+        t_round = tic;
         run_dir = retune_step3_staged_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
             step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, extra_step1=blockers, label="_round" + round_k, ...
             soft_eval_file=soft, soft_mhz=ps.optional_separation_mhz, out_root=d3, lb_label=rel(lb), soft_label=rel(soft));
         kept = readtable(fullfile(run_dir, "kept_" + run_name(run_dir) + ".csv"), TextType="string");
+        retune_say_rev1(app, "Step 3: round " + round_k + " solved in " + took(toc(t_round)) + "; " + height(kept) + ...
+            " records kept in place");
         if height(kept) == 0 || round_k > ps.max_blocker_rounds
             break
         end
+        t_unblock = tic;
         ud = retune_step3_unblock_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
             phase=ps.unblock_phase, blocker_families=ps.blocker_families, blocker_phases=ps.blocker_phases, ...
             whatif_bands_mhz=ps.whatif_bands_mhz, out_root=d3, lb_label=rel(lb));
         U = readtable(fullfile(ud, "unblock_" + run_name(ud) + ".csv"), TextType="string");
+        retune_say_rev1(app, "Step 3: unblock report in " + took(toc(t_unblock)));
         stuck = contains(U.radar_ids, kept.radar_id);
         add = unique(U.detail(stuck & U.lever == "blocker_moves" & U.frees & ismember(U.blocker_type, ps.blocker_radar_types)));
         add = setdiff(add, blockers.radar_id);
@@ -252,6 +263,7 @@ else
     outs = string(fullfile(run_dir, {dir(fullfile(run_dir, "*.csv")).name}))';
     stage_record_rev1([], m3, h3, rel(outs));
     writelines(final, fullfile(rev_dir, "final_plan_run.txt"));
+    retune_say_rev1(app, "Step 3_plans: done in " + took(toc(t3)));
 end
 
 % ---- Summary -------------------------------------------------------------------
@@ -266,7 +278,7 @@ out = struct(rev_dir=rev_dir, clean_csv=clean, link_budget_csv=lb, ...
 writelines(["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; GMF " + gname + gext + "; inputs " + iname + iext + ...
     "; pipeline code " + extractBefore(env.code_commit + "       ", 8); "final plan: " + final; out.summary], ...
     fullfile(rev_dir, "pipeline_summary.txt"));
-retune_say_rev1(app, "Done. Final plan: " + rel(fd));
+retune_say_rev1(app, "Done in " + took(toc(t_total)) + ". Final plan: " + rel(fd));
 end
 
 % ---- local helpers ---------------------------------------------------------------
@@ -324,6 +336,7 @@ if ~force && stage_up_to_date_rev1([], m, h)
     return
 end
 retune_say_rev1(app, "Step " + name + ": running");
+t_stage = tic;
 before = dir(folder);
 fn();
 after = dir(folder);
@@ -336,6 +349,18 @@ if ~isfile(must_exist)
     error("retune:pipeline", "Step %s didn't write %s.", name, must_exist);
 end
 stage_record_rev1([], m, h, erase(unique([outs; must_exist]), work + filesep));
+retune_say_rev1(app, "Step " + name + ": done in " + took(toc(t_stage)));
+end
+
+function s = took(sec)
+% Elapsed time for the log: seconds under 2 min, minutes under 2 h, then hours.
+if sec < 120
+    s = sprintf("%.0f s", sec);
+elseif sec < 7200
+    s = sprintf("%.1f min", sec/60);
+else
+    s = sprintf("%.2f h", sec/3600);
+end
 end
 
 function f = split_files(main, variant)
