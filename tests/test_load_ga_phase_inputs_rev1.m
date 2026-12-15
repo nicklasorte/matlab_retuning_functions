@@ -28,7 +28,7 @@ classdef test_load_ga_phase_inputs_rev1 < matlab.unittest.TestCase
         function make_inputs(testCase)
             s = ["p1_move_family", "A"; "p1_from_lo_mhz", "100"; "p1_from_hi_mhz", "200"; "p1_to_lo_mhz", "200"; "p1_to_hi_mhz", "300"
                 "p2_move_family", "B"; "p2_from_lo_mhz", "100"; "p2_from_hi_mhz", "200"; "p2_to_lo_mhz", "300"; "p2_to_hi_mhz", "400"
-                "p2_after", "p1"; "raster_mhz", "1"; "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"
+                "p2_after", "p1"; "p1_search_order", "high_first"; "p2_search_order", "low_first"; "raster_mhz", "1"; "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"
                 "max_iter", "100"; "max_num_no_change", "10"; "max_generations_factor", "3"];
             testCase.settings = table(s(:, 1), s(:, 2), VariableNames=["setting", "value"]);
             testCase.gmf = table(["S1"; "S2"; "S3"; "S4"; "S5"; "S6"], ["A"; "A"; "A"; "B"; "A"; "A"], ...
@@ -45,7 +45,7 @@ classdef test_load_ga_phase_inputs_rev1 < matlab.unittest.TestCase
             [radars, edges, info] = load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, testCase.settings, "p1");
             testCase.verifyEqual(radars.radar_id, testCase.gmf.gmf_serial);
             testCase.verifyEqual(radars.moving, [true; true; false; false; true; false]);
-            testCase.verifyEqual(radars.candidates_mhz{1}, (200:1:300)');   % 101 candidates
+            testCase.verifyEqual(radars.candidates_mhz{1}, (300:-1:200)');  % 101 candidates, high first (p1_search_order)
             testCase.verifyEqual(radars.candidates_mhz{3}, 230);            % fixed at its current frequency
             testCase.verifyEqual(radars.radar_group(1), radars.radar_group(2));
             testCase.verifyEqual(numel(unique(radars.radar_group)), 5);     % S1+S2, S3, S4, S5, S6
@@ -53,6 +53,28 @@ classdef test_load_ga_phase_inputs_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(info.n_moving, 3);
             testCase.verifyEqual(info.n_split_radars, 1);                   % S1/S2 straddles 200 MHz
             testCase.verifyEqual(info.after, "");
+        end
+
+        function searchOrderPicksTheEnd(testCase)
+            % Nick, December 15, 2026: start the ATC at the top end and work
+            % down. high_first lists candidates from to_hi down to to_lo;
+            % low_first from to_lo up. p2 (family B, low_first) moves S4:
+            % candidates 300:1:400 ascending.
+            [r2, ~] = load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, testCase.settings, "p2");
+            testCase.verifyEqual(r2.candidates_mhz{4}, (300:1:400)');
+            [r1, ~] = load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, testCase.settings, "p1");
+            testCase.verifyEqual(r1.candidates_mhz{1}(1), 300);
+            testCase.verifyEqual(r1.candidates_mhz{1}(end), 200);
+        end
+
+        function searchOrderMustBeSetAndValid(testCase)
+            % A study value: no default in public code. Missing or unknown
+            % stops the run.
+            s = testCase.settings;
+            s.value(s.setting == "p1_search_order") = "sideways";
+            testCase.verifyError(@() load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, s, "p1"), "retune:gaLoader");
+            s = testCase.settings(testCase.settings.setting ~= "p1_search_order", :);
+            testCase.verifyError(@() load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, s, "p1"), "retune:gaLoader");
         end
 
         function recordOnlyWhenNotWholeRadar(testCase)
