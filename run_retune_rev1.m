@@ -42,6 +42,9 @@
 %   and access to GitHub. The compiled app (app/retune_app_rev1.m) runs the
 %   same thing on a computer with only the MATLAB Runtime.
 
+clear;
+clc;
+
 % ---- Settings --------------------------------------------------------------
 rev_folder     = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
 states         = "all";           % "all", "lower48", or two-letter states separated by commas ("CA,NV")
