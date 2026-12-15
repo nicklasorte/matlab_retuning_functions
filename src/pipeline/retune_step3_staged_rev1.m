@@ -92,6 +92,7 @@ step(R1.moving) = 1;
 radars = R2;
 radars.moving = step > 0;
 radars.candidates_mhz(step == 1) = R1.candidates_mhz(step == 1);
+radars.optional = (step == 1 & R1.optional) | (step == 2 & R2.optional);   % optional movers give way first
 for q = 1:height(extra_step1)    % a few extra radars; built-ins considered: ismember finds each one
     k = ids == string(extra_step1.radar_id(q));
     if ~any(k)
@@ -99,6 +100,7 @@ for q = 1:height(extra_step1)    % a few extra radars; built-ins considered: ism
     end
     g = radars.radar_group == radars.radar_group(k);
     radars.moving(g) = true;
+    radars.optional(g) = false;      % a blocker moves to free a stuck radar: a core mover
     step(g) = 1;
     blk = (extra_step1.to_lo_mhz(q):raster:extra_step1.to_hi_mhz(q))';
     if settings.value(settings.setting == step1_phase + "_search_order") == "high_first"
@@ -137,7 +139,7 @@ dropped_soft = soft([], :);
 cand0 = radars.candidates_mhz;                  % candidates before any radar is kept (reinsert pass)
 
 tic
-kept = table(strings(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), VariableNames=["radar_id", "step", "round", "core"]);
+kept = table(strings(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), false(0, 1), VariableNames=["radar_id", "step", "round", "core", "optional"]);
 ga_conflicts = table(zeros(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), ...
     zeros(0, 1), zeros(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["round", "node_a", "node_b", "radar_a", "radar_b", ...
     "kind_a", "kind_b", "required_mhz", "f_a_mhz", "f_b_mhz", "separation_mhz"]);
@@ -172,10 +174,11 @@ for round_k = 1:200
         end
         Cg = addvars(Cg, repmat(round_k, height(Cg), 1), Before=1, NewVariableNames="round");
         ga_conflicts = [ga_conflicts; Cg]; %#ok<AGROW> a few rounds
+        keep_ids = prefer_optional_rev1(app, keep_ids, ids(radars.optional & radars.moving));   % optional movers give way first
         g = ismember(radars.radar_group, radars.radar_group(ismember(ids, keep_ids))) & radars.moving;
         pairs = strjoin(unique(Cg.radar_a + "-" + Cg.radar_b), ", ");
-        kept = [kept; table(ids(g), step(g), repmat(round_k, nnz(g), 1), repmat("GA conflicts: " + pairs, nnz(g), 1), ...
-            VariableNames=["radar_id", "step", "round", "core"])]; %#ok<AGROW> a few rounds
+        kept = [kept; table(ids(g), step(g), repmat(round_k, nnz(g), 1), repmat("GA conflicts: " + pairs, nnz(g), 1), radars.optional(g), ...
+            VariableNames=["radar_id", "step", "round", "core", "optional"])]; %#ok<AGROW> a few rounds
         fprintf("Round %d: %d conflicting pairs; %d moving records kept in place: %s\n", round_k, height(Cg), nnz(g), strjoin(ids(g), ", "));
         radars.moving(g) = false;
         radars.candidates_mhz(g) = num2cell(radars.current_freq_mhz(g));
@@ -195,10 +198,12 @@ for round_k = 1:200
     cid = string(P.radar_ids(P.radar_of_node(P.moving_nodes)));
     ds = S.domain_size;
     ds(~ismember(cid, S.core_radar_ids)) = Inf;
+    opt_core = ismember(cid, prefer_optional_rev1(app, S.core_radar_ids, ids(radars.optional & radars.moving)));
+    ds(~opt_core) = Inf;                          % optional movers give way before core movers
     [~, pick] = min(ds);
     g = radars.radar_group == radars.radar_group(ids == cid(pick));
-    kept = [kept; table(ids(g), step(g), repmat(round_k, nnz(g), 1), repmat(strjoin(S.core_radar_ids, ", "), nnz(g), 1), ...
-        VariableNames=["radar_id", "step", "round", "core"])]; %#ok<AGROW> a few rounds
+    kept = [kept; table(ids(g), step(g), repmat(round_k, nnz(g), 1), repmat(strjoin(S.core_radar_ids, ", "), nnz(g), 1), radars.optional(g), ...
+        VariableNames=["radar_id", "step", "round", "core", "optional"])]; %#ok<AGROW> a few rounds
     radars.moving(g) = false;
     radars.candidates_mhz(g) = num2cell(radars.current_freq_mhz(g));
     step(g) = 0;
@@ -258,7 +263,7 @@ summary = [
     "run_id: " + run_id
     "steps: " + step1_phase + " then " + step2_phase + "; states: " + strjoin(states, ", ") + "; link budget: " + opts.lb_label
     "extra step-1 movers: " + height(extra_step1) + " " + strjoin([string(extra_step1.radar_id) + " (" + extra_step1.to_lo_mhz + "-" + extra_step1.to_hi_mhz + " MHz)"; ""], ", ")
-    "moving: step 1 " + nnz(step == 1) + " records, step 2 " + nnz(step == 2) + " records; kept in place: " + height(kept) + " records " + strjoin([kept.radar_id; ""], ", ")
+    "moving: step 1 " + nnz(step == 1) + " records, step 2 " + nnz(step == 2) + " records; kept in place: " + height(kept) + " records (" + nnz(kept.optional) + " optional movers) " + strjoin([kept.radar_id; ""], ", ")
     "reinsert pass: " + height(reinserted) + " kept records moved back in " + strjoin([reinserted.radar_id; ""], ", ")
     "optional " + soft_mhz + " MHz separations: " + n_soft + " pairs; kept in the search " + height(soft) + ", dropped " + height(dropped_soft) + ", not met in the plan " + n_soft_unmet + "; from " + opts.soft_label
     "exact search: " + S.status + " in " + round(secs, 1) + " s; GA conflicts kept in place: " + height(ga_conflicts) + " pairs over " + numel(unique(ga_conflicts.round)) + " rounds"

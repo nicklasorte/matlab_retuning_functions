@@ -267,7 +267,15 @@ else
         kept = readtable(fullfile(run_dir, "kept_" + run_name(run_dir) + ".csv"), TextType="string");
         retune_say_rev1(app, "Step 3: round " + round_k + " solved in " + took(toc(t_round)) + "; " + height(kept) + ...
             " records kept in place");
-        if height(kept) == 0 || round_k > ps.max_blocker_rounds
+        core_kept = kept.radar_id;
+        if any(string(kept.Properties.VariableNames) == "optional")
+            opt = kept.optional;
+            if ~islogical(opt)
+                opt = ismember(lower(string(opt)), ["true", "1"]);
+            end
+            core_kept = kept.radar_id(~opt);   % optional movers kept in place aren't stuck
+        end
+        if isempty(core_kept) || round_k > ps.max_blocker_rounds
             break
         end
         t_unblock = tic;
@@ -276,7 +284,7 @@ else
             whatif_bands_mhz=ps.whatif_bands_mhz, out_root=d3, lb_label=rel(lb));
         U = readtable(fullfile(ud, "unblock_" + run_name(ud) + ".csv"), TextType="string");
         retune_say_rev1(app, "Step 3: unblock report in " + took(toc(t_unblock)));
-        stuck = contains(U.radar_ids, kept.radar_id);
+        stuck = contains(U.radar_ids, core_kept);
         add = unique(U.detail(stuck & U.lever == "blocker_moves" & U.frees & ismember(U.blocker_type, ps.blocker_radar_types)));
         add = setdiff(add, blockers.radar_id);
         if isempty(add)
