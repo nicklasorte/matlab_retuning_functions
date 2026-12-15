@@ -182,7 +182,13 @@ end
 clean = fullfile(d1, "clean_gmf_" + tag + ".csv");
 v1 = struct(gmf_xlsx=opts.gmf_xlsx, equip_map=fullfile(cfg_dir, "gmf_equipment_map_rev1.csv"), out_folder=d1, ...
     run_id=tag, exclusion_csv=lists(1), shared_csv=lists(2));
-h = in_hash(work, [opts.gmf_xlsx; lists; pins; cfg_files; code("retune_step1_clean_gmf_rev1")], v1);
+if ~isempty(ps.replace_from)
+    % Replacement scenario: in the hash only when set, so earlier runs
+    % keep theirs.
+    v1.replace_from = ps.replace_from;
+    v1.replace_to = ps.replace_to;
+end
+h = in_hash(work, [opts.gmf_xlsx; lists; pins; cfg_files; code("retune_step1_clean_gmf_rev1"); code("relabel_radar_types_rev1")], v1);
 stage(app, work, "1_clean_gmf", h, d1, opts.force, @() call(@retune_step1_clean_gmf_rev1, app, env, v1), clean);
 
 % States: a list, or every state in the clean records.

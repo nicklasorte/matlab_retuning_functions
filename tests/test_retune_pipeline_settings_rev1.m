@@ -76,6 +76,30 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(isnan(s.optional_in_db));
         end
 
+        function replaceRadarTypes(testCase)
+            % Optional: absent or "none" means no replacement; else from=to items.
+            f = testCase.write(testCase.example());
+            c = onCleanup(@() delete(f));
+            s = retune_pipeline_settings_rev1([], f);
+            testCase.verifyEqual(s.replace_from, strings(0, 1));
+            testCase.verifyEqual(s.replace_to, strings(0, 1));
+            rows = [testCase.example(); "replace_radar_types", "none"];
+            f2 = testCase.write(rows);
+            c2 = onCleanup(@() delete(f2));
+            s = retune_pipeline_settings_rev1([], f2);
+            testCase.verifyEmpty(s.replace_from);
+            rows = [testCase.example(); "replace_radar_types", "T1=T3;T2=T3"];
+            f3 = testCase.write(rows);
+            c3 = onCleanup(@() delete(f3));
+            s = retune_pipeline_settings_rev1([], f3);
+            testCase.verifyEqual(s.replace_from, ["T1"; "T2"]);
+            testCase.verifyEqual(s.replace_to, ["T3"; "T3"]);
+            rows = [testCase.example(); "replace_radar_types", "T1"];       % no "="
+            f4 = testCase.write(rows);
+            c4 = onCleanup(@() delete(f4));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f4), "retune:pipelineSettings");
+        end
+
         function missingRowFails(testCase)
             rows = testCase.example();
             f = testCase.write(rows(2:end, :));

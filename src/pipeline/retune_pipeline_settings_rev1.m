@@ -30,6 +30,12 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     gain_models             radar type=antenna model (s.gain_types,
 %                             s.gain_models)
 %     sync_radar_types        radar types that rotate in step
+%   Optional (the only setting that may be absent, so earlier inputs
+%   workbooks still run):
+%     replace_radar_types     from=to items: step 1 records of type "from"
+%                             are modeled as type "to" (a replacement
+%                             scenario; s.replace_from, s.replace_to).
+%                             "none" or absent: no replacement.
 %
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
@@ -73,6 +79,11 @@ s.blocker_radar_types = items(get("blocker_radar_types"), "blocker_radar_types")
 s.sync_radar_types = items(get("sync_radar_types"), "sync_radar_types");
 [s.blocker_families, s.blocker_phases] = pairs(get("blocker_band_phases"), "blocker_band_phases");
 [s.gain_types, s.gain_models] = pairs(get("gain_models"), "gain_models");
+s.replace_from = strings(0, 1);
+s.replace_to = strings(0, 1);
+if any(T.setting == "replace_radar_types") && lower(get("replace_radar_types")) ~= "none"
+    [s.replace_from, s.replace_to] = pairs(get("replace_radar_types"), "replace_radar_types");
+end
 b = items(get("whatif_bands_mhz"), "whatif_bands_mhz");
 s.whatif_bands_mhz = cell(numel(b), 1);
 for k = 1:numel(b)    % a few bands; built-ins considered: split and str2double parse each one

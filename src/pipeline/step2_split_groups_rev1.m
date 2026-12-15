@@ -8,7 +8,8 @@ function groups = step2_split_groups_rev1(app, kind, vars)
 %
 %   kind "pathloss"  run: screen_hash; records: tx/rx serial and type
 %                    (one row per record index); type_pairs: rpl_db
-%   kind "mag"       run: pct; type_pairs: mac_method. The gain file is
+%   kind "mag"       type_pairs: pct and mac_method (run: pct when the
+%                    table has no type columns). The gain file is
 %                    also written with the path loss file as its parent,
 %                    so its copied columns aren't repeated.
 %
@@ -36,11 +37,16 @@ switch kind
             groups(end + 1) = struct(name="type_pairs", keys=["tx_type", "rx_type"], cols="rpl_db", roles=none);
         end
     case "mag"
-        if ismember("pct", vars)
+        % pct is a per-pair input (pair_inputs), so it's listed by type
+        % pair, not once for the run (December 15, 2026).
+        by_pair = ["pct", "mac_method"];
+        by_pair = by_pair(ismember(by_pair, vars));
+        if all(ismember(["tx_type", "rx_type"], vars))
+            if ~isempty(by_pair)
+                groups(end + 1) = struct(name="type_pairs", keys=["tx_type", "rx_type"], cols=by_pair, roles=none);
+            end
+        elseif ismember("pct", vars)
             groups(end + 1) = struct(name="run", keys=none, cols="pct", roles=none);
-        end
-        if ismember("mac_method", vars)
-            groups(end + 1) = struct(name="type_pairs", keys=["tx_type", "rx_type"], cols="mac_method", roles=none);
         end
     otherwise
         error("retune:splitGroups", "Unknown step 2 table kind: %s", kind);
