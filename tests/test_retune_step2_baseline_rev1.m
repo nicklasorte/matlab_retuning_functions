@@ -1,5 +1,5 @@
 classdef test_retune_step2_baseline_rev1 < matlab.unittest.TestCase
-    %TEST_RETUNE_STEP2_BASELINE_REV1 Phase 0 baseline from the evaluated list.
+    %TEST_RETUNE_STEP2_BASELINE_REV1 Baseline at today's frequencies from the evaluated list.
     %   Made-up records and values only. Hand-worked values:
     %   Victim R1 (2750 MHz, band 2700-2900): interferers T1 at I/N 5 dB and
     %   T2 at 12 dB, both with the pair criterion 10 dB.
