@@ -8,7 +8,7 @@ function tag = retune_states_tag_rev1(states, record_states)
 %   tag = retune_states_tag_rev1(states, record_states) also returns "all"
 %   when states is every state in record_states.
 %
-%   Built-ins: setequal, unique, strjoin. Long joined names (about 100
+%   Built-ins: unique (sorted) with isequal, strjoin. Long joined names (about 100
 %   characters for 49 states) pushed server paths toward the Windows
 %   260-character limit.
 
@@ -17,9 +17,9 @@ arguments
     record_states (1, :) string = strings(1, 0)
 end
 
-if ~isempty(record_states) && setequal(unique(states), unique(record_states))
+if ~isempty(record_states) && isequal(unique(states), unique(record_states))
     tag = "all";
-elseif setequal(unique(states), retune_lower48_rev1())
+elseif isequal(unique(states), unique(retune_lower48_rev1()))
     tag = "lower48";
 else
     tag = strjoin(states, "");
