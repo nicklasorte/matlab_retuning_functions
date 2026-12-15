@@ -15,6 +15,10 @@ function run_dir = retune_step3_staged_rev1(app, opts)
 %   While there is no plan, optional separations among the conflicting
 %   radars are dropped first, then the most constrained radar of the
 %   smallest conflicting set stays where it is, and the search runs again.
+%   When the exact search hits its limit and the GA fallback still leaves
+%   conflicts, the movers at the conflicting ends (ga_conflict_pairs_rev1)
+%   stay where they are and the search runs again (Nick, December 15,
+%   2026), so a run finishes in MATLAB without anyone stepping in.
 %
 %   Optional separations (soft_eval_file, a link budget _evaluated CSV at a
 %   stricter criterion; "" for none): pairs that need 0 MHz both ways in
@@ -23,7 +27,8 @@ function run_dir = retune_step3_staged_rev1(app, opts)
 %   Each step is then checked on its own with check_plan_delta_f_rev1.
 %   Writes, in out_root/<run_id>/: plan_<run_id>_step1.csv and _step2.csv
 %   (each with its _delta_f_check.csv), kept_<run_id>.csv,
-%   extra_step1_<run_id>.csv, optional_<run_id>.csv, run_summary.txt.
+%   extra_step1_<run_id>.csv, ga_conflicts_<run_id>.csv (the pairs each GA
+%   round couldn't clear), optional_<run_id>.csv, run_summary.txt.
 %   lb_label and soft_label are how the summary names the two files.
 %
 %   Built-ins: readtable, ismember, unique.
@@ -44,6 +49,7 @@ arguments
     opts.out_root (1, 1) string
     opts.lb_label (1, 1) string = ""
     opts.soft_label (1, 1) string = ""
+    opts.exact_max_nodes (1, 1) double {mustBePositive} = 1e7   % solve_exact_rev1 max_nodes (tests set it small)
 end
 
 states = opts.states;
@@ -125,9 +131,41 @@ dropped_soft = soft([], :);
 
 tic
 kept = table(strings(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), VariableNames=["radar_id", "step", "round", "core"]);
+ga_conflicts = table(zeros(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), ...
+    zeros(0, 1), zeros(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["round", "node_a", "node_b", "radar_a", "radar_b", ...
+    "kind_a", "kind_b", "required_mhz", "f_a_mhz", "f_b_mhz", "separation_mhz"]);
 for round_k = 1:200
     P = build_staged_problem_rev1(app, radars, [edges; soft], step);
-    S = solve_exact_rev1(app, P);
+    S = solve_exact_rev1(app, P, max_nodes=opts.exact_max_nodes);
+    if S.status == "limit"
+        % Exact search hit its limit: GA fallback on the same problem.
+        G = ga_solve_rev1(app, P);
+        fprintf("Round %d: exact search hit its limit; GA fallback: %s, %d conflicts, %d generations, seed %d\n", ...
+            round_k, G.status, G.n_conflicts, G.generations, G.seed);
+        if G.status == "solved"
+            S.plan_mhz = G.plan_mhz;
+            S.status = "solved (GA fallback)";
+            break
+        end
+        % The GA left conflicts: the movers at the conflicting ends stay on
+        % their current frequencies, and the search runs again (Nick,
+        % December 15, 2026: keep the radars of the conflicting pairs).
+        [Cg, keep_ids] = ga_conflict_pairs_rev1(app, P, G.plan_index);
+        if isempty(keep_ids)
+            error("retune:exactSearch", "The GA left %d conflicts but no mover to keep in place.", G.n_conflicts);
+        end
+        Cg = addvars(Cg, repmat(round_k, height(Cg), 1), Before=1, NewVariableNames="round");
+        ga_conflicts = [ga_conflicts; Cg]; %#ok<AGROW> a few rounds
+        g = ismember(radars.radar_group, radars.radar_group(ismember(ids, keep_ids))) & radars.moving;
+        pairs = strjoin(unique(Cg.radar_a + "-" + Cg.radar_b), ", ");
+        kept = [kept; table(ids(g), step(g), repmat(round_k, nnz(g), 1), repmat("GA conflicts: " + pairs, nnz(g), 1), ...
+            VariableNames=["radar_id", "step", "round", "core"])]; %#ok<AGROW> a few rounds
+        fprintf("Round %d: %d conflicting pairs; %d moving records kept in place: %s\n", round_k, height(Cg), nnz(g), strjoin(ids(g), ", "));
+        radars.moving(g) = false;
+        radars.candidates_mhz(g) = num2cell(radars.current_freq_mhz(g));
+        step(g) = 0;
+        continue
+    end
     if S.status ~= "infeasible"
         break
     end
@@ -148,16 +186,6 @@ for round_k = 1:200
     radars.moving(g) = false;
     radars.candidates_mhz(g) = num2cell(radars.current_freq_mhz(g));
     step(g) = 0;
-end
-if S.status == "limit"
-    % Exact search hit its limit: GA fallback on the same problem.
-    G = ga_solve_rev1(app, P);
-    fprintf("Exact search hit its limit; GA fallback: %s, %d conflicts, %d generations, seed %d\n", ...
-        G.status, G.n_conflicts, G.generations, G.seed);
-    if G.status == "solved"
-        S.plan_mhz = G.plan_mhz;
-        S.status = "solved (GA fallback)";
-    end
 end
 if ~startsWith(S.status, "solved")
     error("retune:exactSearch", "Staged search ended with status %s.", S.status);
@@ -182,6 +210,7 @@ c2 = check_plan_delta_f_rev1(app, r2, edges, new_f);
 write_plan_csv_rev1(app, c1, fullfile(out_dir, "plan_" + run_id + "_step1.csv"), run_id=run_id);
 write_plan_csv_rev1(app, c2, fullfile(out_dir, "plan_" + run_id + "_step2.csv"), run_id=run_id);
 writetable(kept, fullfile(out_dir, "kept_" + run_id + ".csv"));
+writetable(ga_conflicts, fullfile(out_dir, "ga_conflicts_" + run_id + ".csv"));
 writetable(extra_step1, fullfile(out_dir, "extra_step1_" + run_id + ".csv"));
 if n_soft > 0
     allsoft = [soft; dropped_soft];
@@ -201,7 +230,7 @@ summary = [
     "extra step-1 movers: " + height(extra_step1) + " " + strjoin([string(extra_step1.radar_id) + " (" + extra_step1.to_lo_mhz + "-" + extra_step1.to_hi_mhz + " MHz)"; ""], ", ")
     "moving: step 1 " + nnz(step == 1) + " records, step 2 " + nnz(step == 2) + " records; kept in place: " + height(kept) + " records " + strjoin([kept.radar_id; ""], ", ")
     "optional " + soft_mhz + " MHz separations: " + n_soft + " pairs; kept in the search " + height(soft) + ", dropped " + height(dropped_soft) + "; from " + opts.soft_label
-    "exact search: " + S.status + " in " + round(secs, 1) + " s"
+    "exact search: " + S.status + " in " + round(secs, 1) + " s; GA conflicts kept in place: " + height(ga_conflicts) + " pairs over " + numel(unique(ga_conflicts.round)) + " rounds"
     "check step 1: all_pass " + c1.all_pass + ", failing " + c1.n_fail + ", smallest margin " + c1.min_margin_mhz + " MHz"
     "check step 2: all_pass " + c2.all_pass + ", failing " + c2.n_fail + ", smallest margin " + c2.min_margin_mhz + " MHz"
     ];
