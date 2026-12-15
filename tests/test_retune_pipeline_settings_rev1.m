@@ -100,6 +100,24 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_pipeline_settings_rev1([], f4), "retune:pipelineSettings");
         end
 
+        function baselineRows(testCase)
+            % Optional: absent or "none" turns step 2f off; bands need criteria.
+            f = testCase.write(testCase.example());
+            c = onCleanup(@() delete(f));
+            s = retune_pipeline_settings_rev1([], f);
+            testCase.verifyEqual(s.baseline_bands, "");
+            rows = [testCase.example(); "baseline_bands_mhz", "300-310;310-320"; "baseline_criteria", "pair;-3"];
+            f2 = testCase.write(rows);
+            c2 = onCleanup(@() delete(f2));
+            s = retune_pipeline_settings_rev1([], f2);
+            testCase.verifyEqual(s.baseline_bands, "300-310;310-320");
+            testCase.verifyEqual(s.baseline_criteria, "pair;-3");
+            rows = [testCase.example(); "baseline_bands_mhz", "300-310"];
+            f3 = testCase.write(rows);
+            c3 = onCleanup(@() delete(f3));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f3), "retune:pipelineSettings");
+        end
+
         function missingRowFails(testCase)
             rows = testCase.example();
             f = testCase.write(rows(2:end, :));
