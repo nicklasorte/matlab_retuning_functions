@@ -1,7 +1,8 @@
 function s = plot_plan_histogram_rev1(app, step1_csv, step2_csv, out_png, opts)
 %plot_plan_histogram_rev1  Histogram of a plan's final frequency assignments, saved as a PNG.
 %
-%   s = plot_plan_histogram_rev1(app, step1_csv, step2_csv, out_png) reads
+%   s = plot_plan_histogram_rev1(app, step1_csv, step2_csv, out_png,
+%   axis_mhz=[lo hi], split_mhz=edge) reads
 %   a staged plan (plan_<run>_step1.csv and _step2.csv from
 %   write_plan_csv_rev1) and plots how many records end on each frequency,
 %   stacked in three groups (Nick, December 15, 2026):
@@ -15,10 +16,13 @@ function s = plot_plan_histogram_rev1(app, step1_csv, step2_csv, out_png, opts)
 %   The figure is marked DRAFT//PRE-DECISIONAL and saved with
 %   exportgraphics; it doesn't open a window.
 %
-%   Name-value options:
-%     axis_mhz   x-axis range ([2700 3100])
+%   Name-value arguments (the study's bands come from its settings; the
+%   pipeline passes the step phases' lowest and highest band edges and the
+%   top of the band being cleared):
+%     axis_mhz   x-axis range, required (2700-3100 MHz in the retune)
+%     split_mhz  band edge between "stayed low" and "stayed high",
+%                required (2800 MHz in the retune)
 %     bin_mhz    bin width (5)
-%     split_mhz  band edge between "stayed low" and "stayed high" (2800)
 %     title      plot title ("" for "Frequency assignments after the plan")
 %     resolution PNG resolution in dpi (200)
 %
@@ -36,9 +40,9 @@ arguments
     step1_csv (1, 1) string
     step2_csv (1, 1) string
     out_png (1, 1) string
-    opts.axis_mhz (1, 2) double = [2700 3100]
+    opts.axis_mhz (1, 2) double
+    opts.split_mhz (1, 1) double
     opts.bin_mhz (1, 1) double {mustBePositive} = 5
-    opts.split_mhz (1, 1) double = 2800
     opts.title (1, 1) string = ""
     opts.resolution (1, 1) double {mustBePositive} = 200
 end

@@ -42,7 +42,7 @@ classdef test_plot_plan_histogram_rev1 < matlab.unittest.TestCase
         function countsByGroup(testCase)
             d = testCase.folder;
             png = fullfile(d, "hist.png");
-            s = plot_plan_histogram_rev1([], fullfile(d, "plan_step1.csv"), fullfile(d, "plan_step2.csv"), png);
+            s = plot_plan_histogram_rev1([], fullfile(d, "plan_step1.csv"), fullfile(d, "plan_step2.csv"), png, axis_mhz=[2700 3100], split_mhz=2800);
             % Stayed below 2800: A (1). At or above 2800, didn't move: D, E,
             % F (3). Moved: B, C (2).
             testCase.verifyEqual(s.n_stayed_low, 1);
@@ -58,7 +58,7 @@ classdef test_plot_plan_histogram_rev1 < matlab.unittest.TestCase
             % starting at 2745; C (2950) and F (2950) share the 2950 bin, one
             % moved and one not.
             d = testCase.folder;
-            s = plot_plan_histogram_rev1([], fullfile(d, "plan_step1.csv"), fullfile(d, "plan_step2.csv"), fullfile(d, "h.png"));
+            s = plot_plan_histogram_rev1([], fullfile(d, "plan_step1.csv"), fullfile(d, "plan_step2.csv"), fullfile(d, "h.png"), axis_mhz=[2700 3100], split_mhz=2800);
             testCase.verifyEqual(numel(s.edges_mhz), 81);
             testCase.verifyEqual(size(s.counts), [80 3]);
             testCase.verifyEqual(sum(s.counts, "all"), 6);
@@ -75,7 +75,7 @@ classdef test_plot_plan_histogram_rev1 < matlab.unittest.TestCase
             T.new_freq_mhz(1) = 3150;
             writetable(T, fullfile(d, "plan_step2.csv"));
             testCase.verifyError(@() plot_plan_histogram_rev1([], fullfile(d, "plan_step1.csv"), ...
-                fullfile(d, "plan_step2.csv"), fullfile(d, "h.png")), "retune:planHistogram");
+                fullfile(d, "plan_step2.csv"), fullfile(d, "h.png"), axis_mhz=[2700 3100], split_mhz=2800), "retune:planHistogram");
         end
     end
 end
