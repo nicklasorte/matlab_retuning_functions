@@ -49,6 +49,10 @@
 rev_folder     = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
 states         = "all";           % "all", "lower48", or two-letter states separated by commas ("CA,NV")
 workers        = 4;               % parallel pool size; 0 for none
+tf_itm_dll     = false;           % true: path loss from SEADLib's ITM DLL (Windows only) with the
+                                  % USGS terrain in seadlib_dir, and smooth-earth takeoff angles;
+                                  % false: matlab_itm with its own terrain tiles
+seadlib_dir    = "C:\USGS";        % SEADLib.dll and the USGS terrain (used only when tf_itm_dll is true)
 pipeline_ref   = "4f7772b";       % pipeline code commit; "main" for the newest
 
 % Shared folders, picked by machine. Change these for your own computer.
@@ -110,7 +114,8 @@ end
 code = get_pipeline_code(string(code_folder), pipeline_ref);
 addpath(fullfile(code, "app"), fullfile(code, "src", "pipeline"), fullfile(code, "src", "optimize"));
 retune_app_run_rev1([], struct(rev_folder=string(rev_folder), states=string(states), workers=workers, ...
-    code_folder=string(code_folder), cache_folder=string(cache_folder)));
+    code_folder=string(code_folder), cache_folder=string(cache_folder), tf_itm_dll=tf_itm_dll, ...
+    seadlib_dir=string(seadlib_dir)));
 
 if mirror_terrain ~= ""
     % Copy new tiles to the other drive so both keep a full copy. rsync adds

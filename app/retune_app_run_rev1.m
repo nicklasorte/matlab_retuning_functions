@@ -5,7 +5,9 @@ function result = retune_app_run_rev1(app, s)
 %   ("all" or "CA,NV"), s.workers (parallel pool size; 0 for none), and
 %   optionally s.code_folder (where code repos are downloaded; default
 %   <rev folder>/external) and s.cache_folder (path loss and gain caches;
-%   default <rev folder>/retune_cache). Caches are keyed by their inputs,
+%   default <rev folder>/retune_cache), s.tf_itm_dll (true for path loss
+%   from SEADLib's ITM DLL on Windows; false by default), and s.seadlib_dir
+%   (the DLL and USGS terrain folder; "C:\USGS"). Caches are keyed by their inputs,
 %   so revs can share one cache folder and reuse each other's paths.
 %   The rev folder is named rev<N> and holds gmf_rev<N>.xlsx and
 %   inputs_rev<N>.xlsx (retune_rev_folder_rev1). Everything the run writes
@@ -53,8 +55,17 @@ cache_dir = r.cache_dir;
 if isfield(s, "cache_folder") && strlength(string(s.cache_folder)) > 0
     cache_dir = string(s.cache_folder);
 end
+tf_itm_dll = false;
+if isfield(s, "tf_itm_dll")
+    tf_itm_dll = logical(s.tf_itm_dll);
+end
+seadlib_dir = "C:\USGS";
+if isfield(s, "seadlib_dir") && strlength(string(s.seadlib_dir)) > 0
+    seadlib_dir = string(s.seadlib_dir);
+end
 result = retune_pipeline_rev1(app, gmf_xlsx=r.gmf_xlsx, inputs_xlsx=r.inputs_xlsx, rev=r.rev, states=states, ...
-    work_root=r.work_root, rev_dir=r.rev_dir, cache_dir=cache_dir, use_pool=use_pool, code_folder=code_folder);
+    work_root=r.work_root, rev_dir=r.rev_dir, cache_dir=cache_dir, use_pool=use_pool, code_folder=code_folder, ...
+    tf_itm_dll=tf_itm_dll, seadlib_dir=seadlib_dir);
 for line = result.summary(:)'
     retune_say_rev1(app, line);
 end

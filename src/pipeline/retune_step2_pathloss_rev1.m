@@ -29,6 +29,11 @@ function out_csv = retune_step2_pathloss_rev1(app, env, opts)
 %   the file lacks stops the run (retune:pathlossLookup); the outputs are
 %   the same as the run that wrote the file.
 %
+%   tf_itm_dll: true for SEADLib's ITM DLL with the USGS terrain in
+%   seadlib_dir (Windows only; itm_seadlib_compute_rev1), with smooth-earth
+%   takeoff angles, in place of matlab_itm. Its cache is kept apart from
+%   matlab_itm's (the engine is part of the cache key).
+%
 %   env: ext_root (dependency folders), deps (pinned commits),
 %   use_pool (parfor over pieces).
 %
@@ -46,6 +51,8 @@ arguments
     opts.out_folder (1, 1) string
     opts.run_id (1, 1) string
     opts.pathloss_lookup (1, 1) string = ""
+    opts.tf_itm_dll (1, 1) logical = false
+    opts.seadlib_dir (1, 1) string = "C:\USGS"
 end
 
 run_id = opts.run_id;
@@ -94,8 +101,20 @@ sig = struct( ...
     polarization=lower(string(s.polarization)), terrain_source="auto", download=true, ...
     itm_commit=deps.ref(deps.name == "matlab_itm"));
 [pieces, map] = build_rx_pieces_rev1(app, screen, radars, dropped_margin_db=opts.dropped_margin_db);
+compute_fn = [];
+if opts.tf_itm_dll
+    % SEADLib DLL engine: the cache key names it, so its paths never mix
+    % with matlab_itm's; the folder only says where the DLL is.
+    sig.engine = "seadlib_dll";
+    sig.terrain_source = "seadlib_usgs";
+    sig.takeoff_angles = "smooth_earth";
+    dll_sig = sig;
+    dll_sig.seadlib_dir = opts.seadlib_dir;
+    compute_fn = @(t, r) itm_seadlib_compute_rev1(t, r, dll_sig);
+    fprintf("Path loss engine: SEADLib ITM DLL, USGS terrain in %s, smooth-earth takeoff angles\n", opts.seadlib_dir);
+end
 if opts.pathloss_lookup == ""
-    info = run_rx_pieces_rev1(app, pieces, sig, opts.cache_dir, parallel=use_pool);
+    info = run_rx_pieces_rev1(app, pieces, sig, opts.cache_dir, parallel=use_pool, compute_fn=compute_fn);
     pl = collect_rx_pieces_pathloss_rev1(app, pieces, map, sig, opts.cache_dir);
 else
     pl = lookup_pathloss(opts.pathloss_lookup, screen, map);
