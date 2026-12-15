@@ -144,8 +144,13 @@ writetable(L, fullfile(opts.out_folder, "step2_itm_pathloss_" + run_id + ".csv")
 write_split_csv_rev1(app, saved, out_csv, groups=step2_split_groups_rev1(app, "pathloss", string(saved.Properties.VariableNames)));
 fprintf("Step 2 path loss: %d radars, %d directed pairs (%d colocated, %d free space, %d ITM inside the screen, %d dropped pairs checked)\n", ...
     height(radars), height(screen), sum(screen.category == "colocated"), sum(fs), sum(inside), height(checked));
-fprintf("Pieces: %d receivers; %d paths computed, %d from cache; %.0f s\n", ...
-    height(pieces), sum(info.n_computed), sum(info.n_cached), toc(t0));
+if opts.pathloss_lookup == ""
+    fprintf("Pieces: %d receivers; %d paths computed, %d from cache; %.0f s\n", ...
+        height(pieces), sum(info.n_computed), sum(info.n_cached), toc(t0));
+else
+    fprintf("Pieces: %d receivers; %d pairs from %s, no terrain run; %.0f s\n", ...
+        height(pieces), height(pl), opts.pathloss_lookup, toc(t0));
+end
 fprintf("Dropped-pair check passed: %d pairs joined the link budget; smallest margin of the rest %.1f dB\n", n_promoted, min_margin);
 end
 
