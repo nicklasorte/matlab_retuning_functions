@@ -15,7 +15,10 @@ function S = solve_exact_rev1(app, P, opts)
 %     3. Depth-first search with forward checking: assign the mover with
 %        the fewest candidates left, remove its neighbors' candidates
 %        within the required separation, and back up when a neighbor has
-%        none left.
+%        none left. The search keeps its own stack (no recursion), holds
+%        each mover's open candidates as a logical column on one grid of
+%        all candidate values, and tests "none left" from each neighbor's
+%        lowest and highest open candidate before it touches a column.
 %     4. For a group with no plan, a deletion filter finds the smallest
 %        conflicting set: each mover is dropped in turn and stays out if
 %        the rest still has no plan. Every mover left in the set is needed
@@ -35,10 +38,30 @@ function S = solve_exact_rev1(app, P, opts)
 %     core_exact      false if a limit cut the deletion filter short, so
 %                     the set may not be the smallest
 %
-%   Name-value options: max_nodes (1e7 assignments per search),
-%   max_seconds (600).
+%   Name-value options:
+%     max_nodes         assignments per search (1e7)
+%     max_seconds       seconds for the whole call (600)
+%     filter_max_nodes  assignments per search of the deletion filter
+%                       (step 4); the default, Inf, means max_nodes. A
+%                       filter search that stops at this limit leaves its
+%                       mover in the set and sets core_exact to false, as
+%                       a search that stops at max_nodes does. A smaller
+%                       value bounds the time step 4 spends on a mover the
+%                       search can neither drop nor prove needed.
+%     find_core         true (default) runs step 4. false skips it and
+%                       stops at the first group with no plan: status is
+%                       "infeasible", core_radar_ids is empty, core_exact
+%                       is false, and later groups have status
+%                       "not_searched". Use it when only the status
+%                       matters (unblock_report_rev1).
 %
-%   Built-ins: graph and conncomp (groups), abs with implicit expansion.
+%   A filter search on a set that holds a mover with no candidate left
+%   after step 1 has no plan, so it's decided without a search (the search
+%   would return at once with the same answer).
+%
+%   Built-ins: graph and conncomp (groups), abs with implicit expansion,
+%   accumarray and mat2cell (neighbor lists), unique and ismember (the
+%   candidate grid), max per column (first and last open candidate).
 %   No built-in solves a constraint search without the Optimization
 %   Toolbox (intlinprog isn't available).
 
@@ -47,6 +70,8 @@ arguments
     P (1, 1) struct
     opts.max_nodes (1, 1) double {mustBePositive} = 1e7
     opts.max_seconds (1, 1) double {mustBePositive} = 600
+    opts.filter_max_nodes (1, 1) double {mustBePositive} = Inf
+    opts.find_core (1, 1) logical = true
 end
 
 mv = P.moving_nodes(:);
@@ -80,12 +105,37 @@ both = ka > 0 & kb > 0;
 pa = ka(both);
 pb = kb(both);
 pr = E.required_mhz(both);
-nbr = cell(n, 1);
-for k = 1:n    % adjacency per mover; built-ins considered: graph doesn't carry a per-edge value lookup this simply
-    s1 = pa == k;
-    s2 = pb == k;
-    nbr{k} = [[pb(s1); pa(s2)], [pr(s1); pr(s2)]];
+% Two rows for one pair of movers count once, at the larger separation.
+[pair, ~, gi] = unique(reshape([min(pa, pb), max(pa, pb)], [], 2), "rows");
+pair = reshape(pair, [], 2);         % a problem with no mover-to-mover edge has no rows
+pa = pair(:, 1);
+pb = pair(:, 2);
+pr = accumarray(gi(:), pr(:), [size(pair, 1), 1], @max);
+% One grid of every candidate value, lowest first: a mover's open
+% candidates are a logical column on it.
+fgrid = unique(vertcat(cand{:}, zeros(0, 1)));
+ng = numel(fgrid);
+gap = min([diff(fgrid); Inf]);        % smallest step between two candidate values
+K = struct(nc=domain_size, grid=fgrid, open=false(ng, n));
+K.gi = cell(n, 1);                   % grid row of each candidate, in list order
+for k = 1:n    % one list per mover; built-ins considered: lists differ in length
+    [~, K.gi{k}] = ismember(cand{k}, fgrid);
+    if numel(unique(K.gi{k})) ~= domain_size(k)
+        error("retune:exactSearch", "Mover %s lists a candidate frequency more than once.", ids(k));
+    end
+    K.open(K.gi{k}, k) = true;
 end
+% Neighbor lists. A separation of 0 MHz rules nothing out. One no larger
+% than the grid's smallest step rules out only the neighbor's candidate
+% equal to the assigned frequency (a "point" neighbor); a larger one rules
+% out a span of candidates (a "span" neighbor).
+live = pr > 0;
+from = [pa(live); pb(live)];
+to = [pb(live); pa(live)];
+sep = [pr(live); pr(live)];
+is_point = sep <= gap;
+[K.nb_point, ~] = neighbor_lists(from(is_point), to(is_point), sep(is_point), n);
+[K.nb_span, K.nr_span] = neighbor_lists(from(~is_point), to(~is_point), sep(~is_point), n);
 
 % 2. Groups.
 G = graph(pa, pb, [], n);
@@ -98,23 +148,37 @@ core = strings(0, 1);
 core_exact = true;
 t0 = tic;
 lim = struct(max_nodes=opts.max_nodes, max_seconds=opts.max_seconds, t0=t0);
+flim = lim;                                   % limits of the deletion filter's searches
+flim.max_nodes = min(opts.max_nodes, opts.filter_max_nodes);
+no_cand = domain_size == 0;                   % movers with no candidate left after step 1
+st(:) = "not_searched";
 for g = 1:nc
     cols = find(comp == g);
-    [res, vals, nn] = search(cols, cand, nbr, lim);
+    [res, vals, nn] = search(cols, K, lim);
     nodes_used(g) = nn;
     st(g) = res;
     if res == "solved"
         plan(cols) = vals;
     elseif res == "infeasible"
+        if ~opts.find_core
+            core_exact = false;
+            break
+        end
         % 4. Deletion filter.
         keep_cols = cols;
+        n_no_cand = nnz(no_cand(cols));       % movers with no candidate still in keep_cols
         for c = cols'
-            trial = setdiff(keep_cols, c);
+            trial = keep_cols(keep_cols ~= c);    % keep_cols is sorted and unique: same set as setdiff
             if isempty(trial)
                 continue
             end
-            r2 = search(trial, cand, nbr, lim);
+            if n_no_cand - no_cand(c) > 0
+                r2 = "infeasible";            % trial holds a mover with no candidate: no search needed
+            else
+                r2 = search(trial, K, flim);
+            end
             if r2 == "infeasible"
+                n_no_cand = n_no_cand - no_cand(c);
                 keep_cols = trial;
             elseif r2 == "limit"
                 core_exact = false;
@@ -143,80 +207,185 @@ S = struct(status=status, plan_mhz=plan, domain_size=domain_size, ...
     core_radar_ids=core, core_exact=core_exact);
 end
 
-function [res, vals, nodes] = search(cols, cand, nbr, lim)
-% Depth-first search over the movers in cols (indexes into cand).
-in_set = false(numel(cand), 1);
-in_set(cols) = true;
-dom = cell(numel(cand), 1);
-for c = cols'
-    dom{c} = true(numel(cand{c}), 1);
-    if ~any(dom{c})
-        res = "infeasible";
-        vals = [];
-        nodes = 0;
-        return
-    end
-end
-assigned = NaN(numel(cand), 1);
-nodes = 0;
-[ok, assigned, nodes, hit] = dfs(assigned, dom, nodes);
-if hit
-    res = "limit";
-    vals = [];
-elseif ok
-    res = "solved";
-    vals = assigned(cols);
-else
-    res = "infeasible";
-    vals = [];
+function [nb, nr] = neighbor_lists(from, to, sep, n)
+% Cell per mover: its neighbors (column indexes) and their separations.
+[from, order] = sort(from);
+per = accumarray(from, 1, [n, 1]);
+nb = mat2cell(to(order), per, 1);
+nr = mat2cell(sep(order), per, 1);
 end
 
-    function [ok, a, nodes, hit] = dfs(a, d, nodes)
-        hit = false;
-        free = cols(isnan(a(cols)));
-        if isempty(free)
-            ok = true;
+function [res, vals, nodes] = search(cols, K, lim)
+% Depth-first search over the movers in cols, without recursion. It visits
+% the same assignments in the same order as the recursive search it
+% replaces (fewest candidates first, lowest column on ties, candidates in
+% list order), so the result and the node count are the same.
+%   K.grid     every candidate value, lowest first
+%   K.open     grid-by-mover logical: the candidates left after step 1
+%   K.gi       grid row of each mover's candidates, in list order
+%   K.nc       candidates per mover
+%   K.nb_point neighbors whose separation rules out only an equal candidate
+%   K.nb_span, K.nr_span  neighbors whose separation rules out a span
+n = numel(K.nc);
+vals = [];
+nodes = 0;
+if any(K.nc(cols) == 0)
+    res = "infeasible";
+    return
+end
+fgrid = K.grid;
+ng = numel(fgrid);
+D = K.open;                         % open candidates, one column per mover
+active = false(n, 1);               % in cols and not picked yet
+active(cols) = true;
+cnt = Inf(n, 1);                    % open candidates; Inf when not active
+cnt(cols) = K.nc(cols);
+[lo, hi] = open_ends(D, fgrid);      % lowest and highest open candidate
+assigned = NaN(n, 1);
+n_free = numel(cols);
+depth = 0;
+var_at = zeros(n_free, 1);          % mover picked at each depth
+try_list = cell(n_free, 1);         % grid rows of its open candidates when it was picked,
+try_dead = cell(n_free, 1);         % which of them leave a neighbor with none,
+try_pos = zeros(n_free, 1);         % and the one being tried
+up_at = cell(n_free, 1);            % its point and span neighbors still to assign
+us_at = cell(n_free, 1);
+rs_at = cell(n_free, 1);
+sv_p = cell(n_free, 1);             % undo data of the assignment at each depth: point neighbors changed,
+sv_pe = cell(n_free, 1);            % those whose lowest or highest changed, with the old values,
+sv_plo = cell(n_free, 1);
+sv_phi = cell(n_free, 1);
+sv_D = cell(n_free, 1);             % and the span neighbors' columns, counts, and ends
+sv_cnt = cell(n_free, 1);
+sv_lo = cell(n_free, 1);
+sv_hi = cell(n_free, 1);
+pick_next = true;
+while true
+    if pick_next
+        if n_free == 0
+            res = "solved";
+            vals = assigned(cols);
             return
         end
-        cnt = cellfun(@nnz, d(free));
-        [~, i] = min(cnt);
-        v = free(i);
-        vals_v = cand{v}(d{v});
-        for x = vals_v'
-            nodes = nodes + 1;
-            if nodes > lim.max_nodes || toc(lim.t0) > lim.max_seconds
-                ok = false;
-                hit = true;
-                return
-            end
-            d2 = d;
-            dead = false;
-            nb = nbr{v};
-            for q = 1:size(nb, 1)
-                u = nb(q, 1);
-                if ~in_set(u) || ~isnan(a(u))
-                    continue
-                end
-                d2{u} = d2{u} & abs(cand{u} - x) >= nb(q, 2);
-                if ~any(d2{u})
-                    dead = true;
-                    break
-                end
-            end
-            if dead
-                continue
-            end
-            a2 = a;
-            a2(v) = x;
-            [ok, a3, nodes, hit] = dfs(a2, d2, nodes);
-            if ok
-                a = a3;
-                return
-            end
-            if hit
-                return
-            end
-        end
-        ok = false;
+        [~, v] = min(cnt);          % fewest open candidates; lowest column on ties
+        depth = depth + 1;
+        var_at(depth) = v;
+        g = K.gi{v};
+        g = reshape(g(D(g, v)), 1, []);     % open candidates in list order
+        xs = reshape(fgrid(g), 1, []);
+        up = K.nb_point{v};
+        up = reshape(up(active(up)), [], 1);
+        us = K.nb_span{v};
+        m = active(us);
+        us = reshape(us(m), [], 1);
+        r = reshape(K.nr_span{v}(m), [], 1);
+        % A neighbor has no candidate left when every open one is ruled
+        % out: for a point neighbor, when its one open candidate equals x;
+        % for a span neighbor, when its lowest and its highest both lie
+        % within r of x. One test per candidate of v, for all at once.
+        try_dead{depth} = any(cnt(up) == 1 & lo(up) == xs, 1) | any(abs(lo(us) - xs) < r & abs(hi(us) - xs) < r, 1);
+        try_list{depth} = g;
+        try_pos(depth) = 0;
+        up_at{depth} = up;
+        us_at{depth} = us;
+        rs_at{depth} = r';
+        active(v) = false;          % out of the neighbor updates while it's being tried
+        cnt(v) = Inf;
+        n_free = n_free - 1;
+        pick_next = false;
     end
+    % Next candidate of the mover at this depth. Candidates that leave a
+    % neighbor with none each count as one assignment, as before.
+    g = try_list{depth};
+    dead = try_dead{depth};
+    p = try_pos(depth) + 1;
+    p0 = p;
+    nx = numel(g);
+    while p <= nx && dead(p)
+        p = p + 1;
+    end
+    tried = p - p0 + (p <= nx);     % assignments counted in this pass
+    if nodes + tried > lim.max_nodes || toc(lim.t0) > lim.max_seconds
+        nodes = min(nodes + tried, lim.max_nodes + 1);
+        res = "limit";
+        return
+    end
+    nodes = nodes + tried;
+    v = var_at(depth);
+    if p > nx
+        % Every candidate of v failed: back up one level.
+        active(v) = true;
+        cnt(v) = nx;
+        n_free = n_free + 1;
+        depth = depth - 1;
+        if depth == 0
+            res = "infeasible";
+            return
+        end
+        % Undo the assignment at that level; its next candidate is tried.
+        gx = try_list{depth}(try_pos(depth));
+        u = sv_p{depth};
+        D(gx + (u - 1) * ng) = true;
+        cnt(u) = cnt(u) + 1;
+        u = sv_pe{depth};
+        lo(u) = sv_plo{depth};
+        hi(u) = sv_phi{depth};
+        u = us_at{depth};
+        D(:, u) = sv_D{depth};
+        cnt(u) = sv_cnt{depth};
+        lo(u) = sv_lo{depth};
+        hi(u) = sv_hi{depth};
+        assigned(var_at(depth)) = NaN;
+        continue
+    end
+    try_pos(depth) = p;
+    gx = g(p);
+    x = fgrid(gx);
+    % Point neighbors: close the candidate equal to x where it's open.
+    u = up_at{depth};
+    at = gx + (u - 1) * ng;
+    was = D(at);
+    u = u(was);
+    D(at(was)) = false;
+    cnt(u) = cnt(u) - 1;
+    sv_p{depth} = u;
+    ends = u(lo(u) == x | hi(u) == x);      % their lowest or highest was x
+    sv_pe{depth} = ends;
+    sv_plo{depth} = lo(ends);
+    sv_phi{depth} = hi(ends);
+    if ~isempty(ends)
+        [lo(ends), hi(ends)] = open_ends(D(:, ends), fgrid);
+    end
+    % Span neighbors: close every open candidate within r of x.
+    u = us_at{depth};
+    Du = D(:, u);
+    sv_D{depth} = Du;
+    sv_cnt{depth} = cnt(u);
+    sv_lo{depth} = lo(u);
+    sv_hi{depth} = hi(u);
+    if ~isempty(u)
+        r = rs_at{depth};
+        Du = Du & abs(fgrid - x) >= r;
+        D(:, u) = Du;
+        cnt(u) = sum(Du, 1)';
+        ends = abs(lo(u) - x) < r' | abs(hi(u) - x) < r';   % lowest or highest just closed
+        if any(ends)
+            [lo(u(ends)), hi(u(ends))] = open_ends(Du(:, ends), fgrid);
+        end
+    end
+    assigned(v) = x;
+    pick_next = true;
+end
+end
+
+function [lo, hi] = open_ends(D, fgrid)
+% Lowest and highest open candidate per column of D (NaN for a column with
+% none). grid rises, so they sit at the first and the last true row.
+ng = numel(fgrid);
+[any_open, first] = max(D, [], 1);
+[~, last] = max(flipud(D), [], 1);
+lo = reshape(fgrid(first), [], 1);
+hi = reshape(fgrid(ng + 1 - last), [], 1);
+lo(~any_open) = NaN;
+hi(~any_open) = NaN;
 end
