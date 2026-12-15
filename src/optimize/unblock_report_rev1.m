@@ -47,7 +47,11 @@ function T = unblock_report_rev1(app, radars, edges, stuck_groups, opts)
 %   candidate vectors; default none), n_blockers (3), max_nodes (1e7) and
 %   max_seconds (120) per search.
 %
-%   Built-ins: min and max with implicit expansion, sortrows, strjoin.
+%   Each search asks only whether a plan exists, so it skips the search
+%   for the smallest conflicting set (solve_exact_rev1, find_core=false).
+%
+%   Built-ins: min and max with implicit expansion, accumarray (largest
+%   separation per pair), sort, strjoin.
 %   The searches use solve_exact_rev1; the problems build_ga_problem_rev1.
 
 arguments
@@ -75,9 +79,15 @@ in_stuck = ismember(grp, stuck_groups);
 base = radars;
 base.moving(in_stuck) = false;
 base.candidates_mhz(in_stuck) = num2cell(base.current_freq_mhz(in_stuck));
-ex = edges;
-ex.tx = string(ex.tx);
-ex.rx = string(ex.rx);
+% Largest required separation per pair of radar rows, either direction
+% (0 where no edge), so ranking the blockers needs no search of the edge
+% table.
+[~, e_tx] = ismember(string(edges.tx), ids);
+[~, e_rx] = ismember(string(edges.rx), ids);
+known = e_tx > 0 & e_rx > 0;
+n_rad = height(radars);
+req_pair = accumarray([e_tx(known), e_rx(known); e_rx(known), e_tx(known)], ...
+    [edges.required_mhz(known); edges.required_mhz(known)], [n_rad, n_rad], @max, 0, true);
 
 parts = cell(numel(stuck_groups), 1);
 for gi = 1:numel(stuck_groups)    % one stuck radar at a time; built-ins considered: each test is its own search
@@ -99,15 +109,10 @@ for gi = 1:numel(stuck_groups)    % one stuck radar at a time; built-ins conside
     rec = find(m);
     fixed_rows = find(~R.moving);
     blocked = zeros(numel(fixed_rows), 1);
-    for q = 1:numel(fixed_rows)    % small lists; built-ins considered: ismember on edge pairs below
-        f = fixed_rows(q);
-        for r = rec'
-            e = (ex.tx == ids(r) & ex.rx == ids(f)) | (ex.tx == ids(f) & ex.rx == ids(r));
-            if any(e)
-                req = max(ex.required_mhz(e));
-                blocked(q) = blocked(q) + nnz(abs(radars.candidates_mhz{r}(:) - R.current_freq_mhz(f)) < req);
-            end
-        end
+    f_fixed = R.current_freq_mhz(fixed_rows)';
+    for r = rec'    % one or two records; built-ins considered: implicit expansion counts every blocker at once
+        req = full(req_pair(r, fixed_rows));
+        blocked = blocked + sum(abs(radars.candidates_mhz{r}(:) - f_fixed) < req, 1)';
     end
     [blocked, ord] = sort(blocked, "descend");
     fixed_rows = fixed_rows(ord);
@@ -127,7 +132,7 @@ for gi = 1:numel(stuck_groups)    % one stuck radar at a time; built-ins conside
         % still clears everyone's current and new frequencies.
         gh = find(P2.node_kind == "ghost" & P2.radar_of_node == f);
         P2.edges = P2.edges(~ismember(P2.edges.node_a, gh) & ~ismember(P2.edges.node_b, gh), :);
-        S = solve_exact_rev1([], P2, max_nodes=opts.max_nodes, max_seconds=opts.max_seconds);
+        S = solve_exact_rev1([], P2, max_nodes=opts.max_nodes, max_seconds=opts.max_seconds, find_core=false);
         out = [out; one_row(g, name, "blocker_moves", ids(f), S.status, S.status == "solved", NaN, "")]; %#ok<AGROW>
     end
 
@@ -136,7 +141,7 @@ for gi = 1:numel(stuck_groups)    % one stuck radar at a time; built-ins conside
         band = opts.bands_mhz{b}(:);
         R2 = R;
         R2.candidates_mhz(m) = {band};
-        S = solve_exact_rev1([], build_ga_problem_rev1([], R2, edges), max_nodes=opts.max_nodes, max_seconds=opts.max_seconds);
+        S = solve_exact_rev1([], build_ga_problem_rev1([], R2, edges), max_nodes=opts.max_nodes, max_seconds=opts.max_seconds, find_core=false);
         out = [out; one_row(g, name, "band", compose("%g-%g", min(band), max(band)), S.status, S.status == "solved", NaN, "")]; %#ok<AGROW>
     end
     parts{gi} = out;
