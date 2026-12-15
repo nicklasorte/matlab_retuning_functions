@@ -33,6 +33,7 @@ arguments
     opts.lb_file (1, 1) string
     opts.gmf_file (1, 1) string
     opts.states (1, :) string
+    opts.states_tag (1, 1) string = ""   % name tag; "" for retune_states_tag_rev1(states)
     opts.settings_file (1, 1) string
     opts.step1_phase (1, 1) string
     opts.step2_phase (1, 1) string
@@ -46,6 +47,10 @@ arguments
 end
 
 states = opts.states;
+states_tag = opts.states_tag;
+if states_tag == ""
+    states_tag = retune_states_tag_rev1(states);
+end
 step1_phase = opts.step1_phase;
 step2_phase = opts.step2_phase;
 extra_step1 = opts.extra_step1;
@@ -162,7 +167,7 @@ secs = toc;
 % New frequency per record, then an independent check of each step.
 new_f = radars.current_freq_mhz;
 new_f(P.radar_of_node(P.moving_nodes)) = S.plan_mhz;
-run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_" + step1_phase + "_" + step2_phase + "_" + strjoin(states, "") + "_staged" + label;
+run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_" + step1_phase + "_" + step2_phase + "_" + states_tag + "_staged" + label;
 out_dir = fullfile(opts.out_root, run_id);
 mkdir(out_dir);
 r1 = radars;

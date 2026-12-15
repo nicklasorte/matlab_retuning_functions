@@ -40,7 +40,7 @@ end
 
 run_id = opts.run_id;
 if ~isempty(opts.states)
-    run_id = run_id + "_partial_" + strjoin(opts.states, "");
+    run_id = run_id + "_partial_" + retune_states_tag_rev1(opts.states);
 end
 if ~isfolder(opts.out_folder)
     mkdir(opts.out_folder);

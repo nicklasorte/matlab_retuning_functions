@@ -31,6 +31,7 @@ arguments
     opts.lb_file (1, 1) string
     opts.gmf_file (1, 1) string
     opts.states (1, :) string
+    opts.states_tag (1, 1) string = ""   % name tag; "" for retune_states_tag_rev1(states)
     opts.settings_file (1, 1) string
     opts.phase (1, 1) string
     opts.blocker_families (:, 1) string
@@ -48,6 +49,10 @@ if opts.lb_label == ""
     opts.lb_label = opts.lb_file;
 end
 states = opts.states;
+states_tag = opts.states_tag;
+if states_tag == ""
+    states_tag = retune_states_tag_rev1(states);
+end
 phase = opts.phase;
 gmf = read_fixed_header(opts.gmf_file);
 gmf = gmf(ismember(string(gmf.state), states), :);
@@ -93,7 +98,7 @@ T.blocker_freq_mhz = NaN(height(T), 1);
 T.blocker_type(has) = string(radars.radar_type(ib(has)));
 T.blocker_freq_mhz(has) = radars.current_freq_mhz(ib(has));
 
-run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_" + phase + "_" + strjoin(states, "") + "_unblock";
+run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_" + phase + "_" + states_tag + "_unblock";
 out_dir = fullfile(opts.out_root, run_id);
 mkdir(out_dir);
 writetable(exempt, fullfile(out_dir, "exempt_" + run_id + ".csv"));

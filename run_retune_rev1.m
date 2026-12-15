@@ -80,12 +80,6 @@ end
 if rev_folder == ""
     error("retune:runSettings", "Set rev_folder at the top of run_retune_rev1.m.");
 end
-if lower(strtrim(string(states))) == "lower48"
-    % The 48 contiguous states and DC: no Alaska, Hawaii, or territories.
-    states = strjoin(["AL","AZ","AR","CA","CO","CT","DE","DC","FL","GA","ID","IL","IN","IA", ...
-        "KS","KY","LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY", ...
-        "NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"], ",");
-end
 if ~isfolder(rev_folder)
     error("retune:runSettings", "Rev folder not found: %s", rev_folder);
 end

@@ -66,9 +66,13 @@ if lower(text) == "all"
     states = "all";
     return
 end
+if lower(text) == "lower48"
+    states = retune_lower48_rev1();     % the 48 contiguous states and DC
+    return
+end
 states = upper(strtrim(split(text, [",", " ", ";"])))';
 states = states(states ~= "");
 if isempty(states) || any(~matches(states, lettersPattern(2)))
-    error("retune:appSettings", "states must be all, or two-letter states separated by commas; got %s.", text);
+    error("retune:appSettings", "states must be all, lower48, or two-letter states separated by commas; got %s.", text);
 end
 end

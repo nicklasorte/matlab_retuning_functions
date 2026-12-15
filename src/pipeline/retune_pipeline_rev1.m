@@ -43,7 +43,9 @@ function out = retune_pipeline_rev1(app, opts)
 %     gmf_xlsx     GMF Excel file (required)
 %     inputs_xlsx  inputs workbook (required)
 %     rev          revision number for the output folder (required)
-%     states       two-letter states, or "all" (required)
+%     states       two-letter states, or "all" (required); output names use
+%                  retune_states_tag_rev1 ("lower48" for the 48 contiguous
+%                  states and DC)
 %     work_root    folder for outputs, caches, and dependency repos
 %                  (default: the current folder)
 %     deps_csv     dependency pins (default: this repo's
@@ -171,8 +173,10 @@ if isscalar(states) && lower(states) == "all"
     states = unique(c.state)';
     run2 = tag;
     pieces_states = strings(1, 0);
+    states_tag = "all";
 else
-    run2 = tag + "_partial_" + strjoin(states, "");
+    states_tag = retune_states_tag_rev1(states);         % "lower48", or the joined codes
+    run2 = tag + "_partial_" + states_tag;
     pieces_states = states;
 end
 
@@ -235,7 +239,7 @@ else
     for round_k = 1:ps.max_blocker_rounds + 1
         retune_say_rev1(app, "Step 3: plan round " + round_k + " (" + height(blockers) + " blockers added to step 1)");
         t_round = tic;
-        run_dir = retune_step3_staged_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
+        run_dir = retune_step3_staged_rev1([], lb_file=lb, gmf_file=clean, states=states, states_tag=states_tag, settings_file=ga_settings, ...
             step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, extra_step1=blockers, label="_round" + round_k, ...
             soft_eval_file=soft, soft_mhz=ps.optional_separation_mhz, out_root=d3, lb_label=rel(lb), soft_label=rel(soft));
         kept = readtable(fullfile(run_dir, "kept_" + run_name(run_dir) + ".csv"), TextType="string");
@@ -245,7 +249,7 @@ else
             break
         end
         t_unblock = tic;
-        ud = retune_step3_unblock_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
+        ud = retune_step3_unblock_rev1([], lb_file=lb, gmf_file=clean, states=states, states_tag=states_tag, settings_file=ga_settings, ...
             phase=ps.unblock_phase, blocker_families=ps.blocker_families, blocker_phases=ps.blocker_phases, ...
             whatif_bands_mhz=ps.whatif_bands_mhz, out_root=d3, lb_label=rel(lb));
         U = readtable(fullfile(ud, "unblock_" + run_name(ud) + ".csv"), TextType="string");
