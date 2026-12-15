@@ -24,7 +24,11 @@ function [radars, edges, info] = load_ga_phase_inputs_rev1(app, gmf, lb, setting
 %   same site_id, radar_type, and location_key (the step 2 colocated
 %   rule). They switch together, so they are exempt from the any-order
 %   check between them. Movers get candidates to_lo:raster:to_hi
-%   (inclusive); everything else is fixed at its current frequency.
+%   (inclusive), listed in <name>_search_order: high_first (to_hi down to
+%   to_lo) or low_first. The exact search tries them in that order, so
+%   high_first starts each mover at the top of its band (Nick, December 15,
+%   2026: start the ATC at 2900 MHz and work down). Everything else is
+%   fixed at its current frequency.
 %
 %   radars: radar_id (gmf_serial), moving, current_freq_mhz,
 %   candidates_mhz, radar_group, family, radar_type. edges: tx, rx
@@ -70,6 +74,10 @@ from_lo = str2double(get(p + "from_lo_mhz"));
 from_hi = str2double(get(p + "from_hi_mhz"));
 to_lo = str2double(get(p + "to_lo_mhz"));
 to_hi = str2double(get(p + "to_hi_mhz"));
+order = get(p + "search_order");
+if ~ismember(order, ["high_first", "low_first"])
+    error("retune:gaLoader", "%ssearch_order must be high_first or low_first, not %s.", p, order);
+end
 raster = str2double(get("raster_mhz"));
 whole = lower(get("move_whole_radar")) == "true";
 
@@ -103,6 +111,9 @@ n_split = sum(grp_has_low(mov_grp) & grp_has_high(mov_grp));
 n = height(gmf);
 cand = num2cell(cur);
 band = (to_lo:raster:to_hi)';
+if order == "high_first"
+    band = flip(band);        % the exact search takes candidates in list order: top of the band first
+end
 cand(moving) = {band};
 radars = table(serial, moving, cur, cand, grp, string(gmf.family), string(gmf.radar_type), ...
     VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz", "radar_group", "family", "radar_type"]);

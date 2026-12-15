@@ -100,7 +100,11 @@ for q = 1:height(extra_step1)    % a few extra radars; built-ins considered: ism
     g = radars.radar_group == radars.radar_group(k);
     radars.moving(g) = true;
     step(g) = 1;
-    radars.candidates_mhz(g) = {(extra_step1.to_lo_mhz(q):raster:extra_step1.to_hi_mhz(q))'};
+    blk = (extra_step1.to_lo_mhz(q):raster:extra_step1.to_hi_mhz(q))';
+    if settings.value(settings.setting == step1_phase + "_search_order") == "high_first"
+        blk = flip(blk);    % blockers move in step 1: same order as the step 1 phase
+    end
+    radars.candidates_mhz(g) = {blk};
 end
 
 % Optional separations: pairs at 0 MHz both ways now, above 0 MHz at the
