@@ -157,6 +157,14 @@ ga_settings = fullfile(d0, "ga_settings_rev1.csv");
 ps_file = fullfile(d0, "pipeline_settings_rev1.csv");
 lists = fullfile(d0, ["gmf_exclusions_rev1.csv"; "gmf_shared_locations_rev1.csv"]);
 ps = retune_pipeline_settings_rev1([], ps_file);
+% Check the step 3 settings now, so an inputs workbook older than this code
+% stops the run here, not after hours of path loss.
+missing = ga_settings_missing_rev1(read_ga_settings_rev1([], ga_settings), [ps.step1_phase, ps.step2_phase]);
+if ~isempty(missing)
+    error("retune:inputsWorkbook", "The inputs workbook %s is older than this code: its ga_settings sheet lacks %s. " + ...
+        "Use the newest inputs workbook, or add those rows, and run again; finished stages are reused.", ...
+        opts.inputs_xlsx, strjoin(missing, ", "));
+end
 retune_say_rev1(app, "Inputs: workbook unpacked and settings read in " + took(toc(t_in)));
 
 rel = @(p) replace(erase(string(p), work + filesep), "\", "/");   % same text on Windows, Mac, and Linux
