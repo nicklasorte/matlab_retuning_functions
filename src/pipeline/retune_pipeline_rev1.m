@@ -269,7 +269,11 @@ else
             " records kept in place");
         core_kept = kept.radar_id;
         if any(string(kept.Properties.VariableNames) == "optional")
-            core_kept = kept.radar_id(~logical(kept.optional));   % optional movers kept in place aren't stuck
+            opt = kept.optional;
+            if ~islogical(opt)
+                opt = ismember(lower(string(opt)), ["true", "1"]);
+            end
+            core_kept = kept.radar_id(~opt);   % optional movers kept in place aren't stuck
         end
         if isempty(core_kept) || round_k > ps.max_blocker_rounds
             break
