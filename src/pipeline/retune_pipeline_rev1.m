@@ -58,6 +58,10 @@ function out = retune_pipeline_rev1(app, opts)
 %     code_folder  where the dependency repos are downloaded (default:
 %                  work_root/external)
 %     force        rerun every stage (false)
+%     tf_itm_dll   path loss from SEADLib's ITM DLL with the USGS terrain in
+%                  seadlib_dir, Windows only, with smooth-earth takeoff
+%                  angles; false for matlab_itm (retune_itm_engine_rev1)
+%     seadlib_dir  folder with SEADLib.dll and the USGS terrain ("C:\USGS")
 %
 %   out: rev_dir, clean_csv, link_budget_csv, plan_step1_csv,
 %   plan_step2_csv, kept_csv, blockers (added to step 1), summary.
@@ -77,9 +81,15 @@ arguments
     opts.cache_dir (1, 1) string = ""
     opts.code_folder (1, 1) string = ""
     opts.force (1, 1) logical = false
+    opts.tf_itm_dll (1, 1) logical = false
+    opts.seadlib_dir (1, 1) string = "C:\USGS"
 end
 
 t_total = tic;
+engine = retune_itm_engine_rev1([], opts.tf_itm_dll, opts.seadlib_dir);   % a DLL run off Windows stops here
+if engine.tf_itm_dll
+    retune_say_rev1(app, "Path loss engine: SEADLib ITM DLL, USGS terrain in " + engine.seadlib_dir + ", smooth-earth takeoff angles");
+end
 deployed = isdeployed;
 work = string(abs_folder(opts.work_root));
 opts.gmf_xlsx = find_input(opts.gmf_xlsx, work, "GMF file");
@@ -184,7 +194,13 @@ end
 pl = fullfile(d2, "step2_pathloss_" + run2 + ".csv");
 v = struct(radar_csv=clean, config_dir=cfg_dir, states=pieces_states, dropped_margin_db=ps.dropped_margin_db, ...
     cache_dir=fullfile(cache, "pieces"), out_folder=d2, run_id=tag);
+if engine.tf_itm_dll
+    v.tf_itm_dll = true;                 % in the hash only when on, so matlab_itm runs keep their hash
+end
 h = in_hash(work, [clean; cfg_files; pins; code("retune_step2_pathloss_rev1")], v);
+if engine.tf_itm_dll
+    v.seadlib_dir = engine.seadlib_dir;  % where the DLL and terrain are, like cache_dir, isn't hashed
+end
 % Stage workbook: only the ITM path loss, takeoff angles, and ids, the
 % least data another run needs to skip the terrain work (Nick, December 15,
 % 2026). The other stages are cheap to recompute and keep no workbook.
