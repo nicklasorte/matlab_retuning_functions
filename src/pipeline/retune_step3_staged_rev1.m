@@ -28,7 +28,9 @@ function run_dir = retune_step3_staged_rev1(app, opts)
 %   Writes, in out_root/<run_id>/: plan_<run_id>_step1.csv and _step2.csv
 %   (each with its _delta_f_check.csv), kept_<run_id>.csv,
 %   extra_step1_<run_id>.csv, ga_conflicts_<run_id>.csv (the pairs each GA
-%   round couldn't clear), optional_<run_id>.csv, run_summary.txt.
+%   round couldn't clear), reinserted_<run_id>.csv (kept radars that fit
+%   back in after the plan solved, reinsert_kept_rev1),
+%   optional_<run_id>.csv, run_summary.txt.
 %   lb_label and soft_label are how the summary names the two files.
 %
 %   Built-ins: readtable, ismember, unique.
@@ -128,6 +130,7 @@ if soft_eval_file ~= ""
 end
 n_soft = height(soft);
 dropped_soft = soft([], :);
+cand0 = radars.candidates_mhz;                  % candidates before any radar is kept (reinsert pass)
 
 tic
 kept = table(strings(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), VariableNames=["radar_id", "step", "round", "core"]);
@@ -151,6 +154,15 @@ for round_k = 1:200
         % their current frequencies, and the search runs again (Nick,
         % December 15, 2026: keep the radars of the conflicting pairs).
         [Cg, keep_ids] = ga_conflict_pairs_rev1(app, P, G.plan_index);
+        % Optional separations among the conflicting radars go first, as on
+        % the infeasible path (red team RT-05).
+        conf_ids = unique([Cg.radar_a; Cg.radar_b]);
+        in_conf = ismember(soft.tx, conf_ids) & ismember(soft.rx, conf_ids);
+        if any(in_conf)
+            dropped_soft = [dropped_soft; soft(in_conf, :)]; %#ok<AGROW> a few rounds
+            soft = soft(~in_conf, :);
+            continue
+        end
         if isempty(keep_ids)
             error("retune:exactSearch", "The GA left %d conflicts but no mover to keep in place.", G.n_conflicts);
         end
@@ -188,6 +200,9 @@ for round_k = 1:200
     step(g) = 0;
 end
 if ~startsWith(S.status, "solved")
+    if round_k == 200
+        error("retune:exactSearch", "Staged search used all 200 rounds without a plan (last status %s).", S.status);
+    end
     error("retune:exactSearch", "Staged search ended with status %s.", S.status);
 end
 secs = toc;
@@ -195,6 +210,14 @@ secs = toc;
 % New frequency per record, then an independent check of each step.
 new_f = radars.current_freq_mhz;
 new_f(P.radar_of_node(P.moving_nodes)) = S.plan_mhz;
+% Reinsert pass: each kept radar gets one more try with every other radar on
+% its planned channel (red team RT-01; Nick, December 15, 2026).
+[radars, step, new_f, reinserted] = reinsert_kept_rev1(app, radars, edges, step, new_f, cand0, kept);
+if height(reinserted) > 0
+    fprintf("Reinsert pass: %d kept records fit back in: %s\n", height(reinserted), strjoin(reinserted.radar_id, ", "));
+end
+reinserted.round = kept.round(match_rows(kept.radar_id, reinserted.radar_id));
+kept = kept(~ismember(kept.radar_id, reinserted.radar_id), :);
 run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_" + step1_phase + "_" + step2_phase + "_" + states_tag + "_staged" + label;
 out_dir = fullfile(opts.out_root, run_id);
 mkdir(out_dir);
@@ -211,7 +234,9 @@ write_plan_csv_rev1(app, c1, fullfile(out_dir, "plan_" + run_id + "_step1.csv"),
 write_plan_csv_rev1(app, c2, fullfile(out_dir, "plan_" + run_id + "_step2.csv"), run_id=run_id);
 writetable(kept, fullfile(out_dir, "kept_" + run_id + ".csv"));
 writetable(ga_conflicts, fullfile(out_dir, "ga_conflicts_" + run_id + ".csv"));
+writetable(reinserted, fullfile(out_dir, "reinserted_" + run_id + ".csv"));
 writetable(extra_step1, fullfile(out_dir, "extra_step1_" + run_id + ".csv"));
+n_soft_unmet = 0;
 if n_soft > 0
     allsoft = [soft; dropped_soft];
     [~, ia] = ismember(allsoft.tx, ids);
@@ -221,6 +246,7 @@ if n_soft > 0
     allsoft.separation_mhz = abs(new_f(ia) - new_f(ib));
     allsoft.met = allsoft.separation_mhz >= allsoft.required_mhz;
     allsoft.dropped = [false(height(soft), 1); true(height(dropped_soft), 1)];
+    n_soft_unmet = sum(~allsoft.met);
     writetable(allsoft, fullfile(out_dir, "optional_" + run_id + ".csv"));
 end
 
@@ -229,15 +255,30 @@ summary = [
     "steps: " + step1_phase + " then " + step2_phase + "; states: " + strjoin(states, ", ") + "; link budget: " + opts.lb_label
     "extra step-1 movers: " + height(extra_step1) + " " + strjoin([string(extra_step1.radar_id) + " (" + extra_step1.to_lo_mhz + "-" + extra_step1.to_hi_mhz + " MHz)"; ""], ", ")
     "moving: step 1 " + nnz(step == 1) + " records, step 2 " + nnz(step == 2) + " records; kept in place: " + height(kept) + " records " + strjoin([kept.radar_id; ""], ", ")
-    "optional " + soft_mhz + " MHz separations: " + n_soft + " pairs; kept in the search " + height(soft) + ", dropped " + height(dropped_soft) + "; from " + opts.soft_label
+    "reinsert pass: " + height(reinserted) + " kept records moved back in " + strjoin([reinserted.radar_id; ""], ", ")
+    "optional " + soft_mhz + " MHz separations: " + n_soft + " pairs; kept in the search " + height(soft) + ", dropped " + height(dropped_soft) + ", not met in the plan " + n_soft_unmet + "; from " + opts.soft_label
     "exact search: " + S.status + " in " + round(secs, 1) + " s; GA conflicts kept in place: " + height(ga_conflicts) + " pairs over " + numel(unique(ga_conflicts.round)) + " rounds"
-    "check step 1: all_pass " + c1.all_pass + ", failing " + c1.n_fail + ", smallest margin " + c1.min_margin_mhz + " MHz"
-    "check step 2: all_pass " + c2.all_pass + ", failing " + c2.n_fail + ", smallest margin " + c2.min_margin_mhz + " MHz"
+    "check step 1: all_pass " + c1.all_pass + ", failing " + c1.n_fail + ", smallest margin " + margin_text(c1.min_margin_mhz)
+    "check step 2: all_pass " + c2.all_pass + ", failing " + c2.n_fail + ", smallest margin " + margin_text(c2.min_margin_mhz)
     ];
 writelines(summary, fullfile(out_dir, "run_summary.txt"));
 disp(summary)
 run_dir = string(out_dir);
 
+end
+
+function k = match_rows(a, b)
+% Row of a for each value of b (every b is in a).
+[~, k] = ismember(string(b), string(a));
+end
+
+function t = margin_text(m)
+% Smallest margin as text; a step with no movers has none (red team RT-03).
+if isempty(m) || all(isnan(m))
+    t = "none (no movers)";
+else
+    t = string(m) + " MHz";
+end
 end
 
 function T = read_fixed_header(file)

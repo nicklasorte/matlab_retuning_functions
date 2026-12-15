@@ -69,6 +69,17 @@ classdef test_ga_conflict_pairs_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(keep, "A");
         end
 
+        function exactlyRequiredIsNotAConflict(testCase)
+            % A 2800, B 2820: |2800 - 2820| = 20, exactly A-B's 20 MHz, so it
+            % clears (red team RT-02: a < to <= change went unseen). C at
+            % 2820 and A at 2800: 20 >= 10. D 2840: A-D 40; ghost 2830: 30.
+            P = test_ga_conflict_pairs_rev1.problem();
+            idx = test_ga_conflict_pairs_rev1.index_of(P, [2800 2820 2840]);
+            [C, keep] = ga_conflict_pairs_rev1([], P, idx);
+            testCase.verifyEqual(height(C), 0);
+            testCase.verifyEqual(keep, strings(0, 1));
+        end
+
         function countMatchesFitness(testCase)
             % The rows are the edges ga_fitness_rev1 counts as conflicts.
             P = test_ga_conflict_pairs_rev1.problem();

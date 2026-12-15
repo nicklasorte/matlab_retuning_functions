@@ -56,10 +56,28 @@ classdef test_step3_keeps_ga_conflicts_rev1 < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(height(K), 1);          % at least one mover kept
             testCase.verifyTrue(all(startsWith(K.core, "GA conflicts: ")));
             testCase.verifyTrue(all(ismember(K.radar_id, ["S1" "S2" "S3"])));
-            % The plan passes its own check: at most two of the three radars
-            % move, 6 MHz apart, and kept radars stay at 150 MHz.
+            testCase.verifyEqual(K.step, ones(height(K), 1));         % kept from step 1 (RT-02)
+            % Plan: no plan moves all three, so at least one stays at 150 MHz;
+            % movers are in 200-210 MHz and at least 6 MHz apart, checked from
+            % the plan CSV, not the summary (RT-02).
+            T = readtable(fullfile(run_dir, "plan_" + run_id + "_step1.csv"), TextType="string");
+            T = T(ismember(T.radar_id, ["S1" "S2" "S3"]), :);
+            testCase.verifyEqual(height(T), 3);
+            mv = T.new_freq_mhz ~= 150;
+            testCase.verifyGreaterThanOrEqual(nnz(~mv), 1);
+            testCase.verifyTrue(all(T.new_freq_mhz(mv) >= 200 & T.new_freq_mhz(mv) <= 210));
+            f = T.new_freq_mhz(mv);
+            testCase.verifyTrue(numel(f) < 2 || abs(diff(f(1:2))) >= 6);
+            testCase.verifyTrue(all(ismember(T.radar_id(~mv), K.radar_id)));
+            % After the reinsert pass, at most one radar is left kept: two
+            % fit (200 and 206 to 210), only the third can't.
+            testCase.verifyEqual(height(K), 1);
+            testCase.verifyEqual(nnz(mv), 2);
             summary = readlines(fullfile(run_dir, "run_summary.txt"));
             testCase.verifyTrue(any(contains(summary, "check step 1: all_pass true")));
+            % Step 2 moves nothing: its check line reads as text, not <missing> (RT-03).
+            testCase.verifyFalse(any(contains(summary, "<missing>") | ismissing(summary)));
+            testCase.verifyTrue(isfile(fullfile(run_dir, "reinserted_" + run_id + ".csv")));
         end
     end
 end
