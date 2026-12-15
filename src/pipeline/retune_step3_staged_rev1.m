@@ -20,6 +20,13 @@ function run_dir = retune_step3_staged_rev1(app, opts)
 %   stay where they are and the search runs again (Nick, December 15,
 %   2026), so a run finishes in MATLAB without anyone stepping in.
 %
+%   filter_max_nodes (default Inf, no change) caps each search of the
+%   exact search's deletion filter (solve_exact_rev1). When a radar has no
+%   channel left, the filter otherwise spends a full exact_max_nodes
+%   search on the rest of the problem in every round, only to keep that
+%   radar in the conflicting set. A smaller cap can change which set is
+%   reported when a proof needs more assignments than the cap.
+%
 %   Optional separations (soft_eval_file, a link budget _evaluated CSV at a
 %   stricter criterion; "" for none): pairs that need 0 MHz both ways in
 %   lb_file but more than 0 MHz there get soft_mhz if the plan can give it.
@@ -52,6 +59,7 @@ arguments
     opts.lb_label (1, 1) string = ""
     opts.soft_label (1, 1) string = ""
     opts.exact_max_nodes (1, 1) double {mustBePositive} = 1e7   % solve_exact_rev1 max_nodes (tests set it small)
+    opts.filter_max_nodes (1, 1) double {mustBePositive} = Inf  % solve_exact_rev1 filter_max_nodes (Inf: same as exact_max_nodes)
 end
 
 states = opts.states;
@@ -145,7 +153,7 @@ ga_conflicts = table(zeros(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), strin
     "kind_a", "kind_b", "required_mhz", "f_a_mhz", "f_b_mhz", "separation_mhz"]);
 for round_k = 1:200
     P = build_staged_problem_rev1(app, radars, [edges; soft], step);
-    S = solve_exact_rev1(app, P, max_nodes=opts.exact_max_nodes);
+    S = solve_exact_rev1(app, P, max_nodes=opts.exact_max_nodes, filter_max_nodes=opts.filter_max_nodes);
     if S.status == "limit"
         % Exact search hit its limit: GA fallback on the same problem.
         G = ga_solve_rev1(app, P);
