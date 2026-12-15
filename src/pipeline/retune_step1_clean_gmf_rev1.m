@@ -10,6 +10,10 @@ function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
 %   in the exclusion CSV (or the location in the shared-locations CSV),
 %   and run again.
 %
+%   replace_from, replace_to (optional): records of type replace_from(k)
+%   are modeled as type replace_to(k) (relabel_radar_types_rev1; the GMF
+%   type stays in gmf_radar_type).
+%
 %   env: allowed_root (outputs must be under it: the rev folder).
 %
 %   Built-ins: none beyond the called functions.
@@ -23,11 +27,14 @@ arguments
     opts.run_id (1, 1) string
     opts.exclusion_csv (1, 1) string
     opts.shared_csv (1, 1) string
+    opts.replace_from (:, 1) string = strings(0, 1)
+    opts.replace_to (:, 1) string = strings(0, 1)
 end
 
 args = {"exclusion_csv", opts.exclusion_csv, "shared_locations_csv", opts.shared_csv};
 [radars, sites, out_csv] = run_inventory_rev1(app, opts.gmf_xlsx, opts.equip_map, opts.out_folder, ...
     "run_id", opts.run_id, "allowed_root", env.allowed_root, args{:});
+relabel_radar_types_rev1(app, out_csv(1), opts.equip_map, opts.replace_from, opts.replace_to);
 map_png = fullfile(opts.out_folder, "clean_gmf_sites_map_" + opts.run_id + ".png");
 plot_radar_sites_conus_rev1(app, sites, map_png, title_text="Step 1 radar sites (" + opts.run_id + "), lower 48 states");
 out_csv = [out_csv; map_png];
