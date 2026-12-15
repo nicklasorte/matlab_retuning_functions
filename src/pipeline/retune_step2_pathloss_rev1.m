@@ -110,7 +110,7 @@ if opts.tf_itm_dll
     sig.takeoff_angles = "smooth_earth";
     dll_sig = sig;
     dll_sig.seadlib_dir = opts.seadlib_dir;
-    compute_fn = @(t, r) itm_seadlib_compute_rev1(t, r, dll_sig);
+    compute_fn = @(t, r, progress) itm_seadlib_compute_rev1(t, r, dll_sig, progress=progress);   % wait bar per path
     fprintf("Path loss engine: SEADLib ITM DLL, USGS terrain in %s, smooth-earth takeoff angles\n", opts.seadlib_dir);
 end
 if opts.pathloss_lookup == ""
