@@ -28,7 +28,7 @@ classdef test_load_ga_phase_inputs_rev1 < matlab.unittest.TestCase
         function make_inputs(testCase)
             s = ["p1_move_family", "A"; "p1_from_lo_mhz", "100"; "p1_from_hi_mhz", "200"; "p1_to_lo_mhz", "200"; "p1_to_hi_mhz", "300"
                 "p2_move_family", "B"; "p2_from_lo_mhz", "100"; "p2_from_hi_mhz", "200"; "p2_to_lo_mhz", "300"; "p2_to_hi_mhz", "400"
-                "p2_after", "p1"; "p1_search_order", "high_first"; "p2_search_order", "low_first"; "raster_mhz", "1"; "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"
+                "p2_after", "p1"; "p1_search_order", "high_first"; "p2_search_order", "low_first"; "p1_optional_from_hi_mhz", "200"; "p2_optional_from_hi_mhz", "200"; "p1_avoid_below_mhz", "200"; "p2_avoid_below_mhz", "300"; "raster_mhz", "1"; "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"
                 "max_iter", "100"; "max_num_no_change", "10"; "max_generations_factor", "3"];
             testCase.settings = table(s(:, 1), s(:, 2), VariableNames=["setting", "value"]);
             testCase.gmf = table(["S1"; "S2"; "S3"; "S4"; "S5"; "S6"], ["A"; "A"; "A"; "B"; "A"; "A"], ...
@@ -74,6 +74,34 @@ classdef test_load_ga_phase_inputs_rev1 < matlab.unittest.TestCase
             s.value(s.setting == "p1_search_order") = "sideways";
             testCase.verifyError(@() load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, s, "p1"), "retune:gaLoader");
             s = testCase.settings(testCase.settings.setting ~= "p1_search_order", :);
+            testCase.verifyError(@() load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, s, "p1"), "retune:gaLoader");
+        end
+
+        function optionalMoversAndAvoidedChannels(testCase)
+            % Nick, December 15, 2026: pull radars out of 2800-2810 MHz only if
+            % that doesn't cost a radar its way out of 2700-2800 MHz. Here p1
+            % gets an optional range 200-240 (S3 at 230 and S6 at 260: only S3
+            % is in range, and S3's radar has no record below 200, so it is an
+            % optional mover; S6 isn't). S1/S2 straddle 200: S1 is a core
+            % mover, so the radar is core, not optional. avoid_below 210:
+            % channels 200-209 go to the end of the list, high first:
+            % 300, 299, ..., 210, then 209, ..., 200.
+            s = testCase.settings;
+            s.value(s.setting == "p1_optional_from_hi_mhz") = "240";
+            s.value(s.setting == "p1_avoid_below_mhz") = "210";
+            r = load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, s, "p1");
+            testCase.verifyEqual(r.moving, [true; true; true; false; true; false]);
+            testCase.verifyEqual(r.optional, [false; false; true; false; false; false]);
+            testCase.verifyEqual(r.candidates_mhz{1}, [(300:-1:210)'; (209:-1:200)']);
+        end
+
+        function newSettingsAreRequired(testCase)
+            for name = ["p1_optional_from_hi_mhz", "p1_avoid_below_mhz"]
+                s = testCase.settings(testCase.settings.setting ~= name, :);
+                testCase.verifyError(@() load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, s, "p1"), "retune:gaLoader");
+            end
+            s = testCase.settings;
+            s.value(s.setting == "p1_optional_from_hi_mhz") = "150";      % below from_hi
             testCase.verifyError(@() load_ga_phase_inputs_rev1([], testCase.gmf, testCase.lb, s, "p1"), "retune:gaLoader");
         end
 
