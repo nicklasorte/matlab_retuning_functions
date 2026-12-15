@@ -107,6 +107,10 @@ screen.elev_rx_deg(fs) = -screen.elev_tx_deg(fs);
 screen.screen_hash = repmat(screen_hash, height(screen), 1);
 
 % ---- Dropped-pair check ---------------------------------------------------
+% Checked dropped pairs whose terrain loss is below the required path loss
+% join the link budget with their terrain path loss (Nick, December 15,
+% 2026: keep these pairs rather than stop the run).
+[screen, n_promoted] = promote_screen_misses_rev1(app, screen);
 inside = screen.category == "itm" & logical(screen.within_se);
 if any(isnan(screen.pathloss_db(inside)))
     error("retune:step2Coverage", "%d ITM pairs inside the screen have no path loss.", sum(isnan(screen.pathloss_db(inside))));
@@ -122,5 +126,5 @@ fprintf("Step 2 path loss: %d radars, %d directed pairs (%d colocated, %d free s
     height(radars), height(screen), sum(screen.category == "colocated"), sum(fs), sum(inside), height(checked));
 fprintf("Pieces: %d receivers; %d paths computed, %d from cache; %.0f s\n", ...
     height(pieces), sum(info.n_computed), sum(info.n_cached), toc(t0));
-fprintf("Dropped-pair check passed: smallest margin %.1f dB\n", min_margin);
+fprintf("Dropped-pair check passed: %d pairs joined the link budget; smallest margin of the rest %.1f dB\n", n_promoted, min_margin);
 end
