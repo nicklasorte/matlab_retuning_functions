@@ -49,7 +49,7 @@
 rev_folder     = "";              % a folder named rev<N> with gmf_rev<N>.xlsx and inputs_rev<N>.xlsx
 states         = "all";           % "all", "lower48", or two-letter states separated by commas ("CA,NV")
 workers        = 4;               % parallel pool size; 0 for none
-pipeline_ref   = "bb82f46";       % pipeline code commit; "main" for the newest
+pipeline_ref   = "4f7772b";       % pipeline code commit; "main" for the newest
 
 % Shared folders, picked by machine. Change these for your own computer.
 %   code_folder     where the code repos are downloaded; "" for <rev_folder>\external
