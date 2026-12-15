@@ -30,6 +30,17 @@ function [radars, edges, info] = load_ga_phase_inputs_rev1(app, gmf, lb, setting
 %   2026: start the ATC at 2900 MHz and work down). Everything else is
 %   fixed at its current frequency.
 %
+%   Optional movers (Nick, December 15, 2026: pull NEXRAD and ATC out of
+%   2800-2810 MHz only if the others still find a home out of 2700-2800
+%   MHz): a record of the family at or above <name>_from_hi_mhz and below
+%   <name>_optional_from_hi_mhz moves too, flagged optional (with
+%   move_whole_radar, a radar is optional when none of its records is a
+%   core mover). The staged search keeps an optional mover in place before
+%   a core one (prefer_optional_rev1). Channels below <name>_avoid_below_mhz
+%   go to the end of every mover's list, so they are used last. Set
+%   optional_from_hi_mhz = from_hi_mhz and avoid_below_mhz = to_lo_mhz for
+%   neither.
+%
 %   radars: radar_id (gmf_serial), moving, current_freq_mhz,
 %   candidates_mhz, radar_group, family, radar_type. edges: tx, rx
 %   (gmf_serial), required_mhz. info: n_records, n_moving, n_split_radars
@@ -75,6 +86,14 @@ from_hi = str2double(get(p + "from_hi_mhz"));
 to_lo = str2double(get(p + "to_lo_mhz"));
 to_hi = str2double(get(p + "to_hi_mhz"));
 order = get(p + "search_order");
+opt_hi = str2double(get(p + "optional_from_hi_mhz"));
+avoid_below = str2double(get(p + "avoid_below_mhz"));
+if ~(opt_hi >= from_hi)
+    error("retune:gaLoader", "%soptional_from_hi_mhz (%g) must be at least %sfrom_hi_mhz (%g).", p, opt_hi, p, from_hi);
+end
+if ~isfinite(avoid_below)
+    error("retune:gaLoader", "%savoid_below_mhz must be a number.", p);
+end
 if ~ismember(order, ["high_first", "low_first"])
     error("retune:gaLoader", "%ssearch_order must be high_first or low_first, not %s.", p, order);
 end
@@ -97,11 +116,16 @@ end
 
 grp = findgroups(gmf.site_id, string(gmf.radar_type), string(gmf.location_key));
 in_family = string(gmf.family) == family;
-rec_moves = in_family & cur >= from_lo & cur < from_hi;
+rec_core = in_family & cur >= from_lo & cur < from_hi;
+rec_opt = in_family & cur >= from_hi & cur < opt_hi;      % optional movers: move only if they can
+rec_moves = rec_core | rec_opt;
 moving = rec_moves;
+optional = rec_opt & ~rec_core;
 if whole
     grp_moves = splitapply(@any, rec_moves, grp);
+    grp_core = splitapply(@any, rec_core, grp);
     moving = in_family & grp_moves(grp);
+    optional = moving & ~grp_core(grp);
 end
 grp_has_low = splitapply(@(f) any(f < from_hi), cur, grp);
 grp_has_high = splitapply(@(f) any(f >= from_hi), cur, grp);
@@ -114,9 +138,10 @@ band = (to_lo:raster:to_hi)';
 if order == "high_first"
     band = flip(band);        % the exact search takes candidates in list order: top of the band first
 end
+band = [band(band >= avoid_below); band(band < avoid_below)];   % avoided channels last, in the same order
 cand(moving) = {band};
-radars = table(serial, moving, cur, cand, grp, string(gmf.family), string(gmf.radar_type), ...
-    VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz", "radar_group", "family", "radar_type"]);
+radars = table(serial, moving, cur, cand, grp, string(gmf.family), string(gmf.radar_type), optional, ...
+    VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz", "radar_group", "family", "radar_type", "optional"]);
 
 tx = string(lb.tx_gmf_serial);
 rx = string(lb.rx_gmf_serial);
