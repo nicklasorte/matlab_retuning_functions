@@ -35,11 +35,8 @@
 %   pipeline_ref. The outputs, caches, and workbook hold GMF data: keep
 %   them private.
 %
-%   The shared folders are picked by machine (Settings): Nick's Mac uses
-%   ~/retuning and terrain on an external drive (the SSD first, else the
-%   hard drive; new tiles are copied to the other drive after the run; it
-%   stops if neither is mounted); any other computer uses the server folders. Change
-%   that block for your own computer.
+%   Set the shared folders in the Settings block for your computer, or
+%   leave them "" for the defaults above.
 %
 %   Needs the Mapping, Parallel Computing, and Signal Processing toolboxes
 %   and access to GitHub. The compiled app (app/retune_app_rev1.m) runs the
@@ -55,41 +52,12 @@ tf_itm_dll     = false;           % true: path loss from SEADLib's ITM DLL (Wind
 seadlib_dir    = "C:\USGS";        % SEADLib.dll and the USGS terrain (used only when tf_itm_dll is true)
 pipeline_ref   = "620bd2a";       % pipeline code commit; "main" for the newest
 
-% Shared folders, picked by machine. Change these for your own computer.
-%   code_folder     where the code repos are downloaded; "" for <rev_folder>\external
-%   terrain_folder  where terrain tiles are downloaded; "" for the matlab_itm cache
-%                   (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
-%   cache_folder    path loss and gain caches, shareable by every rev; "" for <rev_folder>\retune_cache
-mac_root     = "/Users/nicklasorte/retuning";                      % Nick's Mac
-mac_terrains = ["/Volumes/Terrain/Matlab_Terrain"                   % SSD (Mokin enclosure), used first
-                "/Volumes/Seagate Backup Plus Drive/Matlab_Terrain"]; % hard drive, used if the SSD isn't plugged in
-mirror_terrain = "";                                              % the other drive, updated after the run
-if ismac && isfolder(mac_root)
-    % Nick's Mac: terrain on an external drive (the lower 48 needs about
-    % 100 GB, more than the internal disk has free). Both drives keep a
-    % full copy: the run uses the first one plugged in, and new tiles are
-    % copied to the other one afterwards if it's plugged in too.
-    mounted = mac_terrains(arrayfun(@(p) isfolder(fileparts(p)), mac_terrains));
-    if isempty(mounted)
-        error("retune:runSettings", "No terrain drive is mounted: %s", strjoin(fileparts(mac_terrains), ", "));
-    end
-    code_folder    = fullfile(mac_root, "code");
-    terrain_folder = mounted(1);
-    cache_folder   = fullfile(mac_root, "cache");
-    if numel(mounted) > 1
-        mirror_terrain = mounted(2);
-    end
-elseif ispc && isfolder("Z:\") && isfolder("P:\")
-    % Nick's Windows server
-    code_folder    = "Z:\Matlab_Repos";
-    terrain_folder = "P:\Matlab_Terrain";
-    cache_folder   = "";
-else
-    % Any other computer: set the three folders here for it. Without this,
-    % Z:\ and P:\ would become ordinary folder names on a Mac or Linux
-    % machine (red team RT-11).
-    error("retune:runSettings", "This computer isn't Nick's Mac or server: set code_folder, terrain_folder, and cache_folder for it in the Settings block of run_retune_rev1.m.");
-end
+% Shared folders. Set these for your computer, or leave "" for the defaults.
+code_folder    = "";              % where the code repos are downloaded; "" for <rev_folder>\external
+terrain_folder = "";              % where terrain tiles are downloaded; "" for the matlab_itm cache
+                                  % (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
+cache_folder   = "";              % path loss and gain caches, shareable by every rev; "" for <rev_folder>\retune_cache
+mirror_terrain = "";              % optional second terrain folder that gets the new tiles after the run (Mac or Linux, uses rsync); "" for none
 % ----------------------------------------------------------------------------
 
 if rev_folder == ""
