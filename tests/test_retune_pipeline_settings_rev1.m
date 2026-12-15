@@ -118,6 +118,21 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_pipeline_settings_rev1([], f3), "retune:pipelineSettings");
         end
 
+        function stopAfterStep(testCase)
+            % Optional: absent runs every step (3); 2 stops after step 2.
+            f = testCase.write(testCase.example());
+            c = onCleanup(@() delete(f));
+            s = retune_pipeline_settings_rev1([], f);
+            testCase.verifyEqual(s.stop_after_step, 3);
+            f2 = testCase.write([testCase.example(); "stop_after_step", "2"]);
+            c2 = onCleanup(@() delete(f2));
+            s = retune_pipeline_settings_rev1([], f2);
+            testCase.verifyEqual(s.stop_after_step, 2);
+            f3 = testCase.write([testCase.example(); "stop_after_step", "1"]);    % only 2 or 3
+            c3 = onCleanup(@() delete(f3));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f3), "retune:pipelineSettings");
+        end
+
         function missingRowFails(testCase)
             rows = testCase.example();
             f = testCase.write(rows(2:end, :));
