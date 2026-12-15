@@ -22,6 +22,11 @@ function stage_workbook_write_rev1(app, workbook, manifest, work, opts)
 %   Name-value options:
 %     extra     more files to carry (relative paths) that aren't stage
 %               outputs, for example a summary .txt file
+%     only      carry only these files (relative paths), as role "lookup",
+%               in place of the stage outputs: the least data a run needs
+%               to rebuild the outputs cheaply, for example the ITM path
+%               loss and takeoff angles per pair (Nick, December 15, 2026:
+%               "Just pathloss and take off angles and the necessary ids")
 %     max_rows  data rows per sheet (1,000,000; Excel holds 1,048,576)
 %
 %   The workbook is written under a temporary name in the same folder and
@@ -40,14 +45,20 @@ arguments
     work (1, 1) string
     opts.extra (:, 1) string = strings(0, 1)
     opts.max_rows (1, 1) double {mustBeInteger, mustBePositive} = 1e6
+    opts.only (:, 1) string = strings(0, 1)
 end
 
 M = read_text_table(manifest);
 if height(M) == 0
     error("retune:stageWorkbook", "Stage record %s lists no outputs.", manifest);
 end
-files = [M.output; opts.extra];
-role = [repmat("output", height(M), 1); repmat("extra", numel(opts.extra), 1)];
+if isempty(opts.only)
+    files = [M.output; opts.extra];
+    role = [repmat("output", height(M), 1); repmat("extra", numel(opts.extra), 1)];
+else
+    files = opts.only;
+    role = repmat("lookup", numel(files), 1);
+end
 n = numel(files);
 abs_files = fullfile(work, files);
 missing = ~isfile(abs_files);

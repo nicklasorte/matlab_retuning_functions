@@ -106,6 +106,28 @@ classdef test_stage_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEmpty(dir(fullfile(w, "data", "s", "*.csv")));   % no temporary files left
         end
 
+        function lookupWorkbookCarriesOnlyItsFiles(testCase)
+            % only=...: the workbook holds just the lookup file (Nick,
+            % December 15, 2026: the minimum data the pipeline needs).
+            % Restoring it writes that file, returns its path, and doesn't
+            % record the stage as done, so the caller runs the stage with it.
+            w = testCase.work;
+            wb = fullfile(w, "data", "stage_x_rev1.xlsx");
+            m = fullfile(w, "data", "stage_x.csv");
+            before = test_stage_workbook_rev1.get(fullfile(w, "data", "s", "sub", "b.csv"));
+            stage_workbook_write_rev1([], wb, m, w, only="data/s/sub/b.csv");
+            sh = string(sheetnames(wb));
+            testCase.verifyEqual(sort(sh), sort(["files"; "f1_1"]));        % one file, nothing else
+            rmdir(fullfile(w, "data", "s"), "s");
+            delete(m);
+            [tf, lookup] = stage_workbook_restore_rev1([], wb, m, "h1", w);
+            testCase.verifyTrue(tf);
+            testCase.verifyEqual(lookup, fullfile(w, "data/s/sub/b.csv"));
+            testCase.verifyEqual(test_stage_workbook_rev1.get(lookup), before);
+            testCase.verifyFalse(isfile(m));                                 % stage not marked done
+            testCase.verifyFalse(isfile(fullfile(w, "data", "s", "a.csv"))); % outputs not carried
+        end
+
         function otherInputsAreNotRestored(testCase)
             w = testCase.work;
             wb = fullfile(w, "data", "stage_x_rev1.xlsx");

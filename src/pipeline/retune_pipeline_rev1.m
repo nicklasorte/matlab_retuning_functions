@@ -185,7 +185,12 @@ pl = fullfile(d2, "step2_pathloss_" + run2 + ".csv");
 v = struct(radar_csv=clean, config_dir=cfg_dir, states=pieces_states, dropped_margin_db=ps.dropped_margin_db, ...
     cache_dir=fullfile(cache, "pieces"), out_folder=d2, run_id=tag);
 h = in_hash(work, [clean; cfg_files; pins; code("retune_step2_pathloss_rev1")], v);
-stage(app, work, "2a_pathloss", h, d2, opts.force, @() call(@retune_step2_pathloss_rev1, app, env, v), pl);
+% Stage workbook: only the ITM path loss, takeoff angles, and ids, the
+% least data another run needs to skip the terrain work (Nick, December 15,
+% 2026). The other stages are cheap to recompute and keep no workbook.
+itm_file = fullfile(d2, "step2_itm_pathloss_" + run2 + ".csv");
+stage(app, work, "2a_pathloss", h, d2, opts.force, @() call(@retune_step2_pathloss_rev1, app, env, v), pl, ...
+    rel(itm_file), @(f) call(@retune_step2_pathloss_rev1, app, env, merge(v, struct(pathloss_lookup=f(1)))));
 
 grid = struct(nexrad_pattern=ps.nexrad_pattern, el_step_deg=ps.gain_el_step_deg, el_round_deg=ps.gain_el_round_deg, ...
     el_pad_deg=ps.gain_el_pad_deg);
@@ -231,12 +236,8 @@ end
 h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
     code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], struct(states=states));
 m3 = fullfile(rev_dir, "stage_3_plans.csv");
-wb3 = stage_workbook_file(d3, "3_plans");
 if ~opts.force && stage_up_to_date_rev1([], m3, h3)
     retune_say_rev1(app, "Step 3_plans: inputs unchanged, skipped");
-    save_workbook(app, wb3, m3, h3, work, "3_plans", step3_extra(rev_dir, d3, rel));
-elseif ~opts.force && stage_workbook_restore_rev1([], wb3, m3, h3, work)
-    retune_say_rev1(app, "Step 3_plans: restored from " + rel_name(wb3, work) + " (same inputs)");
 else
     t3 = tic;
     blockers = table(strings(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["radar_id", "to_lo_mhz", "to_hi_mhz"]);
@@ -272,7 +273,6 @@ else
     stage_record_rev1([], m3, h3, rel(outs));
     writelines(final, fullfile(rev_dir, "final_plan_run.txt"));
     retune_say_rev1(app, "Step 3_plans: done in " + took(toc(t3)));
-    save_workbook(app, wb3, m3, h3, work, "3_plans", step3_extra(rev_dir, d3, rel));
 end
 
 % ---- Summary -------------------------------------------------------------------
@@ -343,25 +343,49 @@ end
 h = stage_hash_rev1(file_sha256_rev1([], files, normalize_eol=true), settings);
 end
 
-function stage(app, work, name, h, folder, force, fn, must_exist)
-% Run fn unless the stage already ran with the same inputs, or its stage
-% workbook (stage_<name>_<rev>.xlsx in the rev folder) was made with the
-% same inputs; record its CSV outputs and save them to the workbook.
+function stage(app, work, name, h, folder, force, fn, must_exist, wb_files, fn_lookup)
+% Run fn unless the stage already ran with the same inputs; record its CSV
+% outputs. A stage given wb_files (paths relative to the work folder) also
+% saves those files, the least data it needs to skip its expensive part,
+% in a stage workbook (stage_<name>_<rev>.xlsx in the rev folder); a run
+% that finds a workbook made with the same inputs unpacks the files and
+% runs fn_lookup(files) instead of fn.
+arguments
+    app
+    work
+    name
+    h
+    folder
+    force
+    fn
+    must_exist
+    wb_files (:, 1) string = strings(0, 1)
+    fn_lookup = []
+end
 m = fullfile(fileparts(folder), "stage_" + name + ".csv");
 wb = stage_workbook_file(folder, name);
 if ~force && stage_up_to_date_rev1([], m, h)
     retune_say_rev1(app, "Step " + name + ": inputs unchanged, skipped");
-    save_workbook(app, wb, m, h, work, name, strings(0, 1));
+    if ~isempty(wb_files)
+        save_workbook(app, wb, m, h, work, name, wb_files);
+    end
     return
 end
-if ~force && stage_workbook_restore_rev1([], wb, m, h, work)
-    retune_say_rev1(app, "Step " + name + ": restored from " + rel_name(wb, work) + " (same inputs)");
-    return
+lookup = strings(0, 1);
+if ~force && ~isempty(wb_files)
+    [restored, lookup] = stage_workbook_restore_rev1([], wb, m, h, work);
+    if restored
+        retune_say_rev1(app, "Step " + name + ": using " + rel_name(wb, work) + " (same inputs)");
+    end
 end
 retune_say_rev1(app, "Step " + name + ": running");
 t_stage = tic;
 before = dir(folder);
-fn();
+if isempty(lookup)
+    fn();
+else
+    fn_lookup(lookup);
+end
 after = dir(folder);
 new = setdiff(string({after.name}) + "|" + string([after.datenum]), string({before.name}) + "|" + string([before.datenum]));
 names = extractBefore(new, "|");
@@ -373,7 +397,9 @@ if ~isfile(must_exist)
 end
 stage_record_rev1([], m, h, replace(erase(unique([outs; must_exist]), work + filesep), "\", "/"));
 retune_say_rev1(app, "Step " + name + ": done in " + took(toc(t_stage)));
-save_workbook(app, wb, m, h, work, name, strings(0, 1));
+if ~isempty(wb_files)
+    save_workbook(app, wb, m, h, work, name, wb_files);
+end
 end
 
 function wb = stage_workbook_file(folder, name)
@@ -383,13 +409,18 @@ rev_dir = fileparts(folder);
 wb = fullfile(rev_dir, "stage_" + name + "_" + rn + ".xlsx");
 end
 
-function save_workbook(app, wb, m, h, work, name, extra)
-% Write the stage workbook unless it already holds this run's outputs.
+function save_workbook(app, wb, m, h, work, name, files)
+% Write the stage workbook unless it already holds this run's data.
 if stage_workbook_hash_rev1([], wb) == h
     return
 end
+missing = files(~isfile(fullfile(work, files)));
+if ~isempty(missing)
+    retune_say_rev1(app, "Step " + name + ": no workbook saved; missing " + strjoin(missing, ", ") + " (rerun with force to write it)");
+    return
+end
 t = tic;
-stage_workbook_write_rev1([], wb, m, work, extra=extra);
+stage_workbook_write_rev1([], wb, m, work, only=files);
 retune_say_rev1(app, "Step " + name + ": saved " + rel_name(wb, work) + " in " + took(toc(t)));
 end
 
@@ -418,12 +449,6 @@ f = f(~contains(f, "_sample"));
 if ~contains(name, "_" + variant)
     f = f(~contains(f, "_" + variant));
 end
-end
-
-function f = step3_extra(rev_dir, d3, rel)
-% Step 3 text files the summary reads: the final plan's name and its run summary.
-final = strtrim(readlines(fullfile(rev_dir, "final_plan_run.txt"), EmptyLineRule="skip"));
-f = rel([fullfile(rev_dir, "final_plan_run.txt"); fullfile(d3, final(1), "run_summary.txt")]);
 end
 
 function n = run_name(d)

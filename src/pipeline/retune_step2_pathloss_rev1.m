@@ -18,7 +18,16 @@ function out_csv = retune_step2_pathloss_rev1(app, env, opts)
 %        loss (retune:screenMissed).
 %
 %   Writes step2_pathloss_<run_id>.csv (split: repeated values in
-%   companion CSVs; read it with read_split_csv_rev1) and a log.
+%   companion CSVs; read it with read_split_csv_rev1), a log, and
+%   step2_itm_pathloss_<run_id>.csv: the least data another run needs to
+%   skip the terrain work, one row per ITM path (tx_serial, rx_serial,
+%   pathloss_db, elev_tx_deg, elev_rx_deg; 17 significant digits). Nick,
+%   December 15, 2026: just path loss, takeoff angles, and the ids.
+%
+%   pathloss_lookup: that file from an earlier run ("" to compute). With
+%   it, every ITM path comes from the file instead of terrain, and a path
+%   the file lacks stops the run (retune:pathlossLookup); the outputs are
+%   the same as the run that wrote the file.
 %
 %   env: ext_root (dependency folders), deps (pinned commits),
 %   use_pool (parfor over pieces).
@@ -36,6 +45,7 @@ arguments
     opts.cache_dir (1, 1) string
     opts.out_folder (1, 1) string
     opts.run_id (1, 1) string
+    opts.pathloss_lookup (1, 1) string = ""
 end
 
 run_id = opts.run_id;
@@ -84,8 +94,13 @@ sig = struct( ...
     polarization=lower(string(s.polarization)), terrain_source="auto", download=true, ...
     itm_commit=deps.ref(deps.name == "matlab_itm"));
 [pieces, map] = build_rx_pieces_rev1(app, screen, radars, dropped_margin_db=opts.dropped_margin_db);
-info = run_rx_pieces_rev1(app, pieces, sig, opts.cache_dir, parallel=use_pool);
-pl = collect_rx_pieces_pathloss_rev1(app, pieces, map, sig, opts.cache_dir);
+if opts.pathloss_lookup == ""
+    info = run_rx_pieces_rev1(app, pieces, sig, opts.cache_dir, parallel=use_pool);
+    pl = collect_rx_pieces_pathloss_rev1(app, pieces, map, sig, opts.cache_dir);
+else
+    pl = lookup_pathloss(opts.pathloss_lookup, screen, map);
+    info = struct(n_computed=0, n_cached=height(pl));
+end
 
 % ---- Pair table -----------------------------------------------------------
 screen.pathloss_db = NaN(height(screen), 1);
@@ -121,10 +136,35 @@ min_margin = check_dropped_pairs_rev1(app, checked);
 % Columns nothing reads back are not saved; repeated values go to companion CSVs.
 saved = removevars(screen, intersect(["same_site", "n0_nunits", "se_model", "se_loss_db"], string(screen.Properties.VariableNames)));
 out_csv = fullfile(opts.out_folder, "step2_pathloss_" + run_id + ".csv");
+itm_rows = map.screen_row;
+L = table(screen.tx_serial(itm_rows), screen.rx_serial(itm_rows), compose("%.17g", screen.pathloss_db(itm_rows)), ...
+    compose("%.17g", screen.elev_tx_deg(itm_rows)), compose("%.17g", screen.elev_rx_deg(itm_rows)), ...
+    VariableNames=["tx_serial", "rx_serial", "pathloss_db", "elev_tx_deg", "elev_rx_deg"]);
+writetable(L, fullfile(opts.out_folder, "step2_itm_pathloss_" + run_id + ".csv"));
 write_split_csv_rev1(app, saved, out_csv, groups=step2_split_groups_rev1(app, "pathloss", string(saved.Properties.VariableNames)));
 fprintf("Step 2 path loss: %d radars, %d directed pairs (%d colocated, %d free space, %d ITM inside the screen, %d dropped pairs checked)\n", ...
     height(radars), height(screen), sum(screen.category == "colocated"), sum(fs), sum(inside), height(checked));
 fprintf("Pieces: %d receivers; %d paths computed, %d from cache; %.0f s\n", ...
     height(pieces), sum(info.n_computed), sum(info.n_cached), toc(t0));
 fprintf("Dropped-pair check passed: %d pairs joined the link budget; smallest margin of the rest %.1f dB\n", n_promoted, min_margin);
+end
+
+function pl = lookup_pathloss(file, screen, map)
+% ITM path loss and takeoff angles per pair from an earlier run's
+% step2_itm_pathloss file, matched by transmitter and receiver serial.
+o = detectImportOptions(file, Delimiter=",", VariableNamingRule="preserve");
+o = setvartype(o, ["tx_serial", "rx_serial"], "string");
+o = setvartype(o, ["pathloss_db", "elev_tx_deg", "elev_rx_deg"], "double");
+L = readtable(file, o);
+key = L.tx_serial + "|" + L.rx_serial;
+if numel(unique(key)) ~= numel(key)
+    error("retune:pathlossLookup", "%s lists a pair more than once.", file);
+end
+want = screen.tx_serial(map.screen_row) + "|" + screen.rx_serial(map.screen_row);
+[ok, k] = ismember(want, key);
+if ~all(ok)
+    error("retune:pathlossLookup", "%s lacks %d of the %d ITM paths this run needs.", file, sum(~ok), numel(ok));
+end
+pl = table(map.screen_row, L.pathloss_db(k), L.elev_tx_deg(k), L.elev_rx_deg(k), ...
+    VariableNames=["screen_row", "pathloss_db", "elev_tx_deg", "elev_rx_deg"]);
 end

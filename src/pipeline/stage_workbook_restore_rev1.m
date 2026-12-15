@@ -1,4 +1,4 @@
-function tf = stage_workbook_restore_rev1(app, workbook, manifest, input_hash, work)
+function [tf, lookup] = stage_workbook_restore_rev1(app, workbook, manifest, input_hash, work)
 %stage_workbook_restore_rev1  Unpack a stage workbook instead of running the stage.
 %
 %   tf = stage_workbook_restore_rev1(app, workbook, manifest, input_hash,
@@ -13,6 +13,13 @@ function tf = stage_workbook_restore_rev1(app, workbook, manifest, input_hash, w
 %
 %   Every file is first written under a temporary name and checked; only
 %   when all match are they moved into place.
+%
+%   A workbook of lookup files (stage_workbook_write_rev1 with only=...)
+%   holds the least data the stage needs, not its outputs: the files are
+%   restored, lookup lists their full paths, and the stage isn't recorded
+%   as done, so the caller runs the stage with them (for path loss: the
+%   ITM values per pair instead of a terrain run). lookup is empty for an
+%   outputs workbook.
 %
 %   Errors: retune:stageWorkbook (no files sheet, a restored file that
 %   doesn't match its recorded hash).
@@ -29,6 +36,7 @@ arguments
 end
 
 tf = false;
+lookup = strings(0, 1);
 if ~isfile(workbook)
     return
 end
@@ -48,8 +56,12 @@ end
 for k = 1:n
     move_replace(tmp(k), dest(k));
 end
-stage_record_rev1([], manifest, input_hash, F.file(F.role == "output"));
 tf = true;
+if all(F.role == "lookup")
+    lookup = dest;
+    return
+end
+stage_record_rev1([], manifest, input_hash, F.file(F.role == "output"));
 end
 
 function tmp = write_temp_files(workbook, F, dest)
