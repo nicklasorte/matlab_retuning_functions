@@ -148,7 +148,7 @@ lists = fullfile(d0, ["gmf_exclusions_rev1.csv"; "gmf_shared_locations_rev1.csv"
 ps = retune_pipeline_settings_rev1([], ps_file);
 retune_say_rev1(app, "Inputs: workbook unpacked and settings read in " + took(toc(t_in)));
 
-rel = @(p) erase(string(p), work + filesep);
+rel = @(p) replace(erase(string(p), work + filesep), "\", "/");   % same text on Windows, Mac, and Linux
 variant = ps.sync_variant;
 % Step code in each stage hash: the files when running from source; in the
 % compiled app, the build's commits stand in for them (in_hash).
@@ -231,8 +231,12 @@ end
 h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
     code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], struct(states=states));
 m3 = fullfile(rev_dir, "stage_3_plans.csv");
+wb3 = stage_workbook_file(d3, "3_plans");
 if ~opts.force && stage_up_to_date_rev1([], m3, h3)
     retune_say_rev1(app, "Step 3_plans: inputs unchanged, skipped");
+    save_workbook(app, wb3, m3, h3, work, "3_plans", step3_extra(rev_dir, d3, rel));
+elseif ~opts.force && stage_workbook_restore_rev1([], wb3, m3, h3, work)
+    retune_say_rev1(app, "Step 3_plans: restored from " + rel_name(wb3, work) + " (same inputs)");
 else
     t3 = tic;
     blockers = table(strings(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["radar_id", "to_lo_mhz", "to_hi_mhz"]);
@@ -268,6 +272,7 @@ else
     stage_record_rev1([], m3, h3, rel(outs));
     writelines(final, fullfile(rev_dir, "final_plan_run.txt"));
     retune_say_rev1(app, "Step 3_plans: done in " + took(toc(t3)));
+    save_workbook(app, wb3, m3, h3, work, "3_plans", step3_extra(rev_dir, d3, rel));
 end
 
 % ---- Summary -------------------------------------------------------------------
@@ -322,21 +327,35 @@ end
 function h = in_hash_files(work, files, settings)
 % Hash of the input files' bytes plus the stage settings, with paths made
 % relative to the work folder so the hash is the same on every machine.
+% The cache folder only says where results are kept, not what they are, so
+% it stays out; paths use "/" and line endings are ignored, so a stage
+% workbook made on one machine matches on another (stage_workbook_*_rev1).
+if isfield(settings, "cache_dir")
+    settings = rmfield(settings, "cache_dir");
+end
 names = fieldnames(settings);
 for k = 1:numel(names)
     v = settings.(names{k});
     if isstring(v)
-        settings.(names{k}) = erase(v, work + filesep);
+        settings.(names{k}) = replace(erase(v, work + filesep), "\", "/");
     end
 end
-h = stage_hash_rev1(file_sha256_rev1([], files), settings);
+h = stage_hash_rev1(file_sha256_rev1([], files, normalize_eol=true), settings);
 end
 
 function stage(app, work, name, h, folder, force, fn, must_exist)
-% Run fn unless the stage already ran with the same inputs; record its CSV outputs.
+% Run fn unless the stage already ran with the same inputs, or its stage
+% workbook (stage_<name>_<rev>.xlsx in the rev folder) was made with the
+% same inputs; record its CSV outputs and save them to the workbook.
 m = fullfile(fileparts(folder), "stage_" + name + ".csv");
+wb = stage_workbook_file(folder, name);
 if ~force && stage_up_to_date_rev1([], m, h)
     retune_say_rev1(app, "Step " + name + ": inputs unchanged, skipped");
+    save_workbook(app, wb, m, h, work, name, strings(0, 1));
+    return
+end
+if ~force && stage_workbook_restore_rev1([], wb, m, h, work)
+    retune_say_rev1(app, "Step " + name + ": restored from " + rel_name(wb, work) + " (same inputs)");
     return
 end
 retune_say_rev1(app, "Step " + name + ": running");
@@ -352,8 +371,30 @@ outs = outs(isfile(outs) & endsWith(outs, ".csv"));
 if ~isfile(must_exist)
     error("retune:pipeline", "Step %s didn't write %s.", name, must_exist);
 end
-stage_record_rev1([], m, h, erase(unique([outs; must_exist]), work + filesep));
+stage_record_rev1([], m, h, replace(erase(unique([outs; must_exist]), work + filesep), "\", "/"));
 retune_say_rev1(app, "Step " + name + ": done in " + took(toc(t_stage)));
+save_workbook(app, wb, m, h, work, name, strings(0, 1));
+end
+
+function wb = stage_workbook_file(folder, name)
+% Stage workbook in the rev folder: stage_<name>_<rev folder name>.xlsx.
+rev_dir = fileparts(folder);
+[~, rn] = fileparts(rev_dir);
+wb = fullfile(rev_dir, "stage_" + name + "_" + rn + ".xlsx");
+end
+
+function save_workbook(app, wb, m, h, work, name, extra)
+% Write the stage workbook unless it already holds this run's outputs.
+if stage_workbook_hash_rev1([], wb) == h
+    return
+end
+t = tic;
+stage_workbook_write_rev1([], wb, m, work, extra=extra);
+retune_say_rev1(app, "Step " + name + ": saved " + rel_name(wb, work) + " in " + took(toc(t)));
+end
+
+function r = rel_name(f, work)
+r = replace(erase(string(f), work + filesep), "\", "/");
 end
 
 function s = took(sec)
@@ -377,6 +418,12 @@ f = f(~contains(f, "_sample"));
 if ~contains(name, "_" + variant)
     f = f(~contains(f, "_" + variant));
 end
+end
+
+function f = step3_extra(rev_dir, d3, rel)
+% Step 3 text files the summary reads: the final plan's name and its run summary.
+final = strtrim(readlines(fullfile(rev_dir, "final_plan_run.txt"), EmptyLineRule="skip"));
+f = rel([fullfile(rev_dir, "final_plan_run.txt"); fullfile(d3, final(1), "run_summary.txt")]);
 end
 
 function n = run_name(d)

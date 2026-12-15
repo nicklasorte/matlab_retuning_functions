@@ -22,8 +22,9 @@ classdef test_stage_workbook_rev1 < matlab.unittest.TestCase
             mkdir(fullfile(testCase.work, "data", "s", "sub"));
             % Text that readtable would change if it guessed types: leading
             % zeros, a commit that looks like a number, an empty value.
-            test_stage_workbook_rev1.put(fullfile(testCase.work, "data", "s", "a.csv"), ...
-                "id,commit,x,note" + newline + "007,08081e4,1.50,hello" + newline + "010,1e3,,""a, b""" + newline);
+            % Pipeline CSVs are written by writetable, so this one is too.
+            writetable(table(["007"; "010"], ["08081e4"; "1e3"], [1.5; NaN], ["hello"; "a, b"], [true; false], ...
+                VariableNames=["id", "commit", "x", "note", "flag"]), fullfile(testCase.work, "data", "s", "a.csv"));
             test_stage_workbook_rev1.put(fullfile(testCase.work, "data", "s", "sub", "b.csv"), ...
                 "k,v" + newline + join("r" + (1:7)' + "," + (1:7)', newline) + newline);
             test_stage_workbook_rev1.put(fullfile(testCase.work, "data", "s", "sub", "note.txt"), ...
@@ -87,6 +88,22 @@ classdef test_stage_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(stage_up_to_date_rev1([], m, "h1"));       % recorded as done
             M = readtable(m, TextType="string", Delimiter=",");
             testCase.verifyEqual(sort(M.output), sort(files(1:2)));         % the extra file isn't an output
+        end
+
+        function fileThatDoesNotRoundTripIsRefused(testCase)
+            % A hand-made CSV that writetable doesn't reproduce byte for byte
+            % (it quotes every value in a column with a comma in one value):
+            % restoring it fails loudly and moves nothing into place.
+            w = testCase.work;
+            test_stage_workbook_rev1.put(fullfile(w, "data", "s", "a.csv"), ...
+                "id,note" + newline + "1,hello" + newline + "2,""a, b""" + newline);
+            wb = fullfile(w, "data", "stage_x_rev1.xlsx");
+            m = fullfile(w, "data", "stage_x.csv");
+            stage_workbook_write_rev1([], wb, m, w);
+            delete(fullfile(w, "data", "s", "a.csv"));
+            testCase.verifyError(@() stage_workbook_restore_rev1([], wb, m, "h1", w), "retune:stageWorkbook");
+            testCase.verifyFalse(isfile(fullfile(w, "data", "s", "a.csv")));
+            testCase.verifyEmpty(dir(fullfile(w, "data", "s", "*.csv")));   % no temporary files left
         end
 
         function otherInputsAreNotRestored(testCase)
