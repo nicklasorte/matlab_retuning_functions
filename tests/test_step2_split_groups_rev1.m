@@ -27,11 +27,40 @@ classdef test_step2_split_groups_rev1 < matlab.unittest.TestCase
         end
 
         function magGroups(testCase)
-            % pct once; mac_method by type pair when the file has it.
+            % pct and mac_method by type pair: the coupling percentile is a
+            % per-pair input, so it can differ between type pairs (a run
+            % with two percentiles stopped with "Not constant within the
+            % whole table: pct" when pct was a run constant).
             g = step2_split_groups_rev1([], "mag", ["tx", "rx", "tx_type", "rx_type", "pct", "mag_dbi", "mac_method"]);
-            testCase.verifyEqual([g.name], ["run", "type_pairs"]);
+            testCase.verifyEqual([g.name], "type_pairs");
+            testCase.verifyEqual(g.cols, ["pct", "mac_method"]);
             g = step2_split_groups_rev1([], "mag", ["tx", "rx", "tx_type", "rx_type", "pct", "mag_dbi"]);
+            testCase.verifyEqual([g.name], "type_pairs");
+            testCase.verifyEqual(g.cols, "pct");
+        end
+
+        function magWithoutTypes(testCase)
+            % No type columns: pct can only be listed once for the run.
+            g = step2_split_groups_rev1([], "mag", ["tx", "rx", "pct", "mag_dbi"]);
             testCase.verifyEqual([g.name], "run");
+        end
+
+        function magPctPerPairRoundTrip(testCase)
+            % Two type pairs at different percentiles write and read back
+            % (write_split_csv_rev1 needs each group constant within its key).
+            here = fileparts(mfilename("fullpath"));
+            lb = fullfile(here, "..", "external", "matlab_retuning_linkbudget", "src");
+            testCase.assumeTrue(isfolder(lb), "matlab_retuning_linkbudget not in external/");
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(lb));
+            d = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            t = table([1; 2; 3], [2; 3; 1], ["A"; "A"; "B"], ["A"; "B"; "A"], [99.99; 99; 99], [10; 12; 14], ...
+                VariableNames=["tx", "rx", "tx_type", "rx_type", "pct", "mag_dbi"]);
+            f = fullfile(d, "mag.csv");
+            write_split_csv_rev1([], t, f, groups=step2_split_groups_rev1([], "mag", string(t.Properties.VariableNames)));
+            back = read_split_csv_rev1([], f);
+            back = sortrows(back(:, t.Properties.VariableNames), "tx");
+            testCase.verifyEqual(back.pct, t.pct);
+            testCase.verifyEqual(back.mag_dbi, t.mag_dbi);
         end
 
         function unknownKind(testCase)
