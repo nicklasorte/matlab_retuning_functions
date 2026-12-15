@@ -11,9 +11,11 @@ function files = write_plan_csv_rev1(app, s, out_file, opts)
 %                                   the three separations, margin, and pass
 %   Numbers are written with 17 significant digits, so they read back
 %   exactly. Both files are first written to temporary names in the same
-%   folder, then each is placed with a hard link that fails if the target
-%   exists (create-if-absent, so an existing file is never overwritten,
-%   even by a writer that appears between the check and the placement). If
+%   folder, then each is placed with place_new_file_rev1: a hard link
+%   that fails if the target exists (so an existing file is never
+%   overwritten, even by a writer that appears between the check and the
+%   placement), or a rename that also fails if it exists on drives without
+%   hard links. If
 %   the second file can't be placed, the first is removed, so a plan file
 %   never stands alone.
 %
@@ -24,9 +26,8 @@ function files = write_plan_csv_rev1(app, s, out_file, opts)
 %
 %   Errors: retune:planCsv (not a .csv name, file exists, write failed).
 %
-%   Built-ins: writetable, compose ("%.17g"), tempname,
-%   java.nio.file.Files.createLink (atomic create-if-absent; movefile and
-%   Files.move with ATOMIC_MOVE can replace an existing target).
+%   Built-ins: writetable, compose ("%.17g"), tempname; placement in
+%   place_new_file_rev1.
 
 arguments
     app %#ok<INUSA> kept for the Movelist-style signature
@@ -90,7 +91,7 @@ end
 
 function place(tmp, f)
 try
-    java.nio.file.Files.createLink(java.io.File(char(f)).toPath(), java.io.File(char(tmp)).toPath());
+    place_new_file_rev1(tmp, f);   % first writer wins; a rename where the drive has no hard links
 catch err
     error("retune:planCsv", "Placing %s failed (it may already exist): %s", f, err.message);
 end
