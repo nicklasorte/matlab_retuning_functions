@@ -56,7 +56,7 @@ classdef test_step3_optional_movers_rev1 < matlab.unittest.TestCase
             K = readtable(fullfile(run_dir, "kept_" + run_id + ".csv"), TextType="string");
             T = readtable(fullfile(run_dir, "plan_" + run_id + "_step1.csv"), TextType="string");
             testCase.verifyEqual(K.radar_id, "S3");
-            testCase.verifyEqual(K.optional, true);
+            testCase.verifyEqual(logical(K.optional), true);
             f = T.new_freq_mhz(ismember(T.radar_id, ["S1" "S2"]));
             testCase.verifyEqual(sort(f, "descend"), [210; 204]);    % high first, 6 MHz apart
             testCase.verifyEqual(T.new_freq_mhz(T.radar_id == "S3"), 230);
