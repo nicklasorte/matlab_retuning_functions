@@ -26,14 +26,14 @@
 %                     ~/.matlab_itm/terrain elsewhere); the first run
 %                     downloads them, which can take hours and tens of GB
 %                     of disk for the lower 48
-%   A rerun skips every stage whose inputs didn't change. Each stage also
-%   saves its outputs in a workbook in the rev folder,
-%   stage_<stage>_rev<N>.xlsx; a run that finds a workbook made with the
-%   same inputs unpacks it instead of computing the stage. To let someone
-%   skip path loss (and terrain), send the two Excel files above plus the
-%   stage workbooks; they keep the rev<N> folder name and pipeline_ref.
-%   The outputs, caches, and stage workbooks hold GMF data: keep them
-%   private.
+%   A rerun skips every stage whose inputs didn't change. Path loss also
+%   saves stage_2a_pathloss_rev<N>.xlsx in the rev folder: only the ITM
+%   path loss, takeoff angles, and transmitter and receiver serials. A run
+%   that finds it (made with the same inputs) uses those values instead of
+%   terrain. To let someone run without terrain, send the two Excel files
+%   above plus that workbook; they keep the rev<N> folder name and
+%   pipeline_ref. The outputs, caches, and workbook hold GMF data: keep
+%   them private.
 %
 %   The shared folders are picked by machine (Settings): Nick's Mac uses
 %   ~/retuning and terrain on an external drive (the SSD first, else the

@@ -79,25 +79,30 @@ of its inputs and is skipped on a rerun when nothing changed. Path loss and
 gain tables are cached in `retune_cache`, so a rerun computes only new
 paths.
 
-### Stage workbooks: skip a stage with Excel files
+### Stage workbooks: skip path loss with one Excel file
 
-Each stage also saves its outputs in one Excel workbook in the rev folder,
-named `stage_<stage>_<rev folder>.xlsx` (for example
-`stage_2a_pathloss_rev3.xlsx`): one sheet per output file, every value as
-text, and a `files` sheet with each file's hash and the stage's input hash.
-Before it computes a stage, the pipeline looks for that workbook. If the
-workbook was made with the same inputs (GMF file, inputs workbook, earlier
-stages, settings, and code), it unpacks the files, checks each against its
-recorded hash, and skips the stage.
+A stage workbook holds only the least data a stage needs to skip its
+expensive part (Nick, December 15, 2026). Today that is stage 2a: path loss
+needs terrain and hours of ITM runs, so it saves
+`stage_2a_pathloss_<rev folder>.xlsx` in the rev folder with one row per
+ITM path: transmitter and receiver serial, path loss, and the two takeoff
+angles (`step2_itm_pathloss_<run>.csv`, 17 significant digits). Every other
+stage is cheap to recompute from the two input workbooks and keeps no
+workbook.
 
-To let someone run without computing path loss (no terrain needed), send
-`gmf_rev<N>.xlsx`, `inputs_rev<N>.xlsx`, and the stage workbooks. They put
-all of them in a folder with the same name (`rev<N>`), use the same
+Before it computes path loss, the pipeline looks for that workbook. If it
+was made with the same inputs (GMF file, inputs workbook, settings, and
+code), the stage runs with the stored values in place of terrain and ITM,
+and gives the same outputs. A path the workbook lacks stops the run.
+
+To let someone run without terrain, send `gmf_rev<N>.xlsx`,
+`inputs_rev<N>.xlsx`, and `stage_2a_pathloss_rev<N>.xlsx`. They put all
+three in a folder with the same name (`rev<N>`), use the same
 `pipeline_ref`, and run `run_retune_rev1.m`. The input hash ignores where
 the cache is kept, path separators, and Windows or Mac line endings. A
 workbook made from source code doesn't match the compiled app, which
-hashes its build commits instead of the code files. The workbooks hold GMF
-data: share them only with people who may have the GMF pull.
+hashes its build commits instead of the code files. The workbook holds
+GMF data: share it only with people who may have the GMF pull.
 
 ## What goes here
 
