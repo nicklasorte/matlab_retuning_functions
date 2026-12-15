@@ -33,7 +33,7 @@ function s = plot_plan_histogram_rev1(app, step1_csv, step2_csv, out_png, opts)
 %   final frequency outside axis_mhz).
 %
 %   Built-ins: histcounts (bins), bar with "stacked" (histogram can't
-%   stack groups), exportgraphics.
+%   stack groups), theme, exportgraphics.
 
 arguments
     app %#ok<INUSA> kept for the Movelist-style signature
@@ -57,7 +57,7 @@ f0 = P1.current_freq_mhz;
 f = P2.new_freq_mhz(k);
 if any(f < opts.axis_mhz(1) | f > opts.axis_mhz(2))
     error("retune:planHistogram", "%d final frequencies are outside %g-%g MHz.", ...
-        sum(f < opts.axis_mhz(1) | f > opts.axis_mhz(2)), opts.axis_mhz);
+        sum(f < opts.axis_mhz(1) | f > opts.axis_mhz(2)), opts.axis_mhz(1), opts.axis_mhz(2));
 end
 moved = f ~= f0;
 group = 3 * ones(size(f));
@@ -72,6 +72,7 @@ end
 
 fig = figure(Visible="off", Units="pixels", Position=[100 100 1400 600]);
 cleanup = onCleanup(@() close(fig));
+theme(fig, "light");                 % R2025 figures follow the desktop theme; a saved figure is always light
 centers = edges(1:end-1) + opts.bin_mhz / 2;
 b = bar(centers, counts, 1, "stacked", EdgeColor="none");
 b(1).FaceColor = [0.80 0.15 0.15];   % red: stayed below the split
@@ -85,7 +86,7 @@ box off
 xlabel("Frequency (MHz)");
 ylabel("Frequency assignments (records) per " + opts.bin_mhz + " MHz");
 n = [sum(group == 1), sum(group == 2), sum(group == 3)];
-legend(["Stayed below " + opts.split_mhz + " MHz (" + n(1) + ")", ...
+legend(b, ["Stayed below " + opts.split_mhz + " MHz (" + n(1) + ")", ...
     "At or above " + opts.split_mhz + " MHz, didn't move (" + n(2) + ")", ...
     "Moved (" + n(3) + ")"], Location="northeast");
 t = opts.title;
