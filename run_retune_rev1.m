@@ -121,7 +121,7 @@ if ~isfolder(fullfile(code, ".git"))
 end
 r = gitrepo(code);
 if ref == "main"
-    fetch(r);
+    r = fetch_or_reclone(r, url, code);
     switchBranch(r, "main");
     merge(r, "origin/main");
 elseif ~startsWith(r.LastCommit.ID, ref)
@@ -135,7 +135,7 @@ elseif ~startsWith(r.LastCommit.ID, ref)
         try
             createBranch(r, pin, StartPoint=ref);
         catch
-            fetch(r);
+            r = fetch_or_reclone(r, url, code);
             createBranch(r, pin, StartPoint=ref);
         end
         switchBranch(r, pin);
@@ -146,6 +146,23 @@ elseif ~startsWith(r.LastCommit.ID, ref)
     end
 end
 fprintf("Pipeline code: %s\n", extractBefore(r.LastCommit.ID, 8));
+end
+
+function r = fetch_or_reclone(r, url, code)
+% Fetch, or, where fetch fails in an existing copy (some network drives),
+% move the copy to <code>_stale_<time> and download it again. Same rules
+% as retune_fetch_or_reclone_rev1, which isn't on the path until the code
+% is here. Built-ins: fetch, gitclone, movefile.
+try
+    fetch(r);
+    return
+catch fetch_err
+end
+stale = code + "_stale_" + string(datetime("now", Format="yyyyMMdd_HHmmss"));
+fprintf("Fetch failed in %s (%s); moving it to %s and downloading again\n", code, fetch_err.message, stale);
+clear r
+movefile(code, stale);
+r = gitclone(url, code);
 end
 
 function c = head_commit(folder)

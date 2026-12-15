@@ -13,6 +13,9 @@ function deps = retune_setup_rev1(app, ext_root, deps_csv)
 %   Errors: retune:dependency (uncommitted changes in a repo that must
 %   move, or a repo not at its pin after the move).
 %
+%   Where fetch fails (an existing copy on some network drives), the copy
+%   is moved aside and downloaded again (retune_fetch_or_reclone_rev1).
+%
 %   Built-ins: gitclone, gitrepo, createBranch, switchBranch, fetch. Git is
 %   never run through system().
 
@@ -60,7 +63,7 @@ for k = 1:height(deps)    % one repo at a time; built-ins considered: gitclone a
             try
                 createBranch(r, pin, StartPoint=ref);
             catch
-                fetch(r);
+                r = retune_fetch_or_reclone_rev1(app, r, deps.url(k), folder);   % a fresh clone where fetch fails
                 createBranch(r, pin, StartPoint=ref);
             end
             switchBranch(r, pin);
