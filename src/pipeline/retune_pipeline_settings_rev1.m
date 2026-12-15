@@ -36,6 +36,9 @@ function s = retune_pipeline_settings_rev1(app, file)
 %                             are modeled as type "to" (a replacement
 %                             scenario; s.replace_from, s.replace_to).
 %                             "none" or absent: no replacement.
+%     stop_after_step         2: stop after step 2 (link budget and the
+%                             2f baseline; no plan); 3 or absent: run
+%                             every step (s.stop_after_step)
 %     baseline_bands_mhz      lo-hi bands for the step 2f baseline at
 %                             today's frequencies; absent or "none": no
 %                             step 2f (s.baseline_bands, "" when off)
@@ -89,6 +92,13 @@ s.replace_from = strings(0, 1);
 s.replace_to = strings(0, 1);
 if any(T.setting == "replace_radar_types") && lower(get("replace_radar_types")) ~= "none"
     [s.replace_from, s.replace_to] = pairs(get("replace_radar_types"), "replace_radar_types");
+end
+s.stop_after_step = 3;
+if any(T.setting == "stop_after_step")
+    s.stop_after_step = str2double(get("stop_after_step"));
+    if ~ismember(s.stop_after_step, [2 3])
+        error("retune:pipelineSettings", "stop_after_step must be 2 or 3.");
+    end
 end
 s.baseline_bands = "";
 s.baseline_criteria = "";
