@@ -257,6 +257,17 @@ if isfinite(ps.optional_in_db)
     stage(app, work, "2e_link_budget_optional", h, d2, opts.force, @() call(@retune_step2_link_budget_rev1, app, env, v), soft);
 end
 
+% Step 2f: the link budget at today's frequencies (optional setting
+% baseline_bands_mhz). Reads the 2d evaluated list; no propagation.
+if ps.baseline_bands ~= ""
+    ev = replace(lb, ".csv", "_evaluated.csv");
+    vb = struct(eval_csv=ev, radar_csv=clean, out_folder=d2, run_id=run2, bands=ps.baseline_bands, ...
+        criteria=ps.baseline_criteria, i_n_kind=ps.lb_in_kind);
+    hb = in_hash(work, [ev; clean; pins; code("retune_step2_baseline_rev1")], vb);
+    stage(app, work, "2f_baseline", hb, d2, opts.force, @() call(@retune_step2_baseline_rev1, app, env, vb), ...
+        fullfile(d2, "baseline_victims_" + run2 + ".csv"));
+end
+
 % ---- 3. Plans, with blockers added in rounds ------------------------------------
 settings = read_ga_settings_rev1([], ga_settings);
 b_lo = str2double(settings.value(settings.setting == ps.step1_phase + "_to_lo_mhz"));    % blockers move into the step-1 band

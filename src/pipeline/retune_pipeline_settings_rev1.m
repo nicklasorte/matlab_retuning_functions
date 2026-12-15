@@ -36,6 +36,12 @@ function s = retune_pipeline_settings_rev1(app, file)
 %                             are modeled as type "to" (a replacement
 %                             scenario; s.replace_from, s.replace_to).
 %                             "none" or absent: no replacement.
+%     baseline_bands_mhz      lo-hi bands for the step 2f baseline at
+%                             today's frequencies; absent or "none": no
+%                             step 2f (s.baseline_bands, "" when off)
+%     baseline_criteria       ";" list of criteria for step 2f: "pair"
+%                             (pair_inputs) or numbers in dB
+%                             (s.baseline_criteria)
 %
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
@@ -83,6 +89,15 @@ s.replace_from = strings(0, 1);
 s.replace_to = strings(0, 1);
 if any(T.setting == "replace_radar_types") && lower(get("replace_radar_types")) ~= "none"
     [s.replace_from, s.replace_to] = pairs(get("replace_radar_types"), "replace_radar_types");
+end
+s.baseline_bands = "";
+s.baseline_criteria = "";
+if any(T.setting == "baseline_bands_mhz") && lower(get("baseline_bands_mhz")) ~= "none"
+    if ~any(T.setting == "baseline_criteria")
+        error("retune:pipelineSettings", "baseline_bands_mhz needs a baseline_criteria row.");
+    end
+    s.baseline_bands = get("baseline_bands_mhz");
+    s.baseline_criteria = get("baseline_criteria");
 end
 b = items(get("whatif_bands_mhz"), "whatif_bands_mhz");
 s.whatif_bands_mhz = cell(numel(b), 1);
