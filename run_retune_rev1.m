@@ -103,6 +103,7 @@ if mirror_terrain ~= ""
         warning("retune:terrainMirror", "Terrain copy to %s failed (%d): %s", mirror_terrain, status, out);
     end
 end
+disp("sim done")
 
 function code = get_pipeline_code(code_folder, ref)
 % The pipeline code at ref, in <code_folder>/matlab_retuning_functions:
