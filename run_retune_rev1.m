@@ -53,7 +53,7 @@ tf_itm_dll     = false;           % true: path loss from SEADLib's ITM DLL (Wind
                                   % USGS terrain in seadlib_dir, and smooth-earth takeoff angles;
                                   % false: matlab_itm with its own terrain tiles
 seadlib_dir    = "C:\USGS";        % SEADLib.dll and the USGS terrain (used only when tf_itm_dll is true)
-pipeline_ref   = "25f9abf";       % pipeline code commit; "main" for the newest
+pipeline_ref   = "88c61d0";       % pipeline code commit; "main" for the newest
 
 % Shared folders. Set these for your computer, or leave "" for the defaults.
 code_folder    = "";              % where the code repos are downloaded; "" for <rev_folder>\external
