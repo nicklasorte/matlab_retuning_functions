@@ -268,6 +268,16 @@ if ps.baseline_bands ~= ""
         fullfile(d2, "baseline_victims_" + run2 + ".csv"));
 end
 
+if ps.stop_after_step == 2
+    % Setting stop_after_step = 2: the link budget (and baseline) only.
+    lines = ["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; stopped after step 2 (setting stop_after_step); pipeline code " + ...
+        extractBefore(env.code_commit + "       ", 8); "link budget: " + rel(lb)];
+    writelines(lines, fullfile(rev_dir, "pipeline_summary.txt"));
+    out = struct(rev_dir=rev_dir, clean_csv=clean, link_budget_csv=lb, summary=lines);
+    retune_say_rev1(app, "Stopped after step 2 (setting stop_after_step = 2)");
+    return
+end
+
 % ---- 3. Plans, with blockers added in rounds ------------------------------------
 settings = read_ga_settings_rev1([], ga_settings);
 b_lo = str2double(settings.value(settings.setting == ps.step1_phase + "_to_lo_mhz"));    % blockers move into the step-1 band
