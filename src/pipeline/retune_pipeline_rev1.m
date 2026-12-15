@@ -164,7 +164,7 @@ variant = ps.sync_variant;
 % Step code in each stage hash: the files when running from source; in the
 % compiled app, the build's commits stand in for them (in_hash).
 code = @(name) code_file(deployed, code_root, name);
-in_hash = @(work_, files, settings) stage_inputs_hash(work_, files, settings, deployed, deps, code_commit);
+in_hash = @(work_, files, settings) stage_inputs_hash(work_, files, settings, deployed, deps, code_commit, code_root);
 cache = fullfile(work, "data", "link_budget", "cache");
 if opts.cache_dir ~= ""
     cache = string(abs_folder(opts.cache_dir));
@@ -344,13 +344,22 @@ else
 end
 end
 
-function h = stage_inputs_hash(work, files, settings, deployed, deps, code_commit)
-% Stage hash: input files plus settings; in the compiled app, the build's
-% commits (pipeline code and every dependency) are added to the settings.
+function h = stage_inputs_hash(work, files, settings, deployed, deps, code_commit, code_root)
+% Stage hash (retune_stage_hash_rev1): input files, settings, and all the
+% code. From source, the code is every .m file of this repo's src
+% (retune_code_hash_rev1); in the compiled app, the build's commits (the
+% pipeline code and every dependency) stand in for it.
+persistent code_hash code_key
 if deployed
-    settings.build_commits = [code_commit; deps.name + "@" + deps.commit];
+    c = [code_commit; deps.name + "@" + deps.commit]';
+else
+    if isempty(code_key) || code_key ~= code_root
+        code_hash = retune_code_hash_rev1([], code_root);   % once per run
+        code_key = code_root;
+    end
+    c = code_hash;
 end
-h = in_hash_files(work, files, settings);
+h = retune_stage_hash_rev1([], work, files, settings, c);
 end
 
 function s = merge(a, b)
@@ -358,25 +367,6 @@ for f = string(fieldnames(b))'
     a.(f) = b.(f);
 end
 s = a;
-end
-
-function h = in_hash_files(work, files, settings)
-% Hash of the input files' bytes plus the stage settings, with paths made
-% relative to the work folder so the hash is the same on every machine.
-% The cache folder only says where results are kept, not what they are, so
-% it stays out; paths use "/" and line endings are ignored, so a stage
-% workbook made on one machine matches on another (stage_workbook_*_rev1).
-if isfield(settings, "cache_dir")
-    settings = rmfield(settings, "cache_dir");
-end
-names = fieldnames(settings);
-for k = 1:numel(names)
-    v = settings.(names{k});
-    if isstring(v)
-        settings.(names{k}) = replace(erase(v, work + filesep), "\", "/");
-    end
-end
-h = stage_hash_rev1(file_sha256_rev1([], files, normalize_eol=true), settings);
 end
 
 function stage(app, work, name, h, folder, force, fn, must_exist, wb_files, fn_lookup)

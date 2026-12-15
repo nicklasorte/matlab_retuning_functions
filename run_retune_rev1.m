@@ -79,11 +79,16 @@ if ismac && isfolder(mac_root)
     if numel(mounted) > 1
         mirror_terrain = mounted(2);
     end
-else
+elseif ispc && isfolder("Z:\") && isfolder("P:\")
     % Nick's Windows server
     code_folder    = "Z:\Matlab_Repos";
     terrain_folder = "P:\Matlab_Terrain";
     cache_folder   = "";
+else
+    % Any other computer: set the three folders here for it. Without this,
+    % Z:\ and P:\ would become ordinary folder names on a Mac or Linux
+    % machine (red team RT-11).
+    error("retune:runSettings", "This computer isn't Nick's Mac or server: set code_folder, terrain_folder, and cache_folder for it in the Settings block of run_retune_rev1.m.");
 end
 % ----------------------------------------------------------------------------
 
