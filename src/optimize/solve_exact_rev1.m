@@ -35,8 +35,26 @@ function S = solve_exact_rev1(app, P, opts)
 %     core_exact      false if a limit cut the deletion filter short, so
 %                     the set may not be the smallest
 %
-%   Name-value options: max_nodes (1e7 assignments per search),
-%   max_seconds (600).
+%   Name-value options:
+%     max_nodes         assignments per search (1e7)
+%     max_seconds       seconds for the whole call (600)
+%     filter_max_nodes  assignments per search of the deletion filter
+%                       (step 4); the default, Inf, means max_nodes. A
+%                       filter search that stops at this limit leaves its
+%                       mover in the set and sets core_exact to false, as
+%                       a search that stops at max_nodes does. A smaller
+%                       value bounds the time step 4 spends on a mover the
+%                       search can neither drop nor prove needed.
+%     find_core         true (default) runs step 4. false skips it and
+%                       stops at the first group with no plan: status is
+%                       "infeasible", core_radar_ids is empty, core_exact
+%                       is false, and later groups have status
+%                       "not_searched". Use it when only the status
+%                       matters (unblock_report_rev1).
+%
+%   A filter search on a set that holds a mover with no candidate left
+%   after step 1 has no plan, so it's decided without a search (the search
+%   would return at once with the same answer).
 %
 %   Built-ins: graph and conncomp (groups), abs with implicit expansion.
 %   No built-in solves a constraint search without the Optimization
@@ -47,6 +65,8 @@ arguments
     P (1, 1) struct
     opts.max_nodes (1, 1) double {mustBePositive} = 1e7
     opts.max_seconds (1, 1) double {mustBePositive} = 600
+    opts.filter_max_nodes (1, 1) double {mustBePositive} = Inf
+    opts.find_core (1, 1) logical = true
 end
 
 mv = P.moving_nodes(:);
@@ -98,6 +118,10 @@ core = strings(0, 1);
 core_exact = true;
 t0 = tic;
 lim = struct(max_nodes=opts.max_nodes, max_seconds=opts.max_seconds, t0=t0);
+flim = lim;                                   % limits of the deletion filter's searches
+flim.max_nodes = min(opts.max_nodes, opts.filter_max_nodes);
+no_cand = domain_size == 0;                   % movers with no candidate left after step 1
+st(:) = "not_searched";
 for g = 1:nc
     cols = find(comp == g);
     [res, vals, nn] = search(cols, cand, nbr, lim);
@@ -106,15 +130,25 @@ for g = 1:nc
     if res == "solved"
         plan(cols) = vals;
     elseif res == "infeasible"
+        if ~opts.find_core
+            core_exact = false;
+            break
+        end
         % 4. Deletion filter.
         keep_cols = cols;
+        n_no_cand = nnz(no_cand(cols));       % movers with no candidate still in keep_cols
         for c = cols'
-            trial = setdiff(keep_cols, c);
+            trial = keep_cols(keep_cols ~= c);    % keep_cols is sorted and unique: same set as setdiff
             if isempty(trial)
                 continue
             end
-            r2 = search(trial, cand, nbr, lim);
+            if n_no_cand - no_cand(c) > 0
+                r2 = "infeasible";            % trial holds a mover with no candidate: no search needed
+            else
+                r2 = search(trial, cand, nbr, flim);
+            end
             if r2 == "infeasible"
+                n_no_cand = n_no_cand - no_cand(c);
                 keep_cols = trial;
             elseif r2 == "limit"
                 core_exact = false;
