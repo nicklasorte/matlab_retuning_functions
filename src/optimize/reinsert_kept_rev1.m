@@ -11,9 +11,9 @@ function [radars, step, new_f, R] = reinsert_kept_rev1(app, radars, edges, step,
 %   A radar that fits moves back into its step and the next try sees it on
 %   its new channel. A radar that doesn't fit stays where it is.
 %
-%   Keeping radars during the search can keep more than needed: on the
-%   rev3 lower-48 run, 3 of the 6 radars kept for GA conflicts fit back in
-%   (red team RT-01; Nick, December 15, 2026: add that pass).
+%   Keeping radars during the search can keep more than needed: a radar
+%   kept early can turn out to fit once the rest of the plan is set (red
+%   team RT-01; Nick, December 15, 2026: add that pass).
 %
 %   radars  staged radar table at the end of the search: radar_id, moving,
 %           current_freq_mhz, candidates_mhz, radar_group

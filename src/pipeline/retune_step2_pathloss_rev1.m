@@ -110,14 +110,14 @@ if opts.tf_itm_dll
     sig.takeoff_angles = "smooth_earth";
     dll_sig = sig;
     dll_sig.seadlib_dir = opts.seadlib_dir;
-    compute_fn = @(t, r) itm_seadlib_compute_rev1(t, r, dll_sig);
+    compute_fn = @(t, r, progress) itm_seadlib_compute_rev1(t, r, dll_sig, progress=progress);   % wait bar per path
     fprintf("Path loss engine: SEADLib ITM DLL, USGS terrain in %s, smooth-earth takeoff angles\n", opts.seadlib_dir);
 end
 if opts.pathloss_lookup == ""
     info = run_rx_pieces_rev1(app, pieces, sig, opts.cache_dir, parallel=use_pool, compute_fn=compute_fn);
     pl = collect_rx_pieces_pathloss_rev1(app, pieces, map, sig, opts.cache_dir);
 else
-    pl = lookup_pathloss(opts.pathloss_lookup, screen, map);
+    pl = pathloss_lookup_rev1(app, opts.pathloss_lookup, screen, map);
     info = struct(n_computed=0, n_cached=height(pl));
 end
 
@@ -171,24 +171,4 @@ else
         height(pieces), height(pl), opts.pathloss_lookup, toc(t0));
 end
 fprintf("Dropped-pair check passed: %d pairs joined the link budget; smallest margin of the rest %.1f dB\n", n_promoted, min_margin);
-end
-
-function pl = lookup_pathloss(file, screen, map)
-% ITM path loss and takeoff angles per pair from an earlier run's
-% step2_itm_pathloss file, matched by transmitter and receiver serial.
-o = detectImportOptions(file, Delimiter=",", VariableNamingRule="preserve");
-o = setvartype(o, ["tx_serial", "rx_serial"], "string");
-o = setvartype(o, ["pathloss_db", "elev_tx_deg", "elev_rx_deg"], "double");
-L = readtable(file, o);
-key = L.tx_serial + "|" + L.rx_serial;
-if numel(unique(key)) ~= numel(key)
-    error("retune:pathlossLookup", "%s lists a pair more than once.", file);
-end
-want = screen.tx_serial(map.screen_row) + "|" + screen.rx_serial(map.screen_row);
-[ok, k] = ismember(want, key);
-if ~all(ok)
-    error("retune:pathlossLookup", "%s lacks %d of the %d ITM paths this run needs.", file, sum(~ok), numel(ok));
-end
-pl = table(map.screen_row, L.pathloss_db(k), L.elev_tx_deg(k), L.elev_rx_deg(k), ...
-    VariableNames=["screen_row", "pathloss_db", "elev_tx_deg", "elev_rx_deg"]);
 end
