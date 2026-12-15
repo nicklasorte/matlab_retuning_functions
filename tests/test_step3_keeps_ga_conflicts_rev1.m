@@ -35,7 +35,7 @@ classdef test_step3_keeps_ga_conflicts_rev1 < matlab.unittest.TestCase
             writetable(lb, fullfile(testCase.folder, "lb.csv"));
             s = ["p1_move_family", "A"; "p1_from_lo_mhz", "100"; "p1_from_hi_mhz", "200"; "p1_to_lo_mhz", "200"; "p1_to_hi_mhz", "210"
                 "p2_move_family", "B"; "p2_from_lo_mhz", "100"; "p2_from_hi_mhz", "200"; "p2_to_lo_mhz", "300"; "p2_to_hi_mhz", "400"
-                "raster_mhz", "1"; "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"
+                "p1_search_order", "low_first"; "p2_search_order", "low_first"; "raster_mhz", "1"; "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"
                 "max_iter", "100"; "max_num_no_change", "10"; "max_generations_factor", "3"];
             writetable(table(s(:, 1), s(:, 2), VariableNames=["setting", "value"]), fullfile(testCase.folder, "settings.csv"));
         end
