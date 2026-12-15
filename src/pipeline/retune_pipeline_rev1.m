@@ -64,7 +64,8 @@ function out = retune_pipeline_rev1(app, opts)
 %     seadlib_dir  folder with SEADLib.dll and the USGS terrain ("C:\USGS")
 %
 %   out: rev_dir, clean_csv, link_budget_csv, plan_step1_csv,
-%   plan_step2_csv, kept_csv, blockers (added to step 1), summary.
+%   plan_step2_csv, kept_csv, blockers (added to step 1), summary,
+%   histogram_png (plot_plan_histogram_rev1, beside the plan).
 %
 %   Built-ins: the work is in the step functions and the functions they call.
 
@@ -298,6 +299,13 @@ out = struct(rev_dir=rev_dir, clean_csv=clean, link_budget_csv=lb, ...
     plan_step1_csv=fullfile(fd, "plan_" + final + "_step1.csv"), plan_step2_csv=fullfile(fd, "plan_" + final + "_step2.csv"), ...
     kept_csv=fullfile(fd, "kept_" + final + ".csv"), blockers=readtable(fullfile(fd, "extra_step1_" + final + ".csv"), TextType="string"), ...
     summary=readlines(fullfile(fd, "run_summary.txt"), EmptyLineRule="skip"));
+% Histogram of the final assignments (Nick, December 15, 2026): saved beside the plan.
+hist_png = fullfile(fd, "plan_histogram_" + final + ".png");
+hs = plot_plan_histogram_rev1([], out.plan_step1_csv, out.plan_step2_csv, hist_png, ...
+    title="Rev " + opts.rev + ", " + states_tag + ": frequency assignments after the plan");
+out.histogram_png = hist_png;
+retune_say_rev1(app, "Plan histogram: " + rel(hist_png) + " (" + hs.n_stayed_low + " stayed below 2800 MHz, " + ...
+    hs.n_stayed_high + " at or above 2800 MHz didn't move, " + hs.n_moved + " moved)");
 [~, gname, gext] = fileparts(opts.gmf_xlsx);
 [~, iname, iext] = fileparts(opts.inputs_xlsx);
 writelines(["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; GMF " + gname + gext + "; inputs " + iname + iext + ...
