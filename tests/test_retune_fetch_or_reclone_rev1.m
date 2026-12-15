@@ -27,7 +27,7 @@ classdef test_retune_fetch_or_reclone_rev1 < matlab.unittest.TestCase
             mkdir(src);
             r = gitinit(src);
             writelines("one", fullfile(src, "a.txt"));
-            add(r, "a.txt");
+            add(r, fullfile(src, "a.txt"));
             c1 = commit(r, Message="one").ID;
         end
 
@@ -35,7 +35,7 @@ classdef test_retune_fetch_or_reclone_rev1 < matlab.unittest.TestCase
             % A second commit, c2, in the source repo.
             r = gitrepo(src);
             writelines("two", fullfile(src, "a.txt"));
-            add(r, "a.txt");
+            add(r, fullfile(src, "a.txt"));
             c2 = commit(r, Message="two").ID;
         end
     end
