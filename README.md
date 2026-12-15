@@ -79,6 +79,26 @@ of its inputs and is skipped on a rerun when nothing changed. Path loss and
 gain tables are cached in `retune_cache`, so a rerun computes only new
 paths.
 
+### Stage workbooks: skip a stage with Excel files
+
+Each stage also saves its outputs in one Excel workbook in the rev folder,
+named `stage_<stage>_<rev folder>.xlsx` (for example
+`stage_2a_pathloss_rev3.xlsx`): one sheet per output file, every value as
+text, and a `files` sheet with each file's hash and the stage's input hash.
+Before it computes a stage, the pipeline looks for that workbook. If the
+workbook was made with the same inputs (GMF file, inputs workbook, earlier
+stages, settings, and code), it unpacks the files, checks each against its
+recorded hash, and skips the stage.
+
+To let someone run without computing path loss (no terrain needed), send
+`gmf_rev<N>.xlsx`, `inputs_rev<N>.xlsx`, and the stage workbooks. They put
+all of them in a folder with the same name (`rev<N>`), use the same
+`pipeline_ref`, and run `run_retune_rev1.m`. The input hash ignores where
+the cache is kept, path separators, and Windows or Mac line endings. A
+workbook made from source code doesn't match the compiled app, which
+hashes its build commits instead of the code files. The workbooks hold GMF
+data: share them only with people who may have the GMF pull.
+
 ## What goes here
 
 | Folder | Contents |
