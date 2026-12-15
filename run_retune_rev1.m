@@ -30,8 +30,9 @@
 %   caches hold GMF data: keep the folders private.
 %
 %   The shared folders are picked by machine (Settings): Nick's Mac uses
-%   ~/retuning and terrain on an external drive (it stops if the drive
-%   isn't mounted); any other computer uses the server folders. Change
+%   ~/retuning and terrain on an external drive (the SSD first, else the
+%   hard drive; new tiles are copied to the other drive after the run; it
+%   stops if neither is mounted); any other computer uses the server folders. Change
 %   that block for your own computer.
 %
 %   Needs the Mapping, Parallel Computing, and Signal Processing toolboxes
@@ -49,17 +50,25 @@ pipeline_ref   = "5a3497f";       % pipeline code commit; "main" for the newest
 %   terrain_folder  where terrain tiles are downloaded; "" for the matlab_itm cache
 %                   (C:\propagation_cache\matlab_itm\terrain on Windows, ~/.matlab_itm/terrain elsewhere)
 %   cache_folder    path loss and gain caches, shareable by every rev; "" for <rev_folder>\retune_cache
-mac_root    = "/Users/nicklasorte/retuning";                      % Nick's Mac
-mac_terrain = "/Volumes/Seagate Backup Plus Drive/Matlab_Terrain"; % external drive on that Mac
+mac_root     = "/Users/nicklasorte/retuning";                      % Nick's Mac
+mac_terrains = ["/Volumes/Terrain/Matlab_Terrain"                   % SSD (Mokin enclosure), used first
+                "/Volumes/Seagate Backup Plus Drive/Matlab_Terrain"]; % hard drive, used if the SSD isn't plugged in
+mirror_terrain = "";                                              % the other drive, updated after the run
 if ismac && isfolder(mac_root)
-    % Nick's Mac: terrain on the external drive (the lower 48 needs about
-    % 100 GB, more than the internal disk has free).
-    if ~isfolder(fileparts(mac_terrain))
-        error("retune:runSettings", "The external drive for terrain isn't mounted: %s", fileparts(mac_terrain));
+    % Nick's Mac: terrain on an external drive (the lower 48 needs about
+    % 100 GB, more than the internal disk has free). Both drives keep a
+    % full copy: the run uses the first one plugged in, and new tiles are
+    % copied to the other one afterwards if it's plugged in too.
+    mounted = mac_terrains(arrayfun(@(p) isfolder(fileparts(p)), mac_terrains));
+    if isempty(mounted)
+        error("retune:runSettings", "No terrain drive is mounted: %s", strjoin(fileparts(mac_terrains), ", "));
     end
     code_folder    = fullfile(mac_root, "code");
-    terrain_folder = mac_terrain;
+    terrain_folder = mounted(1);
     cache_folder   = fullfile(mac_root, "cache");
+    if numel(mounted) > 1
+        mirror_terrain = mounted(2);
+    end
 else
     % Nick's Windows server
     code_folder    = "Z:\Matlab_Repos";
@@ -96,6 +105,17 @@ code = get_pipeline_code(string(code_folder), pipeline_ref);
 addpath(fullfile(code, "app"), fullfile(code, "src", "pipeline"), fullfile(code, "src", "optimize"));
 retune_app_run_rev1([], struct(rev_folder=string(rev_folder), states=string(states), workers=workers, ...
     code_folder=string(code_folder), cache_folder=string(cache_folder)));
+
+if mirror_terrain ~= ""
+    % Copy new tiles to the other drive so both keep a full copy. rsync adds
+    % and updates files and never deletes; partial downloads are skipped.
+    % (copyfile was considered: it copies everything again every time.)
+    fprintf("Copying new terrain tiles to %s\n", mirror_terrain);
+    [status, out] = system(sprintf('/usr/bin/rsync -a --exclude="*.part" "%s/" "%s/"', terrain_folder, mirror_terrain));
+    if status ~= 0
+        warning("retune:terrainMirror", "Terrain copy to %s failed (%d): %s", mirror_terrain, status, out);
+    end
+end
 
 function code = get_pipeline_code(code_folder, ref)
 % The pipeline code at ref, in <code_folder>/matlab_retuning_functions:
