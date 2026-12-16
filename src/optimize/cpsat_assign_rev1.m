@@ -13,8 +13,8 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %            current_freq_mhz, cand_lo_mhz, cand_hi_mhz (integer channel
 %            range, 1 MHz grid). Optional: w_move (weight when the record
 %            moves, default 1 for movers), bonus_at_or_above_mhz and
-%            w_bonus, penalty_below_mhz and w_penalty, hint_freq_mhz
-%            (default NaN or 0).
+%            w_bonus, penalty_below_mhz and w_penalty, hint_freq_mhz,
+%            must_move (1: the record's radar must move; default NaN or 0).
 %   rows     table: a, b (record_id), required_mhz.
 %
 %   Rules and the switching modes are in the Python file's help:
@@ -60,7 +60,8 @@ R = records;
 R.record_id = string(R.record_id);
 R.group = string(R.group);
 mv = R.step > 0;
-defaults = struct(w_move=double(mv), bonus_at_or_above_mhz=NaN, w_bonus=0, penalty_below_mhz=NaN, w_penalty=0, hint_freq_mhz=NaN);
+defaults = struct(w_move=double(mv), bonus_at_or_above_mhz=NaN, w_bonus=0, penalty_below_mhz=NaN, w_penalty=0, hint_freq_mhz=NaN, ...
+    must_move=0);
 for v = string(fieldnames(defaults))'    % fill optional columns; built-ins considered: addvars per column
     if ~ismember(v, string(R.Properties.VariableNames))
         d = defaults.(v);
@@ -100,7 +101,7 @@ fe = fullfile(wf, "rows.csv");
 fo = fullfile(wf, "plan.csv");
 fs = fullfile(wf, "status.json");
 cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz", "w_move", ...
-    "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz"];
+    "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move"];
 T = R(:, cols);
 for v = cols(3:end)    % full precision; built-ins considered: writetable has no precision option
     T.(v) = compose("%.17g", double(T.(v)));
