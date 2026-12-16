@@ -29,7 +29,9 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   Rules and the switching modes are in the Python file's help:
 %   mode "any" (every new frequency clears every other mover's current
 %   frequency, except a lower step's for a higher step) or "sequenced"
-%   (radars switch in a planned order, written as switch_seq).
+%   (radars switch in a planned order, written as switch_seq), or "phased"
+%   (steps switch in order, every step-1 radar before any step-2 radar;
+%   inside a step the order is planned as in "sequenced").
 %
 %   Name-value options: mode ("sequenced"), seconds (60), workers (2),
 %   max_rounds (100, cycle cuts in sequenced mode), python ("" for
@@ -51,7 +53,7 @@ arguments
     app %#ok<INUSA> kept for the Movelist-style signature
     records table
     rows table
-    opts.mode (1, 1) string {mustBeMember(opts.mode, ["any", "sequenced"])} = "sequenced"
+    opts.mode (1, 1) string {mustBeMember(opts.mode, ["any", "sequenced", "phased"])} = "sequenced"
     opts.seconds (1, 1) double {mustBePositive} = 60
     opts.workers (1, 1) double {mustBeInteger, mustBePositive} = 2
     opts.max_rounds (1, 1) double {mustBeInteger, mustBePositive} = 100
