@@ -62,6 +62,9 @@ function S = ga_expand_rev1(app, P, opts)
 %   "custom"), keep_stuck (false; true: when stuck at max_pop_size, keep a
 %   mover of the best plan's first conflict on its current frequency, its
 %   whole radar group, log the bottleneck, and go on), max_keeps (Inf),
+%   keep_rank (per GA column; when set, the mover of the first conflict
+%   with the lowest rank stays, so radars that should move, for example
+%   radars in the band being cleared, are kept last),
 %   pop_size (16),
 %   max_pop_size (64), max_iter (500), max_num_no_change (50), seed (1).
 %   Randomness only in seeding, from RandStream("mrg32k3a", Seed=seed).
@@ -83,9 +86,13 @@ arguments
     opts.node_weight (:, 1) double = zeros(0, 1)
     opts.keep_stuck (1, 1) logical = false
     opts.max_keeps (1, 1) double = Inf
+    opts.keep_rank (:, 1) double = zeros(0, 1)
 end
 
 t0 = tic;
+if ~isempty(opts.keep_rank) && numel(opts.keep_rank) ~= numel(P.moving_nodes)
+    error("retune:gaExpand", "keep_rank needs one value per GA column (%d).", numel(P.moving_nodes));
+end
 if ~ismember(opts.expand, ["touching", "induced"])
     error("retune:gaExpand", "expand must be ""touching"" or ""induced""; got %s.", opts.expand);
 end
@@ -169,6 +176,10 @@ while true
             pick = cand_pos(col_of_pos(cand_pos) > 0 & nc(cand_pos) > 1);
             if isempty(pick)
                 break
+            end
+            if ~isempty(opts.keep_rank)
+                [~, o] = sort(opts.keep_rank(col_of_pos(pick)));    % stable: ties keep conflict order
+                pick = pick(o);
             end
             cols = find(grp == grp(col_of_pos(pick(1))) & ~kept);
             kept(cols) = true;

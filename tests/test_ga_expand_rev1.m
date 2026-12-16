@@ -90,6 +90,22 @@ classdef test_ga_expand_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(sum(S.first_conflict_count) > 0, true);
         end
 
+        function keepRankChoosesWhoStays(testCase)
+            % Two radars that need 30 MHz in a 20 MHz band (2800-2820):
+            % one must stay. keep_rank picks it: the lowest rank in the
+            % first conflict stays (current frequencies 2600 and 2650 MHz
+            % clear the band). Rank A first -> A stays; B first -> B stays.
+            radars = table(["A"; "B"], true(2, 1), [2600; 2650], repmat({(2820:-1:2800)'}, 2, 1), ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            E = table("A", "B", 30, VariableNames=["tx", "rx", "required_mhz"]);
+            P = build_ga_problem_rev1([], radars, E);
+            S = ga_expand_rev1([], P, seed=1, keep_stuck=true, keep_rank=[1; 2], max_iter=50);
+            testCase.verifyEqual(S.status, "solved");
+            testCase.verifyEqual(S.kept_cols, 1);
+            S = ga_expand_rev1([], P, seed=1, keep_stuck=true, keep_rank=[2; 1], max_iter=50);
+            testCase.verifyEqual(S.kept_cols, 2);
+        end
+
         function customWeight(testCase)
             % weight "custom" orders by the given per-node weights.
             P = test_ga_expand_rev1.problem(["A" "B" "C"], ["A" "B" "20"; "B" "C" "20"; "A" "C" "40"]);
