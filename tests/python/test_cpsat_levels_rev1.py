@@ -56,7 +56,7 @@ def test_staying_record_counts_at_current():
 
 
 def test_level_short_clear():
-    # NEXRAD n must clear 2900+30 = 2930 (short weight 1 per MHz) but its
+    # Record n must clear 2900+30 = 2930 (short weight 1 per MHz) but its
     # range tops at 2920: shortfall 10 MHz; objective -10.
     R = [rec('n', 'N', 1, 2950, 2900, 2920, must_move=1, L3_short_mhz='2930', L3_w_short='1')]
     out, st = run(R, [])
