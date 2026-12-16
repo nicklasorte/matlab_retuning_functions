@@ -87,6 +87,15 @@ for k = 1:O.n    % first fit in node order; built-ins considered: none (sequenti
         pick(cols) = 0;
     end
 end
+% Movers the node order doesn't list (no rows) take their highest candidate.
+for c = find(isnan(F(P.moving_nodes)))'    % a few nodes; built-ins considered: max per cell (cellfun) below
+    v = P.moving_nodes(c);
+    F(v) = max(P.candidates_mhz{c});
+    pick(c) = find(sort(P.candidates_mhz{c}, "descend") == F(v), 1);
+end
+if any(isnan(F))
+    error("retune:greedy", "%d nodes have no frequency after the first fit.", nnz(isnan(F)));
+end
 % A row whose two ends both sit on today's frequency (a kept radar next to
 % another radar's ghost) is a pre-existing condition, not a plan conflict.
 today = P.fixed_freq_mhz(:);
