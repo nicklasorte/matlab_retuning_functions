@@ -169,12 +169,24 @@ if ismember("gmf_height_overrides", sheetnames(opts.inputs_xlsx))
     unpack_workbook_rev1([], opts.inputs_xlsx, d0, "gmf_height_overrides", "gmf_height_overrides_rev1.csv");
     heights_csv = fullfile(d0, "gmf_height_overrides_rev1.csv");
 end
+% Optional sheet: CP-SAT step 3 settings (pipeline setting step3_engine = cpsat).
+cpsat_csv = "";
+if ismember("cpsat_settings", sheetnames(opts.inputs_xlsx))
+    unpack_workbook_rev1([], opts.inputs_xlsx, d0, "cpsat_settings", "cpsat_settings_rev1.csv");
+    cpsat_csv = fullfile(d0, "cpsat_settings_rev1.csv");
+end
 cfg_dir = fullfile(d0, "link_budget_config");
 cfg_files = fullfile(cfg_dir, lb_cfg + "_rev1.csv");
 ga_settings = fullfile(d0, "ga_settings_rev1.csv");
 ps_file = fullfile(d0, "pipeline_settings_rev1.csv");
 lists = fullfile(d0, ["gmf_exclusions_rev1.csv"; "gmf_shared_locations_rev1.csv"]);
 ps = retune_pipeline_settings_rev1([], ps_file);
+if ps.step3_engine == "cpsat"
+    if cpsat_csv == ""
+        error("retune:inputsWorkbook", "step3_engine is cpsat but the inputs workbook %s has no cpsat_settings sheet.", opts.inputs_xlsx);
+    end
+    read_cpsat_settings_rev1([], cpsat_csv);    % stop now on a bad sheet, not after step 2
+end
 % Check the step 3 settings now, so an inputs workbook older than this code
 % stops the run here, not after hours of path loss.
 missing = ga_settings_missing_rev1(read_ga_settings_rev1([], ga_settings), [ps.step1_phase, ps.step2_phase]);
@@ -336,10 +348,22 @@ if isempty(b_lo) || isempty(b_hi) || isnan(b_lo) || isnan(b_hi)
     error("retune:pipeline", "The GA settings have no band for phase %s.", ps.step1_phase);
 end
 h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
-    code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], struct(states=states));
+    cpsat_csv(cpsat_csv ~= ""); code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], struct(states=states));
 m3 = fullfile(rev_dir, "stage_3_plans.csv");
 if ~opts.force && stage_up_to_date_rev1([], m3, h3)
     retune_say_rev1(app, "Step 3_plans: inputs unchanged, skipped");
+elseif ps.step3_engine == "cpsat"
+    % One CP-SAT solve under the cpsat_settings sheet (no blocker rounds:
+    % the solver moves any radar the settings let move).
+    t3 = tic;
+    retune_say_rev1(app, "Step 3: CP-SAT plan");
+    run_dir = retune_step3_cpsat_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
+        cpsat_file=cpsat_csv, step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3, lb_label=rel(lb));
+    final = run_name(run_dir);
+    outs = string(fullfile(run_dir, {dir(fullfile(run_dir, "*.csv")).name}))';
+    stage_record_rev1([], m3, h3, rel(outs));
+    writelines(final, fullfile(rev_dir, "final_plan_run.txt"));
+    retune_say_rev1(app, "Step 3_plans: CP-SAT done in " + took(toc(t3)));
 else
     t3 = tic;
     blockers = table(strings(0, 1), zeros(0, 1), zeros(0, 1), VariableNames=["radar_id", "to_lo_mhz", "to_hi_mhz"]);

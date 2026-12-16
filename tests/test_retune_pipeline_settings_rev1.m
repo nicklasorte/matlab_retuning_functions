@@ -148,6 +148,16 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function step3EngineSetting(testCase)
+            % Optional row step3_engine: exact (absent) or cpsat.
+            s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));
+            testCase.verifyEqual(s.step3_engine, "exact");
+            s = retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "step3_engine", "cpsat"]));
+            testCase.verifyEqual(s.step3_engine, "cpsat");
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "step3_engine", "ga"])), ...
+                "retune:pipelineSettings");
+        end
+
         function nearAgencySetting(testCase)
             % Optional row near_agency_km (absent: 0, no check); a number
             % at least 0 (red team RT-07, December 16, 2026).

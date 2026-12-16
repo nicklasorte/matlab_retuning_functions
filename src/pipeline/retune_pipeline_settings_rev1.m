@@ -50,6 +50,9 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     merge_half_mhz_pairs    true or false: step 1 counts records filed at
 %                             f-0.5 and f+0.5 MHz at one site as one
 %                             channel at f (absent: false)
+%     step3_engine            exact (the staged exact search with blocker
+%                             rounds) or cpsat (one CP-SAT solve under the
+%                             inputs sheet cpsat_settings) (absent: exact)
 %     near_agency_km          step 1 stops on two records of one family
 %                             from different agencies closer than this, km,
 %                             at least 0 (absent: 0, no check)
@@ -122,6 +125,13 @@ if any(T.setting == "merge_half_mhz_pairs")
         error("retune:pipelineSettings", "merge_half_mhz_pairs must be true or false (got %s).", get("merge_half_mhz_pairs"));
     end
     s.merge_half_mhz_pairs = v == "true";
+end
+s.step3_engine = "exact";
+if any(T.setting == "step3_engine")
+    s.step3_engine = strtrim(get("step3_engine"));
+    if ~ismember(s.step3_engine, ["exact", "cpsat"])
+        error("retune:pipelineSettings", "step3_engine must be exact or cpsat (got %s).", s.step3_engine);
+    end
 end
 s.near_agency_km = 0;
 if any(T.setting == "near_agency_km")
