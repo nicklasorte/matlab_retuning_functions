@@ -220,6 +220,9 @@ end
 if ps.merge_half_mhz_pairs
     v1.merge_half_mhz_pairs = true;
 end
+if ps.near_agency_km > 0
+    v1.near_agency_km = ps.near_agency_km;
+end
 h = in_hash(work, step1_files, v1);
 stage(app, work, "1_clean_gmf", h, d1, opts.force, @() call(@retune_step1_clean_gmf_rev1, app, env, v1), clean);
 
