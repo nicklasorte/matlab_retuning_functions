@@ -55,6 +55,13 @@ Rules:
     within r of another's current frequency switches after it, lower steps
     first, then current frequency high to low); a cycle gets a cut and the
     model is solved again.
+  - mode "ordered": the same rule as "sequenced", modeled directly. Each
+    moving radar gets an integer switch position; when a moved record's
+    new frequency is within r of another moved, kept record's current
+    frequency, its radar switches later (position greater). The order is
+    part of the model, so one solve gives an acyclic plan, the bound
+    covers the order, and no cycle cuts are needed. The written
+    switch_seq is a topological order of the plan, as in "sequenced".
 Frequencies off the 1 MHz grid are handled exactly.
 
 Output: out.csv (record_id, moved, new_freq_mhz, switch_seq, released) and
@@ -85,8 +92,8 @@ def num(x):
 def main():
     rec_f, rows_f, out_f, status_f, mode = sys.argv[1:6]
     seconds, workers, max_rounds = float(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8])
-    if mode not in ('any', 'sequenced', 'phased'):
-        sys.exit('mode must be any, sequenced, or phased')
+    if mode not in ('any', 'sequenced', 'phased', 'ordered'):
+        sys.exit('mode must be any, sequenced, phased, or ordered')
     R = list(csv.DictReader(open(rec_f)))
     ids = [r['record_id'] for r in R]
     if len(set(ids)) != len(ids):
@@ -172,6 +179,11 @@ def main():
             vals = [int(float(rec[i]['cand_lo_mhz']))]
         f[i] = m.NewIntVarFromDomain(cp_model.Domain.FromValues(vals), f'f_{i}')
 
+    spos = {}
+    if mode == 'ordered':
+        n_g = len(gmv)
+        spos = {g: m.NewIntVar(0, max(n_g - 1, 0), f'pos_{g}') for g in gmv}
+
     def apart_from_value(i, c, r, extra):
         a, b = clear_limits(c, r)
         z = m.NewBoolVar('')
@@ -190,6 +202,20 @@ def main():
             m.Add(f[y] - f[x] >= gap(r)).OnlyEnforceIf([z.Not(), mv[x], mv[y]] + both)
             apart_from_value(x, cur[y], r, [mv[y].Not()] + on(y))
             apart_from_value(y, cur[x], r, [mv[x].Not()] + on(x))
+            if mode == 'ordered':
+                for p_, q_ in ((x, y), (y, x)):
+                    # q_'s new frequency within r of p_'s current one: p_'s
+                    # radar switches first. Skipped when q_'s range can't
+                    # come that close.
+                    a, b = clear_limits(cur[p_], r)
+                    lo_q, hi_q = int(float(rec[q_]['cand_lo_mhz'])), int(float(rec[q_]['cand_hi_mhz']))
+                    if hi_q <= a or lo_q >= b:
+                        continue
+                    clr = m.NewBoolVar('')
+                    side = m.NewBoolVar('')
+                    m.Add(f[q_] >= b).OnlyEnforceIf([clr, side])
+                    m.Add(f[q_] <= a).OnlyEnforceIf([clr, side.Not()])
+                    m.Add(spos[grp[q_]] >= spos[grp[p_]] + 1).OnlyEnforceIf([mv[p_], mv[q_], clr.Not()] + on(p_) + on(q_))
             if mode == 'phased' and step[x] != step[y]:
                 lo_, hi_ = (x, y) if step[x] < step[y] else (y, x)
                 # the lower step switches while the higher step is still on

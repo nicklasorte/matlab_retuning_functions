@@ -462,5 +462,61 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
                 testCase.verifySubstring(lower(string(out)), key, "case " + k);
             end
         end
+
+        function orderedFindsTheChainOrder(testCase)
+            % Mode "ordered": the switch order is modeled directly (an
+            % integer position per radar). A (today 2750) can only go to
+            % 2760, B's current channel; B (today 2760) can only go to 2900.
+            % Row 20 MHz. By hand: both move, B switches first (switch_seq
+            % B 1, A 2), objective 2, and no cycle cuts.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A" "B"], ["a" "b"], [1 1], [2750 2760], [2760 2900], [2760 2900]);
+            E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="ordered", seconds=10);
+            testCase.verifyEqual(S.objective, 2);
+            testCase.verifyEqual(S.plan.switch_seq(:)', [2 1]);
+            testCase.verifyEqual(S.cuts, 0);
+            testCase.verifyEqual(S.status, "OPTIMAL");
+        end
+
+        function orderedRefusesASwap(testCase)
+            % A (2750) can only go to 2760 and B (2760) only to 2750, row
+            % 20. Each new channel is the other's current one: whoever
+            % switches first lands on a channel still in use, and the two
+            % new channels are 10 MHz apart. By hand: no radar moves
+            % (objective 0), with no cycle cuts.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A" "B"], ["a" "b"], [1 1], [2750 2760], [2760 2750], [2760 2750]);
+            E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="ordered", seconds=10);
+            testCase.verifyEqual(S.objective, 0);
+            testCase.verifyEqual(S.cuts, 0);
+        end
+
+        function orderedMatchesSequenced(testCase)
+            % The direct order model and the cycle-cut loop are both exact,
+            % so on random small problems (5 radars, channels 2700-2760,
+            % rows 5 to 30 MHz) their optimal objectives agree.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            rs = RandStream("mrg32k3a", Seed=7);
+            n_ok = 0;
+            for t = 1:25
+                n = 5;
+                ids = "r" + (1:n);
+                cur = 2700 + randi(rs, 60, 1, n);
+                lo = 2700 + randi(rs, 30, 1, n); hi = lo + randi(rs, 30, 1, n);
+                R = test_cpsat_assign_rev1.recs(ids, ids, ones(1, n), cur, lo, hi);
+                [a, b] = find(triu(rand(rs, n) < 0.7, 1));
+                E = table(ids(a)', ids(b)', 5 + randi(rs, 25, numel(a), 1), VariableNames=["a", "b", "required_mhz"]);
+                if isempty(a), continue, end
+                S1 = cpsat_assign_rev1([], R, E, mode="sequenced", seconds=10);
+                S2 = cpsat_assign_rev1([], R, E, mode="ordered", seconds=10);
+                if S1.status ~= "OPTIMAL" || S2.status ~= "OPTIMAL", continue, end
+                testCase.verifyEqual(S2.objective, S1.objective, "trial " + t);
+                testCase.verifyEqual(S2.cuts, 0, "trial " + t);
+                n_ok = n_ok + 1;
+            end
+            testCase.verifyGreaterThan(n_ok, 15);
+        end
     end
 end
