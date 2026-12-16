@@ -38,6 +38,11 @@ Rules:
   - mode "any": every moved record also clears every other mover's current
     frequency, except a lower step's current frequency for a higher-step
     record (that step has finished).
+  - mode "phased": steps switch in order (every step-1 radar before any
+    step-2 radar); inside a step the solver plans the order as in
+    "sequenced". So a lower-step record's new frequency clears every
+    higher-step mover's current frequency, and a higher-step record never
+    has to clear a lower step's current frequency.
   - mode "sequenced": radars switch in a planned order. After each solve,
     a topological sort orders the moved radars (one whose new frequency is
     within r of another's current frequency switches after it, lower steps
@@ -63,8 +68,8 @@ def num(x):
 def main():
     rec_f, rows_f, out_f, status_f, mode = sys.argv[1:6]
     seconds, workers, max_rounds = float(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8])
-    if mode not in ('any', 'sequenced'):
-        sys.exit('mode must be any or sequenced')
+    if mode not in ('any', 'sequenced', 'phased'):
+        sys.exit('mode must be any, sequenced, or phased')
     R = list(csv.DictReader(open(rec_f)))
     ids = [r['record_id'] for r in R]
     if len(set(ids)) != len(ids):
@@ -145,6 +150,11 @@ def main():
             m.Add(f[y] - f[x] >= gap(r)).OnlyEnforceIf([z.Not(), mv[x], mv[y]] + both)
             apart_from_value(x, cur[y], r, [mv[y].Not()] + on(y))
             apart_from_value(y, cur[x], r, [mv[x].Not()] + on(x))
+            if mode == 'phased' and step[x] != step[y]:
+                lo_, hi_ = (x, y) if step[x] < step[y] else (y, x)
+                # the lower step switches while the higher step is still on
+                # its current frequency
+                apart_from_value(lo_, cur[hi_], r, [mv[hi_]] + on(hi_))
             if mode == 'any':
                 # an optional mover's current frequency binds the other
                 # mover while kept (the static domain filter skips it)
@@ -322,7 +332,7 @@ def main():
         s, st, sf, smv, order, cyc = solve_loop()
         obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound()
     cuts = state['cuts']
-    if mode == 'sequenced' and cyc is not None:
+    if mode != 'any' and cyc is not None:
         json.dump({'status': 'CYCLE_LEFT', 'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
         sys.exit(f'switch order still has a cycle after {cuts} cuts')
     pos = {g: k + 1 for k, g in enumerate(order)}
@@ -332,7 +342,7 @@ def main():
         srel = state['rel']
         for i in ids:
             if i in mset and smv[i]:
-                w.writerow([i, 1, sf[i], pos.get(grp[i], '') if mode == 'sequenced' else '', 0])
+                w.writerow([i, 1, sf[i], pos.get(grp[i], '') if mode != 'any' else '', 0])
             else:
                 w.writerow([i, 0, repr(cur[i]), '', int(bool(srel.get(i, False)))])
     json.dump({'status': s.StatusName(st), 'objective': obj1_val, 'bound': obj1_bound,
