@@ -1,7 +1,7 @@
 """Frequency assignment with OR-Tools CP-SAT, called by cpsat_assign_rev1.m.
 
 Usage: python3 cpsat_assign_rev1.py records.csv rows.csv out.csv status.json
-       mode seconds workers max_rounds
+       mode seconds workers max_rounds [soft_rows.csv]
 
 records.csv columns (one row per record):
   record_id, group (records of one radar switch together), step (0 never
@@ -27,6 +27,27 @@ records.csv columns (one row per record):
   the new frequency above that frequency when it moves). When any is set, the first goal is solved, held at its best
   value, and the second goal is maximized (lexicographic). Weights are
   rounded to integers.
+  Extra goal levels (optional; solved after the first and second goals,
+  lowest level number first, each with every goal above held at its best
+  value and its own time budget of `seconds`): columns L<k>_below_mhz with
+  L<k>_w_below (lists separated by ";": weight subtracted when the
+  record's end frequency is below each threshold), L<k>_short_mhz with
+  L<k>_w_short (weight per MHz the end frequency falls short of each
+  threshold), L<k>_over_mhz with L<k>_w_over (weight per MHz above each
+  threshold), L<k>_w_move (weight added when the record moves; negative
+  to discourage moving). The end frequency is the new frequency when the
+  record moves and its current frequency when it stays; a released
+  record earns nothing. k is an integer of at least 3. A level whose solve
+  finds no plan keeps the plan of the level above and stops the levels.
+soft_rows.csv (optional): a, b, soft_mhz, w_soft, level. A soft pair is
+  met when the two records end at least soft_mhz apart and, in mode
+  "ordered", stay at least soft_mhz apart during the switch (a moved
+  record's new frequency within soft_mhz of the other moved record's
+  current frequency makes that record's radar switch first); in mode
+  "any", a moved record's new frequency also clears the other mover's
+  current frequency. Each met pair earns w_soft at goal level `level`
+  (at least 3). A pair with a released record counts as met. Modes
+  "sequenced" and "phased" don't take soft rows.
 rows.csv columns: a, b, required_mhz (one row per record pair; the larger
   value is used when a pair appears twice; finite and at least 0).
 
@@ -66,7 +87,8 @@ Rules:
 Frequencies off the 1 MHz grid are handled exactly.
 
 Output: out.csv (record_id, moved, new_freq_mhz, switch_seq, released) and
-status.json (status, status_first, objective, bound, cuts, seconds, mode).
+status.json (status, status_first, objective, bound, cuts, seconds, mode,
+levels: one entry per extra level with level, status, objective, bound).
 status_first is the first goal's solve; status is the weaker of the two
 solves (FEASIBLE if either is FEASIBLE). Second-goal terms count only kept
 records: a released record earns none.
@@ -93,6 +115,7 @@ def num(x):
 def main():
     rec_f, rows_f, out_f, status_f, mode = sys.argv[1:6]
     seconds, workers, max_rounds = float(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8])
+    soft_f = sys.argv[9] if len(sys.argv) > 9 else ''
     if mode not in ('any', 'sequenced', 'phased', 'ordered'):
         sys.exit('mode must be any, sequenced, phased, or ordered')
     R = list(csv.DictReader(open(rec_f)))
@@ -139,6 +162,34 @@ def main():
         if r > 0 and a != b:
             k = tuple(sorted((a, b)))
             req[k] = max(req[k], r)
+
+    soft = []
+    if soft_f:
+        if mode not in ('any', 'ordered'):
+            sys.exit('soft rows need mode any or ordered')
+        for e in csv.DictReader(open(soft_f)):
+            a, b = e['a'], e['b']
+            sm, ws, lv = num(e['soft_mhz']), num(e['w_soft']), num(e['level'])
+            if a not in rec or b not in rec or a == b:
+                sys.exit(f'soft row names an unknown record or one record twice: {a}, {b}')
+            if sm is None or sm <= 0 or ws is None or lv is None or lv != int(lv) or lv < 3:
+                sys.exit(f'soft row needs soft_mhz above 0, a finite w_soft, and an integer level of at least 3: {a}, {b}')
+            if a not in mset and b not in mset:
+                continue        # neither can move: nothing to decide
+            soft.append((a, b, sm, ws, int(lv)))
+
+    def lists(i, key):
+        v = rec[i].get(key)
+        if v is None or str(v).strip() in ('', 'NaN', 'nan'):
+            return []
+        out = [num(x) for x in str(v).split(';')]
+        if any(x is None for x in out):
+            sys.exit(f'{key} must be numbers separated by ";": {i}')
+        return out
+    import re
+    level_ids = sorted({int(mm.group(1)) for k in R[0] for mm in [re.match(r'L(\d+)_', k)] if mm})
+    if any(k < 3 for k in level_ids):
+        sys.exit('extra goal levels are numbered 3 and up')
 
     def clear_limits(c, r):
         return math.floor(c - r + 1e-9), math.ceil(c + r - 1e-9)
@@ -316,12 +367,106 @@ def main():
             m.Add(over >= f[i] - int(math.floor(thr))).OnlyEnforceIf(mk)    # MHz above thr; 0 when not moved or released
             terms2.append(-int(round(w)) * over)
 
-    def order_from(sf, smv):
+    # Extra goal levels (L<k>_ columns and soft rows)
+    lvl_terms = collections.defaultdict(list)
+    for i in mover:
+        mk = both([mv[i]] + on(i))
+        sk = both([mv[i].Not()] + on(i))
+        c = cur[i]
+        hi = int(float(rec[i]['cand_hi_mhz'])); lo = int(float(rec[i]['cand_lo_mhz']))
+        for k in level_ids:
+            th, wt = lists(i, f'L{k}_below_mhz'), lists(i, f'L{k}_w_below')
+            if len(th) != len(wt):
+                sys.exit(f'L{k}_below_mhz and L{k}_w_below need the same length: {i}')
+            for t, w in zip(th, wt):
+                if w:
+                    lvl_terms[k].append(-int(round(w)) * flag_below(i, t, mk))
+                    if c < t:
+                        lvl_terms[k].append(-int(round(w)) * sk)
+            th, wt = lists(i, f'L{k}_short_mhz'), lists(i, f'L{k}_w_short')
+            if len(th) != len(wt):
+                sys.exit(f'L{k}_short_mhz and L{k}_w_short need the same length: {i}')
+            for t, w in zip(th, wt):
+                if w:
+                    sh = m.NewIntVar(0, max(int(math.ceil(t)) - lo, 0), '')
+                    m.Add(sh >= int(math.ceil(t - 1e-9)) - f[i]).OnlyEnforceIf(mk)
+                    lvl_terms[k].append(-int(round(w)) * sh)
+                    if c < t:
+                        lvl_terms[k].append(-int(round(w * (t - c))) * sk)
+            th, wt = lists(i, f'L{k}_over_mhz'), lists(i, f'L{k}_w_over')
+            if len(th) != len(wt):
+                sys.exit(f'L{k}_over_mhz and L{k}_w_over need the same length: {i}')
+            for t, w in zip(th, wt):
+                if w:
+                    ov = m.NewIntVar(0, max(hi - int(math.floor(t)), 0), '')
+                    m.Add(ov >= f[i] - int(math.floor(t + 1e-9))).OnlyEnforceIf(mk)
+                    lvl_terms[k].append(-int(round(w)) * ov)
+                    if c > t:
+                        lvl_terms[k].append(-int(round(w * (c - t))) * sk)
+            w = num(rec[i].get(f'L{k}_w_move'))
+            if w:
+                lvl_terms[k].append(int(round(w)) * mk)
+
+    def mvl(i):                 # moved literal (constant false for a fixed record)
+        return mv[i] if i in mset else None
+
+    soft_lit = []
+    for (a, b, sm, ws, lv) in soft:
+        u = m.NewBoolVar(f'soft_{a}_{b}')
+        soft_lit.append(u)
+        lvl_terms[lv].append(int(round(ws)) * u)
+        A, B = mvl(a), mvl(b)
+        ka, kb = on(a) if A is not None else [], on(b) if B is not None else []
+        if A is not None and B is not None and grp[a] == grp[b]:
+            z = m.NewBoolVar('')
+            m.Add(f[a] - f[b] >= gap(sm)).OnlyEnforceIf([u, z, A] + ka + kb)
+            m.Add(f[b] - f[a] >= gap(sm)).OnlyEnforceIf([u, z.Not(), A] + ka + kb)
+            continue
+        if A is not None and B is not None:
+            z = m.NewBoolVar('')
+            m.Add(f[a] - f[b] >= gap(sm)).OnlyEnforceIf([u, z, A, B] + ka + kb)
+            m.Add(f[b] - f[a] >= gap(sm)).OnlyEnforceIf([u, z.Not(), A, B] + ka + kb)
+            for p_, q_ in ((a, b), (b, a)):
+                # q_ moved while p_ hasn't switched: q_'s new frequency within
+                # sm of p_'s current one
+                lo_c, hi_c = clear_limits(cur[p_], sm)
+                if mode == 'any':
+                    zz = m.NewBoolVar('')
+                    m.Add(f[q_] >= hi_c).OnlyEnforceIf([u, zz, mv[q_], mv[p_]] + ka + kb)
+                    m.Add(f[q_] <= lo_c).OnlyEnforceIf([u, zz.Not(), mv[q_], mv[p_]] + ka + kb)
+                else:
+                    lq, hq = int(float(rec[q_]['cand_lo_mhz'])), int(float(rec[q_]['cand_hi_mhz']))
+                    if hq <= lo_c or lq >= hi_c:
+                        continue
+                    clr = m.NewBoolVar(''); side = m.NewBoolVar('')
+                    m.Add(f[q_] >= hi_c).OnlyEnforceIf([clr, side])
+                    m.Add(f[q_] <= lo_c).OnlyEnforceIf([clr, side.Not()])
+                    m.Add(spos[grp[q_]] >= spos[grp[p_]] + 1).OnlyEnforceIf([u, mv[p_], mv[q_], clr.Not()] + ka + kb)
+        for p_, q_, Q, kq, kp in ((a, b, B, kb, ka), (b, a, A, ka, kb)):
+            # q_ moves, p_ stays (or is fixed): q_'s new frequency clears p_'s current one
+            if Q is None:
+                continue
+            P_ = mvl(p_)
+            lo_c, hi_c = clear_limits(cur[p_], sm)
+            zz = m.NewBoolVar('')
+            stay = [P_.Not()] if P_ is not None else []
+            m.Add(f[q_] >= hi_c).OnlyEnforceIf([u, zz, Q] + stay + kq + kp)
+            m.Add(f[q_] <= lo_c).OnlyEnforceIf([u, zz.Not(), Q] + stay + kq + kp)
+        if abs(cur[a] - cur[b]) < sm - 1e-9:
+            # both stay on today's frequencies: not met
+            lits = [x for x in (A, B) if x is not None]
+            lits += [x.Not() for x in ka + kb]
+            m.AddBoolOr(lits if lits else [u.Not()]).OnlyEnforceIf(u)
+
+    def order_from(sf, smv, smet=None):
         moved = [i for i in mover if smv[i]]
         G = sorted(set(grp[i] for i in moved))
         succ = collections.defaultdict(set)
         indeg = {g: 0 for g in G}
-        for (x, y), r in req.items():
+        pairs = list(req.items())
+        if smet:
+            pairs += [((a, b), sm) for k, (a, b, sm, ws, lv) in enumerate(soft) if smet[k]]
+        for (x, y), r in pairs:
             if x in mset and y in mset and smv[x] and smv[y] and grp[x] != grp[y]:
                 if abs(sf[y] - cur[x]) < r and grp[y] not in succ[grp[x]]:
                     succ[grp[x]].add(grp[y]); indeg[grp[y]] += 1
@@ -358,16 +503,20 @@ def main():
             path.append(p)
 
     t0 = time.time()
-    state = {'cuts': 0, 'rel': {}}
+    state = {'cuts': 0, 'rel': {}, 'met': []}
 
-    def solve_loop():
-        """Solve; in sequenced mode add cycle cuts until the order is acyclic."""
+    def solve_loop(t_start=None, keep_on_fail=False):
+        """Solve; in sequenced mode add cycle cuts until the order is acyclic.
+        keep_on_fail: return None instead of exiting when no plan is found."""
+        t_start = t0 if t_start is None else t_start
         cyc = None
         for _ in range(max_rounds):
             s = cp_model.CpSolver()
-            s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t0))
+            s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
             s.parameters.num_search_workers = workers
             st = s.Solve(m)
+            if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE) and keep_on_fail:
+                return None, st
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 json.dump({'status': s.StatusName(st), 'cuts': state['cuts'], 'seconds': time.time() - t0, 'mode': mode},
                           open(status_f, 'w'))
@@ -376,9 +525,10 @@ def main():
             srel = {i: i in act and not s.Value(act[i]) for i in mover}
             smv = {i: bool(s.Value(mv[i])) and not srel[i] for i in mover}
             state['rel'] = srel
+            state['met'] = [bool(s.Value(u)) for u in soft_lit]
             if mode == 'any':
                 return s, st, sf, smv, [], None
-            order, cyc = order_from(sf, smv)
+            order, cyc = order_from(sf, smv, state['met'])
             if cyc is None:
                 return s, st, sf, smv, order, None
             lits = []
@@ -420,6 +570,33 @@ def main():
         set_hints(sf, smv)
         s, st, sf, smv, order, cyc = solve_loop()
         obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound()
+    level_out = []
+    held = []                                   # (terms, value) of the goals above
+    if terms:
+        held.append((obj1, obj1_val))
+    if terms2 and obj2_val is not None:
+        held.append((sum(terms2), obj2_val))
+    weakest = weaker_status(st_first, st)
+    for k in sorted(lvl_terms):
+        if not lvl_terms[k] or cyc is not None:
+            continue
+        for tt, vv in held:
+            m.Add(tt >= int(round(vv)))
+        m.Maximize(sum(lvl_terms[k]))
+        set_hints(sf, smv)
+        res = solve_loop(time.time(), keep_on_fail=True)
+        if res[0] is None:
+            level_out.append({'level': k, 'status': cp_model.CpSolverStatus.Name(res[1]), 'objective': None, 'bound': None})
+            weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
+            break
+        s2, st2, sf2, smv2, order2, cyc2 = res
+        if cyc2 is not None:
+            level_out.append({'level': k, 'status': 'CYCLE_LEFT', 'objective': None, 'bound': None})
+            break
+        s, st, sf, smv, order, cyc = res
+        level_out.append({'level': k, 'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound()})
+        held.append((sum(lvl_terms[k]), s.ObjectiveValue()))
+        weakest = weaker_status(weakest, st)
     cuts = state['cuts']
     if mode != 'any' and cyc is not None:
         json.dump({'status': 'CYCLE_LEFT', 'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
@@ -434,11 +611,11 @@ def main():
                 w.writerow([i, 1, sf[i], pos.get(grp[i], '') if mode != 'any' else '', 0])
             else:
                 w.writerow([i, 0, repr(cur[i]), '', int(bool(srel.get(i, False)))])
-    # the weaker of the two solves (red team RT-03)
-    weakest = weaker_status(st_first, st)
+    # the weakest of the solves (red team RT-03)
     json.dump({'status': s.StatusName(weakest), 'status_first': s.StatusName(st_first),
                'objective': obj1_val, 'bound': obj1_bound,
-               'objective2': obj2_val, 'bound2': obj2_bound,
+               'objective2': obj2_val, 'bound2': obj2_bound, 'levels': level_out,
+               'soft_met': sum(state.get('met', [])), 'soft_pairs': len(soft),
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
 
 
