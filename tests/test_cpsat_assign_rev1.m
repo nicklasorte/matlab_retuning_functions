@@ -100,6 +100,45 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S.plan.moved(:)', [1 1]);
         end
 
+        function secondGoalBreaksTies(testCase)
+            % A must clear (w_move 1e6). C may move or stay (w_move 0) with
+            % no rows: the first goal is the same either way (1e6). Second
+            % goal w2_stay = 1 on C: C stays, objective2 = 1. Second goal
+            % w2_freq = 1 on A (credit per MHz): A ends at its top channel
+            % 2900, objective2 = 2900.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A" "C"], ["1" "2"], [1 1], [2750 2850], [2800 2800], [2900 2900]);
+            R.w_move = [1e6; 0];
+            E = table(strings(0, 1), strings(0, 1), zeros(0, 1), VariableNames=["a", "b", "required_mhz"]);
+            R.w2_stay = [0; 1];
+            S = cpsat_assign_rev1([], R, E, mode="sequenced", seconds=10);
+            testCase.verifyEqual(S.objective, 1e6);
+            testCase.verifyEqual(S.plan.moved(:)', [1 0]);
+            testCase.verifyEqual(S.objective2, 1);
+            R.w2_stay = [0; 0];
+            R.w2_freq = [1; 0];
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.plan.new_freq_mhz(1), 2900);
+            testCase.verifyEqual(S.objective2, 2900);
+        end
+
+        function secondGoalCountsThresholds(testCase)
+            % One mover A (must clear), channels 2800-2900. w2_below = 1
+            % below 2850 (penalty) and w2_above = 1 at or above 2895
+            % (penalty, a band-edge count): the best second goal is 0, with
+            % A in 2850-2894.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs("A", "1", 1, 2750, 2800, 2900);
+            R.w_move = 1e6;
+            R.w2_below = 1; R.thr2_below_mhz = 2850;
+            R.w2_above = 1; R.thr2_at_or_above_mhz = 2895;
+            E = table(strings(0, 1), strings(0, 1), zeros(0, 1), VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.objective2, 0);
+            testCase.verifyGreaterThanOrEqual(S.plan.new_freq_mhz, 2850);
+            testCase.verifyLessThan(S.plan.new_freq_mhz, 2895);
+        end
+
         function badInputsFail(testCase)
             % Missing columns and unknown records raise retune:cpsat
             % (checked before Python runs, so no ortools needed).
