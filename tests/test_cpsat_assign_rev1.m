@@ -85,6 +85,21 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             testCase.verifyGreaterThanOrEqual(S.plan.new_freq_mhz, 2900);
         end
 
+        function mustMoveForcesAMove(testCase)
+            % A today 2860, only 2900; B today 2750, only 2870; row 20; any
+            % order. Without must_move only A moves (B blocked by A's
+            % current 2860). With must_move = 1 on B, B can't move, so the
+            % solve has no plan: retune:cpsat.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A" "B"], ["1" "2"], [1 1], [2860 2750], [2900 2870], [2900 2870]);
+            E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
+            R.must_move = [0; 1];
+            testCase.verifyError(@() cpsat_assign_rev1([], R, E, mode="any", seconds=10), "retune:cpsat");
+            % Sequenced: both can move, so must_move on B is met.
+            S = cpsat_assign_rev1([], R, E, mode="sequenced", seconds=10);
+            testCase.verifyEqual(S.plan.moved(:)', [1 1]);
+        end
+
         function badInputsFail(testCase)
             % Missing columns and unknown records raise retune:cpsat
             % (checked before Python runs, so no ortools needed).
