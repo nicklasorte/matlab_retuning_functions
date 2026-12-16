@@ -231,6 +231,109 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S.objective, 100);
         end
 
+        function cycleCutWithReleasedRecordConverges(testCase)
+            % Red team RT-01 (2026-12-16). A (g1, today 10, only 20) and B
+            % (g2, today 20, only 10) each block the other: moving both is a
+            % cycle, and moving one alone fails (A at 20 is 0 from B's 20;
+            % B at 10 is 0 from A's 10). Ap (g1, optional, today 12, only
+            % 30) earns 1 while kept. Best by hand: nothing moves, Ap kept,
+            % objective 1. Before the fix the cut repeated the same plan
+            % and the run ended CYCLE_LEFT.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A" "Ap" "B"], ["g1" "g1" "g2"], [1 1 1], [10 12 20], [20 30 10], [20 30 10]);
+            R.w_move = [10; 0; 10];
+            R.w_keep = [0; 1; 0];
+            E = table(["A"; "Ap"], ["B"; "B"], [5; 5], VariableNames=["a", "b", "required_mhz"]);
+            for md = ["sequenced", "phased"]
+                S = cpsat_assign_rev1([], R, E, mode=md, seconds=10, max_rounds=20);
+                testCase.verifyEqual(S.status, "OPTIMAL", md);
+                testCase.verifyEqual(S.objective, 1, md);
+                testCase.verifyEqual(S.plan.moved(:)', [0 0 0], md);
+            end
+        end
+
+        function secondGoalIgnoresReleasedRecords(testCase)
+            % Red team RT-02. B (today 50, 0-10, w_move 1000) can move only
+            % if A (group a, today 5, optional) is released, so A is
+            % released (objective 1000 + A's w_move 1 = 1001). A2 (group a,
+            % today 100, 200-210, w_move 0) earns w2_stay 5 by staying. A's
+            % w2_freq must not count once A is released. By hand: A2
+            % stays, objective2 = 5. Before the fix the released A's
+            % w2_freq (up to 10) made A2 move.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["B" "A" "A2"], ["b" "a" "a"], [1 1 1], [50 5 100], [0 0 200], [10 10 210]);
+            R.w_move = [1000; 1; 0];
+            R.w_keep = [0; 1; 0];
+            R.w2_freq = [0; 1; 0];
+            R.w2_stay = [0; 0; 5];
+            E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.objective, 1001);
+            testCase.verifyEqual(S.plan.released(:)', [0 1 0]);
+            testCase.verifyEqual(S.plan.moved(3), 0);
+            testCase.verifyEqual(S.objective2, 5);
+        end
+
+        function statusReportsBothGoals(testCase)
+            % Red team RT-03. With a second goal, the first goal's status is
+            % reported too, and status is the weaker of the two. Small
+            % problem: both OPTIMAL.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["X" "Y"], ["x" "y"], [1 1], [2750 2760], [2800 2800], [2900 2900]);
+            R.w2_freq = [1; 1];
+            E = table("X", "Y", 30, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.status_first, "OPTIMAL");
+            testCase.verifyEqual(S.status, "OPTIMAL");
+        end
+
+        function fixedRecordBindsItsGroupsMover(testCase)
+            % Red team RT-04. F (group g, never moves, at 5) and M (group g,
+            % today 50, 0-10), row 20. Records of one radar meet their row
+            % new to new; F stays at 5, so M needs |f - 5| >= 20, which no
+            % channel in 0-10 gives. By hand: M doesn't move, objective 0.
+            % Before the fix M moved to 0 (5 MHz from F).
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["F" "M"], ["g" "g"], [0 1], [5 50], [5 0], [5 10]);
+            E = table("F", "M", 20, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.plan.moved(:)', [0 0]);
+            testCase.verifyEqual(S.objective, 0);
+        end
+
+        function numericLookingIdsRoundTrip(testCase)
+            % Red team RT-09. IDs that read as numbers keep their text.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["001" "08081e4"], ["1" "2"], [1 1], [2750 2760], [2800 2850], [2810 2860]);
+            E = table("001", "08081e4", 10, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.plan.record_id(:)', ["001" "08081e4"]);
+            testCase.verifyEqual(S.plan.moved(:)', [1 1]);
+        end
+
+        function badValuesFail(testCase)
+            % Red team RT-05, RT-06, RT-07: inputs that used to pass
+            % silently now stop with retune:cpsat.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A" "B"], ["a" "b"], [1 1], [2750 2760], [2800 2850], [2810 2860]);
+            E = table("A", "B", 10, VariableNames=["a", "b", "required_mhz"]);
+            for v = [NaN, -5, Inf]                                      % RT-06
+                E2 = E; E2.required_mhz = v;
+                testCase.verifyError(@() cpsat_assign_rev1([], R, E2, seconds=5), "retune:cpsat", "required " + v);
+            end
+            R2 = R; R2.cand_lo_mhz(1) = 2800.5;                       % RT-07: off-grid range
+            testCase.verifyError(@() cpsat_assign_rev1([], R2, E, seconds=5), "retune:cpsat");
+            R2 = R; R2.cand_lo_mhz(1) = 2820; R2.cand_hi_mhz(1) = 2810;   % RT-07: low above high
+            testCase.verifyError(@() cpsat_assign_rev1([], R2, E, seconds=5), "retune:cpsat");
+            R2 = R; R2.step(1) = 1.5;                                 % RT-07: step not an integer
+            testCase.verifyError(@() cpsat_assign_rev1([], R2, E, seconds=5), "retune:cpsat");
+            R2 = R; R2.current_freq_mhz(2) = NaN;                     % RT-07: no current frequency
+            testCase.verifyError(@() cpsat_assign_rev1([], R2, E, seconds=5), "retune:cpsat");
+            R3 = test_cpsat_assign_rev1.recs(["a" "b" "c"], ["G" "G" "H"], [1 2 2], [2750 2755 2760], [2800 2820 2850], [2810 2830 2860]);
+            E3 = table("a", "c", 10, VariableNames=["a", "b", "required_mhz"]);   % RT-05: two steps in group G
+            testCase.verifyError(@() cpsat_assign_rev1([], R3, E3, mode="phased", seconds=5), "retune:cpsat");
+        end
+
         function badInputsFail(testCase)
             % Missing columns and unknown records raise retune:cpsat
             % (checked before Python runs, so no ortools needed).
