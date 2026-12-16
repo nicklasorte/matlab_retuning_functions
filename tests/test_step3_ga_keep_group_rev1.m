@@ -31,7 +31,7 @@ classdef test_step3_ga_keep_group_rev1 < matlab.unittest.TestCase
                 "p2_move_family", "B"; "p2_from_lo_mhz", "100"; "p2_from_hi_mhz", "200"; "p2_to_lo_mhz", "300"; "p2_to_hi_mhz", "400"
                 "p1_search_order", "low_first"; "p2_search_order", "low_first"; "p1_optional_from_hi_mhz", "200"; "p2_optional_from_hi_mhz", "200"
                 "p1_avoid_below_mhz", "200"; "p2_avoid_below_mhz", "300"; "raster_mhz", "1"; "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"
-                "max_iter", "100"; "max_num_no_change", "10"; "max_generations_factor", "3"];
+                "max_iter", "100"; "max_num_no_change", "10"; "max_generations_factor", "3"; "ga_fallback", "min_conflicts"];
             writetable(table(s(:, 1), s(:, 2), VariableNames=["setting", "value"]), fullfile(testCase.folder, "settings.csv"));
         end
     end
