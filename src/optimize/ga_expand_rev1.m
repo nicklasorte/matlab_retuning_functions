@@ -48,12 +48,21 @@ function S = ga_expand_rev1(app, P, opts)
 %   S fields: status ("solved" or "not_solved"), plan_mhz and plan_index
 %   (per GA column, as ga_solve_rev1), n_conflicts (conflicting GA edges in
 %   the plan), weight, expand, node_steps, n_nodes, steps_done (steps whose rows
-%   were all cleared), generations, pop_size (at the end), seed, seconds.
+%   were all cleared), generations, pop_size (at the end), seed, seconds,
+%   kept_cols (GA columns kept on their current frequency; plan_index 0),
+%   bottlenecks (one row per keep: keep_round, step, prefix_nodes,
+%   kept_radar_ids, max_req_mhz of the conflicting rows, n_conflict_rows,
+%   lead), first_conflict_count (per node of P: generations x plans in
+%   which it was the first conflict).
 %
 %   Name-value options: weight ("links"; or "sum_delta_f",
 %   "pair_delta_f", see ga_order_rev1), expand ("touching"), node_steps (default: 1, 2, 3, 4,
 %   6, 8, 12, 16, 24, ... below the node count, then the node count; give
-%   the node count alone for rev11's one step), pop_size (16),
+%   the node count alone for rev11's one step), node_weight (for weight
+%   "custom"), keep_stuck (false; true: when stuck at max_pop_size, keep a
+%   mover of the best plan's first conflict on its current frequency, its
+%   whole radar group, log the bottleneck, and go on), max_keeps (Inf),
+%   pop_size (16),
 %   max_pop_size (64), max_iter (500), max_num_no_change (50), seed (1).
 %   Randomness only in seeding, from RandStream("mrg32k3a", Seed=seed).
 %
@@ -71,6 +80,9 @@ arguments
     opts.max_iter (1, 1) double {mustBeInteger, mustBePositive} = 500
     opts.max_num_no_change (1, 1) double {mustBeInteger, mustBePositive} = 50
     opts.seed (1, 1) double {mustBeInteger, mustBeNonnegative} = 1
+    opts.node_weight (:, 1) double = zeros(0, 1)
+    opts.keep_stuck (1, 1) logical = false
+    opts.max_keeps (1, 1) double = Inf
 end
 
 t0 = tic;
@@ -78,7 +90,7 @@ if ~ismember(opts.expand, ["touching", "induced"])
     error("retune:gaExpand", "expand must be ""touching"" or ""induced""; got %s.", opts.expand);
 end
 n_col = numel(P.moving_nodes);
-O = ga_order_rev1([], P, weight=opts.weight);
+O = ga_order_rev1([], P, weight=opts.weight, node_weight=opts.node_weight);
 n = O.n;
 steps = node_step_list(n, opts.node_steps);
 
@@ -96,6 +108,19 @@ for k = 1:n    % pad each list; built-ins considered: lists differ in length
 end
 rows_of = accumarray([fa; sb], [(1:ne)'; (1:ne)'], [n 1], @(x) {sort(x)});
 
+% Current frequency and radar group of each GA column (keep_stuck).
+n_rad = numel(P.radar_ids);
+cur = P.fixed_freq_mhz(n_rad + (1:n_col)');       % ghosts follow the radars, in GA column order
+if isfield(P, "radar_group")
+    grp = P.radar_group(P.moving_nodes);
+else
+    grp = (1:n_col)';
+end
+kept = false(n_col, 1);
+fc_count = zeros(P.n_nodes, 1);
+bott = table(zeros(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), zeros(0, 1), zeros(0, 1), zeros(0, 1), ...
+    VariableNames=["keep_round", "step", "prefix_nodes", "kept_radar_ids", "max_req_mhz", "n_conflict_rows", "lead"]);
+
 rs = RandStream("mrg32k3a", Seed=opts.seed);
 pop_size = opts.pop_size;
 pop = ga_seed_rev1([], O, pop_size, rs);
@@ -111,7 +136,10 @@ while true
     else
         act = sb <= steps(k_step);     % sb is the later node, so both ends are in the first nodes
     end
-    [~, first_row, clear_now] = score(pop, act);
+    [lead_now, first_row, clear_now] = score(pop, act);
+    if any(~clear_now)
+        fc_count = fc_count + accumarray(O.order(fa(first_row(~clear_now))), 1, [P.n_nodes 1]);
+    end
     if clear_now(1)
         if k_step == numel(steps)
             solved = true;
@@ -124,7 +152,41 @@ while true
     end
     if gen_here >= opts.max_iter || no_change > opts.max_num_no_change
         if pop_size >= opts.max_pop_size
-            break
+            if ~opts.keep_stuck || height(bott) >= opts.max_keeps
+                break
+            end
+            % Stuck at the largest population: the bottleneck is the best
+            % plan's first conflict. A mover in it stays on its current
+            % frequency (its whole radar), and the search goes on.
+            g = fa(first_row(1));
+            in_g = find(fa == g & act);
+            Fd = CM(sub2ind(size(CM), 1:n, pop(1, :)));
+            rows_g = in_g(abs(Fd(fa(in_g)) - Fd(sb(in_g))) < req(in_g)');
+            cand_pos = unique([vv(rows_g); fa(rows_g); sb(rows_g)], "stable");
+            col_of_pos = zeros(n, 1);
+            [is_m, cm] = ismember(O.order, P.moving_nodes);
+            col_of_pos(is_m) = cm(is_m);
+            pick = cand_pos(col_of_pos(cand_pos) > 0 & nc(cand_pos) > 1);
+            if isempty(pick)
+                break
+            end
+            cols = find(grp == grp(col_of_pos(pick(1))) & ~kept);
+            kept(cols) = true;
+            for c = cols'    % a radar's records; built-ins considered: one record or two
+                q = O.pos(P.moving_nodes(c));
+                if q > 0
+                    CM(q, :) = NaN;
+                    CM(q, 1) = cur(c);
+                    nc(q) = 1;
+                    pop(:, q) = 1;
+                end
+            end
+            bott(end + 1, :) = {height(bott) + 1, k_step, steps(k_step), strjoin(string(P.radar_ids(P.moving_nodes(cols))), ", "), ...
+                max(req(rows_g)), numel(rows_g), lead_now(1)}; %#ok<AGROW> one row per keep
+            gen_here = 0;
+            best_lead = -Inf;
+            no_change = 0;
+            continue
         end
         pop_size = min(2 * pop_size, opts.max_pop_size);
         pop = [pop; ga_seed_rev1([], O, pop_size - size(pop, 1), rs)]; %#ok<AGROW> a few doublings
@@ -164,7 +226,11 @@ for c = 1:n_col    % movers in or out of the GA order; built-ins considered: ism
     else
         plan_mhz(c) = P.candidates_mhz{c}(1);     % no edge above 0 MHz: first in its list
     end
-    plan_index(c) = find(P.candidates_mhz{c} == plan_mhz(c), 1);
+    if kept(c)
+        plan_index(c) = 0;                          % kept on its current frequency, not a candidate
+    else
+        plan_index(c) = find(P.candidates_mhz{c} == plan_mhz(c), 1);
+    end
 end
 freq = P.fixed_freq_mhz;
 freq(P.moving_nodes) = plan_mhz;
@@ -176,7 +242,7 @@ if solved && n_conf == 0
 end
 S = struct(status=status, plan_mhz=plan_mhz, plan_index=plan_index, n_conflicts=n_conf, weight=opts.weight, expand=opts.expand, ...
     node_steps=steps, n_nodes=n, steps_done=k_step - double(~solved), generations=gens, pop_size=pop_size, ...
-    seed=opts.seed, seconds=toc(t0));
+    seed=opts.seed, seconds=toc(t0), kept_cols=find(kept), bottlenecks=bott, first_conflict_count=fc_count);
 
 % ---------------------------------------------------------------------
     function [lead, row, clear_now] = score(pp, act)

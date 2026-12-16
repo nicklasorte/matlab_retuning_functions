@@ -22,6 +22,8 @@ function O = ga_order_rev1(app, P, opts)
 %                          time they appear (alphabetical within one
 %                          separation), as weight_idx_cut_deltaF_node_add_rev5
 %                          does. Weight: the node's largest separation
+%       "custom"           node_weight (one per node of P, higher first),
+%                          for example from hard_cluster_weights_rev1
 %   - Each edge sits in the group of its earlier node (first) and the
 %     groups are walked in node order; inside a group, edges are sorted by
 %     the later node's position (second). That is the old check order.
@@ -45,9 +47,13 @@ arguments
     app %#ok<INUSA> kept for the Movelist-style signature
     P (1, 1) struct
     opts.weight (1, 1) string = "links"
+    opts.node_weight (:, 1) double = zeros(0, 1)
 end
-if ~ismember(opts.weight, ["links", "sum_delta_f", "pair_delta_f"])
-    error("retune:gaOrder", "weight must be ""links"", ""sum_delta_f"", or ""pair_delta_f""; got %s.", opts.weight);
+if ~ismember(opts.weight, ["links", "sum_delta_f", "pair_delta_f", "custom"])
+    error("retune:gaOrder", "weight must be ""links"", ""sum_delta_f"", ""pair_delta_f"", or ""custom""; got %s.", opts.weight);
+end
+if opts.weight == "custom" && numel(opts.node_weight) ~= P.n_nodes
+    error("retune:gaOrder", "node_weight needs one value per node (%d).", P.n_nodes);
 end
 
 E = P.edges(P.edges.required_mhz > 0, :);
@@ -71,6 +77,8 @@ switch opts.weight
         w = accumarray([a; b], 1, [nn 1]) + 1;     % one edge per node pair, plus the node itself
     case "sum_delta_f"
         w = accumarray([a; b], [E.required_mhz; E.required_mhz], [nn 1]);   % folded: one row per pair, larger direction
+    case "custom"
+        w = opts.node_weight(:);
     otherwise    % pair_delta_f
         w = accumarray([a; b], [E.required_mhz; E.required_mhz], [nn 1], @max);
 end
