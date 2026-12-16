@@ -518,5 +518,24 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             end
             testCase.verifyGreaterThan(n_ok, 15);
         end
+
+        function secondGoalMhzOver(testCase)
+            % w2_over with thr2_over_mhz: weight per MHz of a moved, kept
+            % record's new frequency above the threshold. N (today 2750,
+            % 2970-3100) must clear K (fixed at 2990, row 25 MHz): N at
+            % 2965 or below, or 3015 or above, so 3015-3100. M (today 2760,
+            % 2900-2950) moves below the threshold. Both w2_over 1, thr
+            % 3000. By hand: N at 3015, M anywhere, objective2 -15 (M adds
+            % 0: no negative MHz over).
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["N" "M" "K"], ["n" "m" "k"], [1 1 0], [2750 2760 2990], [2970 2900 2990], [3100 2950 2990]);
+            R.w2_over = [1; 1; 0];
+            R.thr2_over_mhz = [3000; 3000; NaN];
+            E = table("N", "K", 25, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.objective, 2);
+            testCase.verifyEqual(S.plan.new_freq_mhz(1), 3015);
+            testCase.verifyEqual(S.objective2, -15);
+        end
     end
 end

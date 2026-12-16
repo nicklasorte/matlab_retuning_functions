@@ -23,7 +23,8 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %            optional; default 0).
 %            Second goal, to rank plans tied on the first (optional):
 %            w2_stay, w2_freq, w2_below with thr2_below_mhz, w2_above with
-%            thr2_at_or_above_mhz (see the Python file). The first goal is
+%            thr2_at_or_above_mhz, w2_over with thr2_over_mhz (see the
+%            Python file). The first goal is
 %            solved, held at its best value, then the second is maximized.
 %   rows     table: a, b (record_id), required_mhz (finite, at least 0).
 %
@@ -84,7 +85,7 @@ R.record_id = string(R.record_id);
 R.group = string(R.group);
 mv = R.step > 0;
 defaults = struct(w_move=double(mv), bonus_at_or_above_mhz=NaN, w_bonus=0, penalty_below_mhz=NaN, w_penalty=0, hint_freq_mhz=NaN, ...
-    must_move=0, w_keep=0, w2_stay=0, w2_freq=0, w2_below=0, thr2_below_mhz=NaN, w2_above=0, thr2_at_or_above_mhz=NaN);
+    must_move=0, w_keep=0, w2_stay=0, w2_freq=0, w2_below=0, thr2_below_mhz=NaN, w2_above=0, thr2_at_or_above_mhz=NaN, w2_over=0, thr2_over_mhz=NaN);
 for v = string(fieldnames(defaults))'    % fill optional columns; built-ins considered: addvars per column
     if ~ismember(v, string(R.Properties.VariableNames))
         d = defaults.(v);
@@ -152,7 +153,7 @@ fo = fullfile(wf, "plan.csv");
 fs = fullfile(wf, "status.json");
 cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz", "w_move", ...
     "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", "w_keep", ...
-    "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz"];
+    "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz", "w2_over", "thr2_over_mhz"];
 T = R(:, cols);
 for v = cols(3:end)    % full precision; built-ins considered: writetable has no precision option
     T.(v) = compose("%.17g", double(T.(v)));
