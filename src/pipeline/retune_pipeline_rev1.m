@@ -32,7 +32,9 @@ function out = retune_pipeline_rev1(app, opts)
 %   run_settings, gmf_equipment_map (link budget configuration),
 %   ga_settings (phases and bands), pipeline_settings
 %   (retune_pipeline_settings_rev1 lists every row), gmf_exclusions, and
-%   gmf_shared_locations (GMF review lists). The sheets are unpacked, as
+%   gmf_shared_locations (GMF review lists); an optional
+%   gmf_height_overrides sheet replaces listed GMF antenna heights in
+%   step 1. The sheets are unpacked, as
 %   text, into work_root/data/rev<rev>/inputs.
 %
 %   Outputs go to work_root/data/rev<rev>/ (step1, step2, step3). Each
@@ -161,6 +163,12 @@ if ismember("link_budget_cases", sheetnames(opts.inputs_xlsx))
     unpack_workbook_rev1([], opts.inputs_xlsx, d0, "link_budget_cases", "link_budget_cases_rev1.csv");
     cases_csv = fullfile(d0, "link_budget_cases_rev1.csv");
 end
+% Optional sheet: GMF antenna heights to replace (step 1).
+heights_csv = "";
+if ismember("gmf_height_overrides", sheetnames(opts.inputs_xlsx))
+    unpack_workbook_rev1([], opts.inputs_xlsx, d0, "gmf_height_overrides", "gmf_height_overrides_rev1.csv");
+    heights_csv = fullfile(d0, "gmf_height_overrides_rev1.csv");
+end
 cfg_dir = fullfile(d0, "link_budget_config");
 cfg_files = fullfile(cfg_dir, lb_cfg + "_rev1.csv");
 ga_settings = fullfile(d0, "ga_settings_rev1.csv");
@@ -198,7 +206,14 @@ if ~isempty(ps.replace_from)
     v1.replace_from = ps.replace_from;
     v1.replace_to = ps.replace_to;
 end
-h = in_hash(work, [opts.gmf_xlsx; lists; pins; cfg_files; code("retune_step1_clean_gmf_rev1"); code("relabel_radar_types_rev1")], v1);
+step1_files = [opts.gmf_xlsx; lists; pins; cfg_files; code("retune_step1_clean_gmf_rev1"); code("relabel_radar_types_rev1")];
+if heights_csv ~= ""
+    % Height overrides: in the hash only when the sheet is there, so earlier
+    % runs keep theirs.
+    v1.height_override_csv = heights_csv;
+    step1_files = [step1_files; heights_csv];
+end
+h = in_hash(work, step1_files, v1);
 stage(app, work, "1_clean_gmf", h, d1, opts.force, @() call(@retune_step1_clean_gmf_rev1, app, env, v1), clean);
 
 % States: a list, or every state in the clean records.

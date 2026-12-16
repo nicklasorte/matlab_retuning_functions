@@ -10,6 +10,10 @@ function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
 %   in the exclusion CSV (or the location in the shared-locations CSV),
 %   and run again.
 %
+%   height_override_csv (optional): GMF antenna heights to replace
+%   (gmf_serial, ant_height_m, reason, source; apply_height_overrides_rev1
+%   in matlab_retuning_linkbudget). "" uses the GMF heights.
+%
 %   replace_from, replace_to (optional): records of type replace_from(k)
 %   are modeled as type replace_to(k) (relabel_radar_types_rev1; the GMF
 %   type stays in gmf_radar_type).
@@ -29,9 +33,13 @@ arguments
     opts.shared_csv (1, 1) string
     opts.replace_from (:, 1) string = strings(0, 1)
     opts.replace_to (:, 1) string = strings(0, 1)
+    opts.height_override_csv (1, 1) string = ""
 end
 
 args = {"exclusion_csv", opts.exclusion_csv, "shared_locations_csv", opts.shared_csv};
+if strlength(opts.height_override_csv) > 0
+    args = [args, {"height_override_csv", opts.height_override_csv}];
+end
 [radars, sites, out_csv] = run_inventory_rev1(app, opts.gmf_xlsx, opts.equip_map, opts.out_folder, ...
     "run_id", opts.run_id, "allowed_root", env.allowed_root, args{:});
 relabel_radar_types_rev1(app, out_csv(1), opts.equip_map, opts.replace_from, opts.replace_to);
