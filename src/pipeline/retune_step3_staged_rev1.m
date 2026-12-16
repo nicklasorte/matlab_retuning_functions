@@ -33,7 +33,10 @@ function run_dir = retune_step3_staged_rev1(app, opts)
 %
 %   Each step is then checked on its own with check_plan_delta_f_rev1.
 %   Writes, in out_root/<run_id>/: plan_<run_id>_step1.csv and _step2.csv
-%   (each with its _delta_f_check.csv), kept_<run_id>.csv,
+%   (each with its _delta_f_check.csv; column stuck_regardless is 1 for a
+%   record no plan can move: no candidate clears the fixed radars and the
+%   current frequencies of movers in the same or a later step,
+%   exempt_infeasible_movers_rev1 with step), kept_<run_id>.csv,
 %   extra_step1_<run_id>.csv, ga_conflicts_<run_id>.csv (the pairs each GA
 %   round couldn't clear), reinserted_<run_id>.csv (kept radars that fit
 %   back in after the plan solved, reinsert_kept_rev1),
@@ -145,6 +148,11 @@ end
 n_soft = height(soft);
 dropped_soft = soft([], :);
 cand0 = radars.candidates_mhz;                  % candidates before any radar is kept (reinsert pass)
+% Stuck regardless (Nick, December 15, 2026): records no plan can move,
+% because no candidate clears the radars that can't change (fixed radars,
+% and the current frequency of movers in the same or a later step).
+[~, stuck_ex] = exempt_infeasible_movers_rev1(app, radars, edges, step=step);
+stuck_ids = string(stuck_ex.radar_id);
 
 tic
 kept = table(strings(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), false(0, 1), VariableNames=["radar_id", "step", "round", "core", "optional"]);
@@ -247,8 +255,10 @@ r2 = radars;
 r2.current_freq_mhz = f1;
 r2.moving = step == 2;
 c2 = check_plan_delta_f_rev1(app, r2, edges, new_f);
-write_plan_csv_rev1(app, c1, fullfile(out_dir, "plan_" + run_id + "_step1.csv"), run_id=run_id);
-write_plan_csv_rev1(app, c2, fullfile(out_dir, "plan_" + run_id + "_step2.csv"), run_id=run_id);
+flag = @(c) table(c.radars.radar_id, ismember(string(c.radars.radar_id), stuck_ids), ...
+    VariableNames=["radar_id", "stuck_regardless"]);
+write_plan_csv_rev1(app, c1, fullfile(out_dir, "plan_" + run_id + "_step1.csv"), run_id=run_id, extra=flag(c1));
+write_plan_csv_rev1(app, c2, fullfile(out_dir, "plan_" + run_id + "_step2.csv"), run_id=run_id, extra=flag(c2));
 writetable(kept, fullfile(out_dir, "kept_" + run_id + ".csv"));
 writetable(ga_conflicts, fullfile(out_dir, "ga_conflicts_" + run_id + ".csv"));
 writetable(reinserted, fullfile(out_dir, "reinserted_" + run_id + ".csv"));

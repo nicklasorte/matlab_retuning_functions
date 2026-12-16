@@ -47,6 +47,25 @@ classdef test_write_plan_csv_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(C.margin_mhz, [30; 20; 10; 35; -5]);
         end
 
+        function extraColumnsJoinByRadarId(testCase)
+            % extra: radar 2 flagged, radar 4 not listed -> 0 by default.
+            % Rows given out of order (2, 1, 3) still join by radar_id:
+            % expected stuck_regardless = [0; 1; 0; 0].
+            out = fullfile(testCase.folder, "plan_extra.csv");
+            X = table([2; 1; 3], [true; false; false], VariableNames=["radar_id", "stuck_regardless"]);
+            files = write_plan_csv_rev1([], testCase.s, out, extra=X);
+            P = readtable(files.plan, TextType="string");
+            testCase.verifyEqual(P.stuck_regardless, [0; 1; 0; 0]);
+            testCase.verifyEqual(P.Properties.VariableNames{end}, 'stuck_regardless');
+        end
+
+        function extraNeedsKnownRadars(testCase)
+            % A radar_id that isn't in the plan is an input error.
+            out = fullfile(testCase.folder, "plan_bad.csv");
+            X = table(9, true, VariableNames=["radar_id", "stuck_regardless"]);
+            testCase.verifyError(@() write_plan_csv_rev1([], testCase.s, out, extra=X), "retune:planCsv");
+        end
+
         function numbersRoundTripExactly(testCase)
             % required 10.183333333333245 MHz gives margins that need
             % all 17 significant digits; read back, they must be identical.
