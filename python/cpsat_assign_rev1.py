@@ -10,7 +10,9 @@ records.csv columns (one row per record):
   the record moves), bonus_at_or_above_mhz and w_bonus (extra weight when
   the record moves to at least that frequency; NaN for none),
   penalty_below_mhz and w_penalty (weight subtracted when the record moves
-  below that frequency; NaN for none), hint_freq_mhz (NaN for none).
+  below that frequency; NaN for none), hint_freq_mhz (NaN for none),
+  must_move (optional; 1 = the record's radar must move, so a plan without
+  it is infeasible).
 rows.csv columns: a, b, required_mhz (one row per record pair; the larger
   value is used when a pair appears twice).
 
@@ -141,6 +143,10 @@ def main():
             m.AddBoolAnd([lowb, mv[i]]).OnlyEnforceIf(t)
             m.AddBoolOr([lowb.Not(), mv[i].Not()]).OnlyEnforceIf(t.Not())
             terms.append(-int(round(wp)) * t)
+    for i in mover:
+        mm = num(rec[i].get('must_move'))
+        if mm:
+            m.Add(mv[i] == 1)
     m.Maximize(sum(terms) if terms else 0)
     for i in mover:
         h = num(rec[i].get('hint_freq_mhz'))
