@@ -83,6 +83,20 @@ classdef test_greedy_topdown_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function moverWithNoRowsGetsTop(testCase)
+            % C has no row at all, so the node order may skip it; it still
+            % moves, to its highest candidate (2950). A and B as in
+            % topCandidateWhenFree: 2900 and 2890.
+            radars = table(["A"; "B"; "C"], [true; true; true], [2750; 2760; 2770], ...
+                {[2900; 2850]; [2890; 2800]; [2950; 2940]}, ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            E = table("A", "B", 1, VariableNames=["tx", "rx", "required_mhz"]);
+            P = build_ga_problem_rev1([], radars, E);
+            S = greedy_topdown_rev1([], P);
+            testCase.verifyEqual(S.plan_mhz(:), [2900; 2890; 2950]);
+            testCase.verifyFalse(any(isnan(S.plan_mhz)));
+        end
+
         function topCandidateWhenFree(testCase)
             % One 1 MHz row: A takes 2900; B's 2890 is 10 MHz away (>= 1),
             % so each takes its first (highest) candidate.
