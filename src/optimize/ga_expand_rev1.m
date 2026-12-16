@@ -31,9 +31,12 @@ function S = ga_expand_rev1(app, P, opts)
 %        set 2 node in turn moves to its highest candidate that clears its
 %        rows up to that group's last row (the top if none does). Keep the
 %        parent and both children.
-%     5. Select (ga_select_rev1): drop duplicate plans, sort by lead
-%        (nodes before the first conflict) and fitness (conflict-free
-%        nodes), keep pop_size.
+%     5. Fitness is the lead: nodes before the first group with a
+%        conflict, from a walk down the node order that stops at the
+%        first conflict (ga_first_conflict_rev1), so rows further down,
+%        whose radars may still change, aren't checked. Select
+%        (ga_select_rev1): drop duplicate plans, sort by lead (stable),
+%        keep pop_size.
 %     6. Stop a population size after max_iter generations, or when the
 %        best lead hasn't risen for more than max_num_no_change
 %        generations; then double the population (new plans from the same
@@ -92,7 +95,6 @@ for k = 1:n    % pad each list; built-ins considered: lists differ in length
     CM(k, 1:nc(k)) = O.cand{k}(:)';
 end
 rows_of = accumarray([fa; sb], [(1:ne)'; (1:ne)'], [n 1], @(x) {sort(x)});
-inc = sparse([(1:ne)'; (1:ne)'], [fa; sb], 1, ne, n);    % row-node incidence, for fitness
 
 rs = RandStream("mrg32k3a", Seed=opts.seed);
 pop_size = opts.pop_size;
@@ -109,7 +111,7 @@ while true
     else
         act = sb <= steps(k_step);     % sb is the later node, so both ends are in the first nodes
     end
-    [~, ~, clear_now] = score(pop, act);
+    [~, first_row, clear_now] = score(pop, act);
     if clear_now(1)
         if k_step == numel(steps)
             solved = true;
@@ -136,12 +138,12 @@ while true
     gen_here = gen_here + 1;
     kids = zeros(0, n);
     for d = find(~clear_now)'    % plans with a conflict; built-ins considered: each child depends on its own conflict set
-        [c1, c2] = children(pop(d, :), act);
+        [c1, c2] = children(pop(d, :), act, fa(first_row(d)));
         kids = [kids; c1; c2]; %#ok<AGROW> two per plan
     end
     allp = [pop; kids];
-    [l2, f2] = score(allp, act);
-    keep = ga_select_rev1([], allp, l2, f2);
+    l2 = score(allp, act);
+    keep = ga_select_rev1([], allp, l2, l2);    % fitness is the lead, as in Nick's GA
     pop = allp(keep(1:min(pop_size, numel(keep))), :);
     if l2(keep(1)) > best_lead
         best_lead = l2(keep(1));
@@ -177,24 +179,20 @@ S = struct(status=status, plan_mhz=plan_mhz, plan_index=plan_index, n_conflicts=
     seed=opts.seed, seconds=toc(t0));
 
 % ---------------------------------------------------------------------
-    function [lead, fit, clear_now] = score(pp, act)
+    function [lead, row, clear_now] = score(pp, act)
         % lead: nodes before the first group with an active conflict (n
-        % when none); fit: nodes with no active conflict.
+        % when none), from a walk that stops at the first conflict
+        % (ga_first_conflict_rev1); row: that conflict's row (0 if none).
         Fp = CM(sub2ind(size(CM), repmat(1:n, size(pp, 1), 1), pp));
-        conf = abs(Fp(:, fa) - Fp(:, sb)) < req' & act';
-        [has, j] = max(conf, [], 2);
-        lead = repmat(n, size(pp, 1), 1);
-        lead(has) = fa(j(has)) - 1;
-        fit = sum((double(conf) * inc) == 0, 2);
-        clear_now = ~has;
+        [lead, row] = ga_first_conflict_rev1([], Fp, fa, sb, req, act);
+        clear_now = row == 0;
     end
 
-    function [c1, c2] = children(dna, act)
+    function [c1, c2] = children(dna, act, g)
+        % g: position of the first group with a conflict.
         Fd = CM(sub2ind(size(CM), 1:n, dna));
-        conf = abs(Fd(fa) - Fd(sb)) < req' & act';
-        r1 = find(conf, 1);
-        g = fa(r1);
-        rows_g = find(conf & fa' == g);
+        in_g = find(fa == g & act);
+        rows_g = in_g(abs(Fd(fa(in_g)) - Fd(sb(in_g))) < req(in_g)');
         if isscalar(rows_g)
             s1 = vv(rows_g);
             ends = [fa(rows_g), sb(rows_g)];
