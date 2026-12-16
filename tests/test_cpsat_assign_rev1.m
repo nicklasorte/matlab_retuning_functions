@@ -139,6 +139,31 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             testCase.verifyLessThan(S.plan.new_freq_mhz, 2895);
         end
 
+        function phasedRunsStepsInOrder(testCase)
+            % Mode "phased": every step-1 radar switches before any step-2
+            % radar; inside a step the solver picks the order. A today 2860
+            % MHz may use only 2900; B today 2750 may use only 2870; row 20.
+            % A step 1, B step 2: A switches first (2900 clears B's 2750 by
+            % 150), then B (2870 clears A's new 2900 by 30): both move,
+            % objective 2, A first.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A" "B"], ["1" "2"], [1 2], [2860 2750], [2900 2870], [2900 2870]);
+            E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="phased", seconds=10);
+            testCase.verifyEqual(S.plan.moved(:)', [1 1]);
+            testCase.verifyEqual(S.plan.switch_seq(:)', [1 2]);
+            % Steps swapped (B step 1, A step 2): B must switch while A is
+            % still at 2860; 2870 is 10 MHz from it (< 20), so B can't move.
+            % A moves (2900 clears B's 2750). Objective 1. Sequenced mode,
+            % free to order, moves both (A first).
+            R.step = [2; 1];
+            S = cpsat_assign_rev1([], R, E, mode="phased", seconds=10);
+            testCase.verifyEqual(S.plan.moved(:)', [1 0]);
+            testCase.verifyEqual(S.objective, 1);
+            S = cpsat_assign_rev1([], R, E, mode="sequenced", seconds=10);
+            testCase.verifyEqual(S.plan.moved(:)', [1 1]);
+        end
+
         function optionalRecordReleasedWhenItBlocks(testCase)
             % Radar A has two records: A1 today 2750 MHz (w_move 100) and A2
             % today 2850 MHz, optional (w_keep 1). Both may use 2800-2900
