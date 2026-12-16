@@ -29,6 +29,13 @@ function summary_csv = retune_step2_cases_rev1(app, env, opts)
 %   required separations, not row for row in the evaluated pairs file (red
 %   team RT-03).
 %
+%   Before the cases run, folders in cases/ that no current case owns
+%   are named in a retune:staleCaseFolder warning (they aren't read or
+%   listed). Stage 2g reads terrain itself rather than reusing stage 2a's
+%   ITM values, since its reliability array differs; the stage record
+%   covers cases_summary.csv only, so a rerun repeats every case (red team
+%   RT-09).
+%
 %   Writes cases/cases_summary.csv: case_id, the case values, and the path
 %   of each case's link budget file. Returns that file.
 %
@@ -91,6 +98,12 @@ grid = struct(nexrad_pattern=opts.nexrad_pattern, el_step_deg=opts.el_step_deg, 
 cap = "";
 if isfinite(opts.separation_ceiling_mhz), cap = "_cap" + opts.separation_ceiling_mhz; end
 
+base_hash = screen_hash_rev1(radars, cfg, env.deps);    % what the path loss stage stamped
+stale = stale_case_folders_rev1(dc, cases.case_id);
+if ~isempty(stale)
+    warning("retune:staleCaseFolder", "Case folders from removed cases (not read, not in cases_summary.csv): %s", strjoin(stale, ", "));
+end
+
 % ---- 2. Each case through the gain and link budget stages -------------------------
 lb_files = strings(height(cases), 1);
 for k = 1:height(cases)
@@ -103,7 +116,7 @@ for k = 1:height(cases)
     % The case's path loss column, with screen misses promoted again on it
     % (red team RT-01).
     t = case_pathloss_table_rev1(app, pl_all, c.itm_reliability_pct);
-    t.screen_hash = repmat(screen_hash_rev1(radars, cfg_k, env.deps), height(t), 1);
+    t = stamp_case_screen_hash_rev1(app, t, base_hash, screen_hash_rev1(radars, cfg_k, env.deps));   % red team RT-06
     pl_k = fullfile(dk, "step2_pathloss_" + run_k + ".csv");
     write_split_csv_rev1(app, t, pl_k, groups=step2_split_groups_rev1(app, "pathloss", string(t.Properties.VariableNames)));
     call_kw(@retune_step2_gain_rev1, app, env, merge(struct(pathloss_csv=pl_k, config_dir=cfg_dir, types=opts.gain_types, ...

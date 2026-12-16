@@ -214,7 +214,7 @@ classdef test_step2_cases_rev1 < matlab.unittest.TestCase
             out = fullfile(testCase.folder, "o4");
             write_case_config_rev1([], src, out, c);
             txt = string(fileread(fullfile(out, "run_settings_rev1.csv")));   % the text written, not a parsed double
-            v = extract(txt, lookBehindBoundary("itm_reliability_pct,") + wildcardPattern(Except=","));
+            v = regexp(txt, "itm_reliability_pct,([^,]*),", "tokens", "once");
             testCase.verifyEqual(v, "12.345678901");
         end
 

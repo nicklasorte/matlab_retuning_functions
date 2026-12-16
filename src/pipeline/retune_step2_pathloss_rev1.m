@@ -114,21 +114,15 @@ if isempty(cases)
     screen = smooth_earth_screen_rev1(app, pairs, radars, cfg, otr, parallel=use_pool);
 else
     % One screen per distinct (I/N, reliability); the union covers every case.
-    key = compose("%.10g|%.10g", cases.in_db(:), cases.itm_reliability_pct(:));
-    [~, iu] = unique(key, "stable");
-    screens = cell(1, numel(iu));
-    for k = 1:numel(iu)
-        cfg_k = cfg;
-        if isfinite(cases.in_db(iu(k)))
-            cfg_k.pairs.in_db(:) = cases.in_db(iu(k));
-        end
-        cfg_k.settings.itm_reliability_pct = cases.itm_reliability_pct(iu(k));
-        screens{k} = smooth_earth_screen_rev1(app, pairs, radars, cfg_k, otr, parallel=use_pool);
-        fprintf("Screen %d of %d (I/N %s, reliability %g%%): %d pairs inside\n", k, numel(iu), ...
-            compose("%g", cases.in_db(iu(k))), cases.itm_reliability_pct(iu(k)), nnz(screens{k}.within_se));    % NaN: pair inputs
+    cfgs = case_screen_configs_rev1(app, cfg, cases);
+    screens = cell(1, numel(cfgs));
+    for k = 1:numel(cfgs)
+        screens{k} = smooth_earth_screen_rev1(app, pairs, radars, cfgs{k}, otr, parallel=use_pool);
+        fprintf("Screen %d of %d (reliability %g%%): %d pairs inside\n", k, numel(cfgs), ...
+            cfgs{k}.settings.itm_reliability_pct, nnz(screens{k}.within_se));
     end
     screen = combine_screens_rev1(app, screens);
-    fprintf("Union of %d screens: %d pairs inside\n", numel(iu), nnz(screen.within_se));
+    fprintf("Union of %d screens: %d pairs inside\n", numel(cfgs), nnz(screen.within_se));
 end
 screen = classify_pairs_rev1(app, screen, radars, cfg);
 screen_hash = screen_hash_rev1(radars, cfg, deps);    % same recipe the link budget stage checks
