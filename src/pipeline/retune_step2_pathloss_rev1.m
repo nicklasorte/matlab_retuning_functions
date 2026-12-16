@@ -125,7 +125,7 @@ else
         cfg_k.settings.itm_reliability_pct = cases.itm_reliability_pct(iu(k));
         screens{k} = smooth_earth_screen_rev1(app, pairs, radars, cfg_k, otr, parallel=use_pool);
         fprintf("Screen %d of %d (I/N %s, reliability %g%%): %d pairs inside\n", k, numel(iu), ...
-            string(cases.in_db(iu(k))), cases.itm_reliability_pct(iu(k)), nnz(screens{k}.within_se));
+            compose("%g", cases.in_db(iu(k))), cases.itm_reliability_pct(iu(k)), nnz(screens{k}.within_se));    % NaN: pair inputs
     end
     screen = combine_screens_rev1(app, screens);
     fprintf("Union of %d screens: %d pairs inside\n", numel(iu), nnz(screen.within_se));
