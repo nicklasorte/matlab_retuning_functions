@@ -46,6 +46,38 @@ classdef test_ga_order_seed_select_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(O.pos(O.order), (1:5)');
         end
 
+        function sumDeltaFWeightChangesOrder(testCase)
+            % weight "sum_delta_f": each node's weight is the sum of its
+            % required separations (larger direction) to every neighbor,
+            % the summed weight of the old link_weight_rev3. Laydown with no
+            % mover-to-mover edge (so no ghost edges): movers 1, 2; fixed 3
+            % at 2850, 4 at 2860; rows 1->3 90, 2->3 10, 2->4 10 MHz.
+            %   links (degree + 1): M0001 2, M0002 3, F0003 3, F0004 2
+            %     -> F0003, M0002 (tie, alphabetical), F0004, M0001
+            %   sum_delta_f: M0001 90, M0002 20, F0003 100, F0004 10
+            %     -> F0003, M0001, M0002, F0004
+            c = (2800:10:2820)';
+            radars = table((1:4)', [true; true; false; false], [2750; 2760; 2850; 2860], ...
+                {c; c; 2850; 2860}, VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            edges = table([1; 2; 2], [3; 3; 4], [90; 10; 10], VariableNames=["tx", "rx", "required_mhz"]);
+            P2 = build_ga_problem_rev1([], radars, edges);
+            O = ga_order_rev1([], P2);
+            testCase.verifyEqual(O.name, ["F0003"; "M0002"; "F0004"; "M0001"]);
+            Os = ga_order_rev1([], P2, weight="sum_delta_f");
+            testCase.verifyEqual(Os.name, ["F0003"; "M0001"; "M0002"; "F0004"]);
+            testCase.verifyEqual(Os.weight, [100; 90; 20; 10]);
+            testCase.verifyEqual(O.weight, [3; 3; 2; 2]);
+            testCase.verifyError(@() ga_order_rev1([], P2, weight="other"), "retune:gaOrder");
+            % weight "pair_delta_f" (weight_idx_cut_deltaF_node_add_rev5):
+            % pairs from the largest separation down; each pair's nodes
+            % join the order (alphabetical within one separation) the first
+            % time they appear. 90 MHz: F0003, M0001; 10 MHz: F0003 (in),
+            % F0004, M0002. Weight is the node's largest pair separation.
+            Op = ga_order_rev1([], P2, weight="pair_delta_f");
+            testCase.verifyEqual(Op.name, ["F0003"; "M0001"; "F0004"; "M0002"]);
+            testCase.verifyEqual(Op.weight, [90; 90; 10; 10]);
+        end
+
         function checkGroupsInOldOrder(testCase)
             % Each pair sits in the group of its earlier node, sorted by
             % the later node's position. Group 1 (M0001): M0002 (2),
