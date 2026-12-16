@@ -392,7 +392,7 @@ def main():
                     m.Add(sh >= int(math.ceil(t - 1e-9)) - f[i]).OnlyEnforceIf(mk)
                     lvl_terms[k].append(-int(round(w)) * sh)
                     if c < t:
-                        lvl_terms[k].append(-int(round(w * (t - c))) * sk)
+                        lvl_terms[k].append(-int(math.ceil(w * (t - c) - 1e-9)) * sk)
             th, wt = lists(i, f'L{k}_over_mhz'), lists(i, f'L{k}_w_over')
             if len(th) != len(wt):
                 sys.exit(f'L{k}_over_mhz and L{k}_w_over need the same length: {i}')
@@ -402,7 +402,7 @@ def main():
                     m.Add(ov >= f[i] - int(math.floor(t + 1e-9))).OnlyEnforceIf(mk)
                     lvl_terms[k].append(-int(round(w)) * ov)
                     if c > t:
-                        lvl_terms[k].append(-int(round(w * (c - t))) * sk)
+                        lvl_terms[k].append(-int(math.ceil(w * (c - t) - 1e-9)) * sk)
             w = num(rec[i].get(f'L{k}_w_move'))
             if w:
                 lvl_terms[k].append(int(round(w)) * mk)
@@ -421,8 +421,7 @@ def main():
             z = m.NewBoolVar('')
             m.Add(f[a] - f[b] >= gap(sm)).OnlyEnforceIf([u, z, A] + ka + kb)
             m.Add(f[b] - f[a] >= gap(sm)).OnlyEnforceIf([u, z.Not(), A] + ka + kb)
-            continue
-        if A is not None and B is not None:
+        elif A is not None and B is not None:
             z = m.NewBoolVar('')
             m.Add(f[a] - f[b] >= gap(sm)).OnlyEnforceIf([u, z, A, B] + ka + kb)
             m.Add(f[b] - f[a] >= gap(sm)).OnlyEnforceIf([u, z.Not(), A, B] + ka + kb)
@@ -431,6 +430,8 @@ def main():
                 # sm of p_'s current one
                 lo_c, hi_c = clear_limits(cur[p_], sm)
                 if mode == 'any':
+                    if step[p_] < step[q_]:
+                        continue    # p_'s step has finished (the hard rule's exception)
                     zz = m.NewBoolVar('')
                     m.Add(f[q_] >= hi_c).OnlyEnforceIf([u, zz, mv[q_], mv[p_]] + ka + kb)
                     m.Add(f[q_] <= lo_c).OnlyEnforceIf([u, zz.Not(), mv[q_], mv[p_]] + ka + kb)
@@ -444,7 +445,7 @@ def main():
                     m.Add(spos[grp[q_]] >= spos[grp[p_]] + 1).OnlyEnforceIf([u, mv[p_], mv[q_], clr.Not()] + ka + kb)
         for p_, q_, Q, kq, kp in ((a, b, B, kb, ka), (b, a, A, ka, kb)):
             # q_ moves, p_ stays (or is fixed): q_'s new frequency clears p_'s current one
-            if Q is None:
+            if Q is None or (A is not None and B is not None and grp[a] == grp[b]):
                 continue
             P_ = mvl(p_)
             lo_c, hi_c = clear_limits(cur[p_], sm)
@@ -584,14 +585,18 @@ def main():
             m.Add(tt >= int(round(vv)))
         m.Maximize(sum(lvl_terms[k]))
         set_hints(sf, smv)
+        saved = (dict(state['rel']), list(state['met']))
         res = solve_loop(time.time(), keep_on_fail=True)
         if res[0] is None:
             level_out.append({'level': k, 'status': cp_model.CpSolverStatus.Name(res[1]), 'objective': None, 'bound': None})
             weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
+            state['rel'], state['met'] = saved
             break
         s2, st2, sf2, smv2, order2, cyc2 = res
         if cyc2 is not None:
             level_out.append({'level': k, 'status': 'CYCLE_LEFT', 'objective': None, 'bound': None})
+            weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
+            state['rel'], state['met'] = saved
             break
         s, st, sf, smv, order, cyc = res
         level_out.append({'level': k, 'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound()})
