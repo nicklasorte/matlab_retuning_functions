@@ -11,6 +11,17 @@ classdef test_greedy_topdown_rev1 < matlab.unittest.TestCase
         end
     end
 
+    methods (Static)
+        function [P, w] = two_movers()
+            radars = table(["A"; "B"], [true; true], [2860; 2750], {2900; 2870}, ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            E = table("A", "B", 20, VariableNames=["tx", "rx", "required_mhz"]);
+            P = build_ga_problem_rev1([], radars, E);
+            w = zeros(P.n_nodes, 1);
+            w(1) = 2; w(2) = 1;                         % A before B
+        end
+    end
+
     methods (Test)
         function handExample(testCase)
             % F fixed at 2895. A (today 2750) first, then B (today 2760);
@@ -95,6 +106,93 @@ classdef test_greedy_topdown_rev1 < matlab.unittest.TestCase
             S = greedy_topdown_rev1([], P);
             testCase.verifyEqual(S.plan_mhz(:), [2900; 2890; 2950]);
             testCase.verifyFalse(any(isnan(S.plan_mhz)));
+        end
+
+        function sequencedFreesTheBlockersChannel(testCase)
+            % A today 2860, only 2900; B today 2750, only 2870; row A-B 20.
+            % Any order: B at 2870 is 10 from A's current 2860 (< 20), so B
+            % stays. Sequenced, A first: A 2900 (150 from B's 2750), then
+            % A's old 2860 is gone; B 2870 is 30 from A's 2900 (>= 20).
+            % Expected: plan [2900; 2870], switch order A then B.
+            [P, w] = test_greedy_topdown_rev1.two_movers();
+            S0 = greedy_topdown_rev1([], P, weight="custom", node_weight=w);
+            testCase.verifyEqual(S0.plan_mhz(:), [2900; 2750]);
+            S = greedy_topdown_rev1([], P, weight="custom", node_weight=w, switch_order="sequenced");
+            testCase.verifyEqual(S.plan_mhz(:), [2900; 2870]);
+            testCase.verifyEqual(S.switch_order(:), [1; 2]);
+            testCase.verifyEmpty(S.kept_cols);
+            testCase.verifyEqual(S.n_conflicts, 0);
+        end
+
+        function sequencedOrderMatters(testCase)
+            % Same radars, B first: B at 2870 is 10 from A's current 2860,
+            % so B stays; A then moves to 2900. Expected plan [2900; 2750],
+            % B kept, switch order A only.
+            [P, ~] = test_greedy_topdown_rev1.two_movers();
+            w = zeros(P.n_nodes, 1);
+            w(2) = 2; w(1) = 1;
+            S = greedy_topdown_rev1([], P, weight="custom", node_weight=w, switch_order="sequenced");
+            testCase.verifyEqual(S.plan_mhz(:), [2900; 2750]);
+            testCase.verifyEqual(S.kept_cols(:), 2);
+            testCase.verifyEqual(S.switch_order(:), 1);
+        end
+
+        function sequencedStepOneFirst(testCase)
+            % N (step 1) today 2860, only 2950; A (step 2) today 2750, only
+            % 2870; row N-A 20. A has the higher weight, but step 1 switches
+            % first: N 2950 (200 from A's 2750), then A 2870 (80 from N's
+            % 2950). Expected plan [2950; 2870], switch order N, A.
+            radars = table(["N"; "A"], [true; true], [2860; 2750], {2950; 2870}, ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            E = table("N", "A", 20, VariableNames=["tx", "rx", "required_mhz"]);
+            P = build_staged_problem_rev1([], radars, E, [1; 2]);
+            w = zeros(P.n_nodes, 1);
+            w(2) = 5; w(1) = 1;
+            S = greedy_topdown_rev1([], P, weight="custom", node_weight=w, switch_order="sequenced");
+            testCase.verifyEqual(S.plan_mhz(:), [2950; 2870]);
+            testCase.verifyEqual(S.switch_order(:), [1; 2]);
+        end
+
+        function sequencedPlansAreValid(testCase)
+            % Random made-up problems: replay the switch order and check
+            % every switch (new against later radars' current, new against
+            % every placed new, fixed radars), plus no pair in conflict at
+            % the end except today's pairs.
+            rs = RandStream("mrg32k3a", Seed=11);
+            for t = 1:10
+                n = 15;
+                ids = "R" + (1:n)';
+                mv = [true(12, 1); false(3, 1)];
+                cur = 2700 + randi(rs, 199, n, 1);
+                cand = repmat({(2900:-1:2800)'}, n, 1);
+                cand(~mv) = num2cell(cur(~mv));
+                radars = table(ids, mv, cur, cand, VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+                pr = nchoosek(1:n, 2);
+                pr = pr(rand(rs, size(pr, 1), 1) < 0.3, :);
+                req = randi(rs, 60, size(pr, 1), 1);
+                E = table(ids(pr(:, 1)), ids(pr(:, 2)), req, VariableNames=["tx", "rx", "required_mhz"]);
+                P = build_ga_problem_rev1([], radars, E);
+                S = greedy_topdown_rev1([], P, switch_order="sequenced");
+                newf = cur;
+                newf(P.radar_of_node(P.moving_nodes)) = S.plan_mhz;
+                movedr = false(n, 1);
+                movedr(P.radar_of_node(P.moving_nodes(S.switch_order))) = true;
+                seq = zeros(n, 1);
+                seq(P.radar_of_node(P.moving_nodes(S.switch_order))) = 1:numel(S.switch_order);
+                for k = 1:size(pr, 1)
+                    i = pr(k, 1); j = pr(k, 2); r = req(k);
+                    if movedr(i) && movedr(j)
+                        testCase.verifyGreaterThanOrEqual(abs(newf(i) - newf(j)), r);
+                        later = j; earlier = i;
+                        if seq(i) > seq(j), later = i; earlier = j; end
+                        testCase.verifyGreaterThanOrEqual(abs(newf(earlier) - cur(later)), r, sprintf("problem %d pair %d", t, k));
+                    elseif movedr(i)
+                        testCase.verifyGreaterThanOrEqual(abs(newf(i) - cur(j)), r, sprintf("problem %d pair %d", t, k));
+                    elseif movedr(j)
+                        testCase.verifyGreaterThanOrEqual(abs(newf(j) - cur(i)), r, sprintf("problem %d pair %d", t, k));
+                    end
+                end
+            end
         end
 
         function topCandidateWhenFree(testCase)
