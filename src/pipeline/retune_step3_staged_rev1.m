@@ -90,6 +90,19 @@ in_scope = ismember(string(lb.tx_gmf_serial), string(gmf.gmf_serial)) & ismember
 lb = lb(in_scope, :);
 settings = read_ga_settings_rev1(app, opts.settings_file);
 raster = str2double(settings.value(settings.setting == "raster_mhz"));
+% GA fallback when the exact search hits its limit: "expand" (expanding-node
+% GA, heaviest-component order, keep-stuck; Nick, December 15, 2026) or
+% "min_conflicts" (ga_solve_rev1). Settings rows ga_fallback and, for
+% "expand", expand_pop_size, expand_max_pop_size, expand_max_iter,
+% expand_max_num_no_change.
+ga_fallback = "expand";
+if any(settings.setting == "ga_fallback")
+    ga_fallback = settings.value(settings.setting == "ga_fallback");
+end
+if ~ismember(ga_fallback, ["expand", "min_conflicts"])
+    error("retune:gaSettings", "ga_fallback must be ""expand"" or ""min_conflicts""; got %s.", ga_fallback);
+end
+expand_set = @(name) setting_number(settings, "expand_" + name);
 
 [R1, edges] = load_ga_phase_inputs_rev1(app, gmf, lb, settings, step1_phase);
 R2 = load_ga_phase_inputs_rev1(app, gmf, lb, settings, step2_phase);
@@ -162,8 +175,52 @@ ga_conflicts = table(zeros(0, 1), zeros(0, 1), zeros(0, 1), strings(0, 1), strin
 for round_k = 1:200
     P = build_staged_problem_rev1(app, radars, [edges; soft], step);
     S = solve_exact_rev1(app, P, max_nodes=opts.exact_max_nodes, filter_max_nodes=opts.filter_max_nodes);
-    if S.status == "limit"
-        % Exact search hit its limit: GA fallback on the same problem.
+    if S.status == "limit" && ga_fallback == "expand"
+        % Exact search hit its limit: expanding-node GA (Nick, December 15,
+        % 2026: "Swap the pipeline fallback to the expanding node"), with
+        % the heaviest-component order and keep-stuck, so it always ends with
+        % a plan that clears every row. Its moves change only the radars at
+        % the first conflict, each to its highest clear candidate.
+        w = hard_cluster_weights_rev1(app, P, "heavy_component");
+        G = ga_expand_rev1(app, P, weight="custom", node_weight=w, expand="induced", keep_stuck=true, ...
+            pop_size=expand_set("pop_size"), max_pop_size=expand_set("max_pop_size"), ...
+            max_iter=expand_set("max_iter"), max_num_no_change=expand_set("max_num_no_change"), seed=1);
+        fprintf("Round %d: exact search hit its limit; expanding-node GA fallback: %s, %d kept, %d generations, seed %d\n", ...
+            round_k, G.status, numel(G.kept_cols), G.generations, G.seed);
+        if G.status == "solved"
+            kc = G.kept_cols(:);
+            if ~isempty(kc)
+                kid = string(P.radar_ids(P.radar_of_node(P.moving_nodes(kc))));
+                g = ismember(radars.radar_group, radars.radar_group(ismember(ids, kid))) & radars.moving;
+                why = "GA keep-stuck: " + strjoin(G.bottlenecks.kept_radar_ids, "; ");
+                kept = [kept; table(ids(g), step(g), repmat(round_k, nnz(g), 1), repmat(why, nnz(g), 1), radars.optional(g), ...
+                    VariableNames=["radar_id", "step", "round", "core", "optional"])]; %#ok<AGROW> one round
+                radars.moving(g) = false;
+                radars.candidates_mhz(g) = num2cell(radars.current_freq_mhz(g));
+                step(g) = 0;
+            end
+            S.plan_mhz = G.plan_mhz;       % kept columns sit on their current frequency
+            S.status = "solved (expanding-node GA fallback)";
+            break
+        end
+        % Not solved: a kept radar's current frequency can't clear another
+        % radar's current frequency (today's pair). Fix the kept radars and
+        % run again; with them fixed, today's pairs are pre-existing.
+        kc = G.kept_cols(:);
+        if isempty(kc)
+            error("retune:exactSearch", "The expanding-node GA fallback ended without a plan and kept nothing (%s).", G.status);
+        end
+        kid = string(P.radar_ids(P.radar_of_node(P.moving_nodes(kc))));
+        g = ismember(radars.radar_group, radars.radar_group(ismember(ids, kid))) & radars.moving;
+        why = "GA keep-stuck: " + strjoin(G.bottlenecks.kept_radar_ids, "; ");
+        kept = [kept; table(ids(g), step(g), repmat(round_k, nnz(g), 1), repmat(why, nnz(g), 1), radars.optional(g), ...
+            VariableNames=["radar_id", "step", "round", "core", "optional"])]; %#ok<AGROW> a few rounds
+        radars.moving(g) = false;
+        radars.candidates_mhz(g) = num2cell(radars.current_freq_mhz(g));
+        step(g) = 0;
+        continue
+    elseif S.status == "limit"
+        % Exact search hit its limit: min-conflicts GA fallback (ga_fallback = min_conflicts).
         G = ga_solve_rev1(app, P);
         fprintf("Round %d: exact search hit its limit; GA fallback: %s, %d conflicts, %d generations, seed %d\n", ...
             round_k, G.status, G.n_conflicts, G.generations, G.seed);
@@ -284,6 +341,7 @@ summary = [
     "moving: step 1 " + nnz(step == 1) + " records, step 2 " + nnz(step == 2) + " records; kept in place: " + height(kept) + " records (" + nnz(kept.optional) + " optional movers) " + strjoin([kept.radar_id; ""], ", ")
     "reinsert pass: " + height(reinserted) + " kept records moved back in " + strjoin([reinserted.radar_id; ""], ", ")
     "optional " + soft_mhz + " MHz separations: " + n_soft + " pairs; kept in the search " + height(soft) + ", dropped " + height(dropped_soft) + ", not met in the plan " + n_soft_unmet + "; from " + opts.soft_label
+    "GA fallback (if the exact search hits its limit): " + ga_fallback
     "exact search: " + S.status + " in " + round(secs, 1) + " s; GA conflicts kept in place: " + height(ga_conflicts) + " pairs over " + numel(unique(ga_conflicts.round)) + " rounds"
     "check step 1: all_pass " + c1.all_pass + ", failing " + c1.n_fail + ", smallest margin " + margin_text(c1.min_margin_mhz)
     "check step 2: all_pass " + c2.all_pass + ", failing " + c2.n_fail + ", smallest margin " + margin_text(c2.min_margin_mhz)
@@ -313,4 +371,16 @@ opts = detectImportOptions(file, Delimiter=",", VariableNamingRule="preserve");
 opts.VariableNamesLine = 1;
 opts.DataLines = [2 Inf];
 T = readtable(file, opts);
+end
+
+function v = setting_number(settings, name)
+% A numeric GA setting; it must be in the settings file when it's used.
+k = settings.setting == name;
+if ~any(k)
+    error("retune:gaSettings", "Setting %s is missing from the settings file.", name);
+end
+v = str2double(settings.value(k));
+if ~isfinite(v)
+    error("retune:gaSettings", "Setting %s isn't a number: %s.", name, settings.value(k));
+end
 end
