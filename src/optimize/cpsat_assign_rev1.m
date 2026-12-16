@@ -1,0 +1,129 @@
+function S = cpsat_assign_rev1(app, records, rows, opts)
+%cpsat_assign_rev1  Exact frequency assignment with OR-Tools CP-SAT, called from MATLAB.
+%
+%   S = cpsat_assign_rev1(app, records, rows, Name=Value) writes the
+%   problem to CSV files, runs python/cpsat_assign_rev1.py with the Python
+%   that pyenv names (or opts.python), and reads the plan back. The solver
+%   maximizes the weighted records that move and proves the optimum when
+%   it finishes in time. It needs Python 3 with the ortools package
+%   (pip install ortools); MATLAB itself needs no toolbox for this.
+%
+%   records  table, one row per record: record_id, group (records of one
+%            radar move together), step (0 never moves; movers 1, 2, ...),
+%            current_freq_mhz, cand_lo_mhz, cand_hi_mhz (integer channel
+%            range, 1 MHz grid). Optional: w_move (weight when the record
+%            moves, default 1 for movers), bonus_at_or_above_mhz and
+%            w_bonus, penalty_below_mhz and w_penalty, hint_freq_mhz
+%            (default NaN or 0).
+%   rows     table: a, b (record_id), required_mhz.
+%
+%   Rules and the switching modes are in the Python file's help:
+%   mode "any" (every new frequency clears every other mover's current
+%   frequency, except a lower step's for a higher step) or "sequenced"
+%   (radars switch in a planned order, written as switch_seq).
+%
+%   Name-value options: mode ("sequenced"), seconds (60), workers (2),
+%   max_rounds (100, cycle cuts in sequenced mode), python ("" for
+%   pyenv().Executable), script ("" for the file beside this repo's
+%   src folder), work_folder ("" for a new temporary folder).
+%
+%   S fields: plan (record_id, moved, new_freq_mhz, switch_seq), status
+%   ("OPTIMAL" or "FEASIBLE"), objective, bound, cuts, seconds, mode.
+%
+%   Errors: retune:cpsat (bad input, no Python, no ortools, no plan).
+%
+%   Built-ins: writetable, readtable, system, jsondecode, pyenv. The solver
+%   is OR-Tools CP-SAT (no MATLAB equivalent without the Optimization
+%   Toolbox; intlinprog considered).
+
+arguments
+    app %#ok<INUSA> kept for the Movelist-style signature
+    records table
+    rows table
+    opts.mode (1, 1) string {mustBeMember(opts.mode, ["any", "sequenced"])} = "sequenced"
+    opts.seconds (1, 1) double {mustBePositive} = 60
+    opts.workers (1, 1) double {mustBeInteger, mustBePositive} = 2
+    opts.max_rounds (1, 1) double {mustBeInteger, mustBePositive} = 100
+    opts.python (1, 1) string = ""
+    opts.script (1, 1) string = ""
+    opts.work_folder (1, 1) string = ""
+end
+need = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz"];
+missing = setdiff(need, string(records.Properties.VariableNames));
+if ~isempty(missing)
+    error("retune:cpsat", "records needs columns: %s.", strjoin(missing, ", "));
+end
+if ~all(ismember(["a", "b", "required_mhz"], string(rows.Properties.VariableNames)))
+    error("retune:cpsat", "rows needs columns a, b, required_mhz.");
+end
+R = records;
+R.record_id = string(R.record_id);
+R.group = string(R.group);
+mv = R.step > 0;
+defaults = struct(w_move=double(mv), bonus_at_or_above_mhz=NaN, w_bonus=0, penalty_below_mhz=NaN, w_penalty=0, hint_freq_mhz=NaN);
+for v = string(fieldnames(defaults))'    % fill optional columns; built-ins considered: addvars per column
+    if ~ismember(v, string(R.Properties.VariableNames))
+        d = defaults.(v);
+        if isscalar(d), d = repmat(d, height(R), 1); end
+        R.(v) = d;
+    end
+end
+if numel(unique(R.record_id)) ~= height(R)
+    error("retune:cpsat", "record_id values must be unique.");
+end
+E = table(string(rows.a), string(rows.b), rows.required_mhz, VariableNames=["a", "b", "required_mhz"]);
+if ~all(ismember([E.a; E.b], R.record_id))
+    error("retune:cpsat", "rows name a record that isn't in records.");
+end
+py_exe = opts.python;
+if py_exe == ""
+    pe = pyenv;
+    py_exe = string(pe.Executable);
+end
+if py_exe == "" || ~isfile(py_exe)
+    error("retune:cpsat", "No Python found; set pyenv or opts.python.");
+end
+script = opts.script;
+if script == ""
+    script = fullfile(fileparts(fileparts(fileparts(mfilename("fullpath")))), "python", "cpsat_assign_rev1.py");
+end
+if ~isfile(script)
+    error("retune:cpsat", "Solver script not found: %s", script);
+end
+wf = opts.work_folder;
+if wf == ""
+    wf = string(tempname);
+end
+if ~isfolder(wf), mkdir(wf); end
+fr = fullfile(wf, "records.csv");
+fe = fullfile(wf, "rows.csv");
+fo = fullfile(wf, "plan.csv");
+fs = fullfile(wf, "status.json");
+cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz", "w_move", ...
+    "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz"];
+T = R(:, cols);
+for v = cols(3:end)    % full precision; built-ins considered: writetable has no precision option
+    T.(v) = compose("%.17g", double(T.(v)));
+end
+writetable(T, fr);
+writetable(E, fe);
+cmd = sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s %g %d %d 2>&1', py_exe, script, fr, fe, fo, fs, opts.mode, ...
+    opts.seconds, opts.workers, opts.max_rounds);
+[st, out] = system(cmd);
+if st ~= 0
+    if contains(out, "No module named 'ortools'")
+        error("retune:cpsat", "Python at %s has no ortools; run: %s -m pip install --user ortools", py_exe, py_exe);
+    end
+    error("retune:cpsat", "CP-SAT run failed: %s", strtrim(out));
+end
+info = jsondecode(fileread(fs));
+plan = readtable(fo, TextType="string", Delimiter=",");
+plan.record_id = string(plan.record_id);
+[~, k] = ismember(R.record_id, plan.record_id);
+plan = plan(k, :);
+if ~ismember("switch_seq", string(plan.Properties.VariableNames)) || ~isnumeric(plan.switch_seq)
+    plan.switch_seq = str2double(string(plan.switch_seq));
+end
+S = struct(plan=plan, status=string(info.status), objective=info.objective, bound=info.bound, ...
+    cuts=info.cuts, seconds=info.seconds, mode=string(info.mode));
+end
