@@ -17,8 +17,11 @@ function [radars, exempt] = exempt_infeasible_movers_rev1(app, radars, edges, op
 %   loop), blocked_radar_id (the record that had no feasible candidate),
 %   tightest_required_mhz, tightest_against.
 %
-%   Name-value option: max_rounds (default 50); more rounds raise
-%   retune:gaExempt.
+%   Name-value options: max_rounds (default 50; more rounds raise
+%   retune:gaExempt); step (one value per radar row: 0 fixed, 1 or 2 the
+%   mover's step), to check against the staged problem
+%   (build_staged_problem_rev1), where a step-1 mover's old frequency
+%   doesn't block step-2 movers.
 %
 %   Built-ins: ismember, unique, vertcat.
 
@@ -27,6 +30,7 @@ arguments
     radars table
     edges table
     opts.max_rounds (1, 1) double {mustBeInteger, mustBePositive} = 50
+    opts.step (:, 1) double = zeros(0, 1)
 end
 
 if ismember("radar_group", radars.Properties.VariableNames)
@@ -35,6 +39,9 @@ else
     grp = (1:height(radars))';
 end
 parts = cell(0, 1);
+if ~isempty(opts.step) && numel(opts.step) ~= height(radars)
+    error("retune:gaExempt", "step needs one value per radar row (%d).", height(radars));
+end
 for round = 1:opts.max_rounds + 1
     if round > opts.max_rounds
         error("retune:gaExempt", "Movers were still blocked after %d rounds.", opts.max_rounds);
@@ -42,7 +49,13 @@ for round = 1:opts.max_rounds + 1
     if ~any(radars.moving)
         break
     end
-    F = check_mover_feasibility_rev1(app, build_ga_problem_rev1(app, radars, edges));
+    if isempty(opts.step)
+        F = check_mover_feasibility_rev1(app, build_ga_problem_rev1(app, radars, edges));
+    else
+        st = opts.step;
+        st(~radars.moving) = 0;                     % fixed in an earlier round
+        F = check_mover_feasibility_rev1(app, build_staged_problem_rev1(app, radars, edges, st));
+    end
     blocked = F(F.n_feasible == 0, :);
     if isempty(blocked)
         break
