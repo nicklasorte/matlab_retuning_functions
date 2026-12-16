@@ -117,6 +117,35 @@ def test_soft_pair_unmet_keeps_plan():
     assert out['x']['moved'] == '1' and st['levels'][0]['objective'] == 0, (out, st)
 
 
+def test_soft_any_step_exception():
+    # Mode any: x (step 2) moves to 2800 next to y's current 2800; y (step 1)
+    # has finished its step, so its current frequency no longer binds x (hard
+    # rule exception). y moves to 2850. Soft pair met at the end (50 MHz apart).
+    R = [rec('x', 'X', 2, 2750, 2800, 2800, w_move=1000), rec('y', 'Y', 1, 2800, 2850, 2850, w_move=1000)]
+    out, st = run(R, [], mode='any', soft=[('x', 'y', 1, 1, 3)])
+    assert out['x']['moved'] == '1' and out['y']['moved'] == '1' and st['levels'][0]['objective'] == 1, (out, st)
+
+
+def test_soft_same_group_both_stay_unmet():
+    # Two records of one radar 0.5 MHz apart that both stay: a 1 MHz soft pair
+    # is not met (objective 0).
+    R = [rec('a', 'G', 1, 2800, 2805, 2805, L3_w_move='-5'), rec('b', 'G', 1, 2800.5, 2810, 2810, L3_w_move='-5')]
+    out, st = run(R, [], soft=[('a', 'b', 1, 1, 4)])
+    lv = {l['level']: l['objective'] for l in st['levels']}
+    assert out['a']['moved'] == '0' or lv[4] == 1, (out, st)
+    if out['a']['moved'] == '0':
+        assert lv[4] == 0, st
+
+
+def test_short_half_mhz_rounds_up():
+    # A staying record at 2875.5 MHz short of 2900: 24.5 MHz, weight 1 counts
+    # as 25 (rounded up); at 2876.5: 23.5 counts as 24. Objectives -25, -24.
+    for c, want in ((2875.5, -25), (2876.5, -24)):
+        R = [rec('a', 'A', 1, c, 2700, 2700, L3_short_mhz='2900', L3_w_short='1', L3_w_move='-1000')]
+        out, st = run(R, [])
+        assert out['a']['moved'] == '0' and st['levels'][0]['objective'] == want, (c, st)
+
+
 if __name__ == '__main__':
     fails = 0
     for k, v in list(globals().items()):
