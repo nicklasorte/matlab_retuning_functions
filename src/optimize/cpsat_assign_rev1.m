@@ -14,7 +14,8 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %            range, 1 MHz grid). Optional: w_move (weight when the record
 %            moves, default 1 for movers), bonus_at_or_above_mhz and
 %            w_bonus, penalty_below_mhz and w_penalty, hint_freq_mhz,
-%            must_move (1: the record's radar must move; default NaN or 0),
+%            must_move (1: the record's radar must move; an optional
+%            record also meets it by being released; default NaN or 0),
 %            w_keep (above 0 makes the record optional: the solver may
 %            release it, a released record binds nothing, each kept
 %            optional record earns w_keep, and a released record earns its
@@ -24,7 +25,13 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %            w2_stay, w2_freq, w2_below with thr2_below_mhz, w2_above with
 %            thr2_at_or_above_mhz (see the Python file). The first goal is
 %            solved, held at its best value, then the second is maximized.
-%   rows     table: a, b (record_id), required_mhz.
+%   rows     table: a, b (record_id), required_mhz (finite, at least 0).
+%
+%   Checks (retune:cpsat): unique record_id; finite current_freq_mhz;
+%   integer step at least 0; for movers, integer cand_lo_mhz <=
+%   cand_hi_mhz; one step for every mover of a group; finite required_mhz
+%   at least 0. A record of a radar that never moves (step 0) binds the
+%   radar's movers at its current frequency.
 %
 %   Rules and the switching modes are in the Python file's help:
 %   mode "any" (every new frequency clears every other mover's current
@@ -39,7 +46,8 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   src folder), work_folder ("" for a new temporary folder).
 %
 %   S fields: plan (record_id, moved, new_freq_mhz, switch_seq, released), status
-%   ("OPTIMAL" or "FEASIBLE", of the last solve), objective and bound
+%   ("OPTIMAL" or "FEASIBLE": the weaker of the first- and second-goal
+%   solves), status_first (the first goal's solve), objective and bound
 %   (first goal), objective2 and bound2 (second goal; NaN without one),
 %   cuts, seconds, mode.
 %
@@ -85,11 +93,34 @@ end
 if numel(unique(R.record_id)) ~= height(R)
     error("retune:cpsat", "record_id values must be unique.");
 end
+bad = R.record_id(~isfinite(R.current_freq_mhz));
+if ~isempty(bad)
+    error("retune:cpsat", "current_freq_mhz must be a finite number: %s.", strjoin(bad, ", "));
+end
+bad = R.record_id(~(isfinite(R.step) & R.step == round(R.step) & R.step >= 0));
+if ~isempty(bad)
+    error("retune:cpsat", "step must be an integer at least 0: %s.", strjoin(bad, ", "));
+end
+lo = R.cand_lo_mhz; hi = R.cand_hi_mhz;
+bad = R.record_id(mv & ~(isfinite(lo) & isfinite(hi) & lo == round(lo) & hi == round(hi) & lo <= hi));
+if ~isempty(bad)
+    error("retune:cpsat", "Movers need integer cand_lo_mhz <= cand_hi_mhz (1 MHz channels): %s.", strjoin(bad, ", "));
+end
+if any(mv)
+    [g, gname] = findgroups(R.group(mv));
+    n_steps = splitapply(@(x) numel(unique(x)), R.step(mv), g);   % built-ins considered: groupsummary (same result, more code)
+    if any(n_steps > 1)
+        error("retune:cpsat", "Every mover of a group needs the same step: %s.", strjoin(gname(n_steps > 1), ", "));
+    end
+end
 if any(R.w_keep > 0 & ~mv)
     error("retune:cpsat", "An optional record (w_keep above 0) must be able to move (step above 0): %s.", ...
         strjoin(R.record_id(R.w_keep > 0 & ~mv), ", "));
 end
 E = table(string(rows.a), string(rows.b), rows.required_mhz, VariableNames=["a", "b", "required_mhz"]);
+if ~isnumeric(E.required_mhz) || any(~isfinite(E.required_mhz) | E.required_mhz < 0)
+    error("retune:cpsat", "required_mhz must be a finite number at least 0.");
+end
 if ~all(ismember([E.a; E.b], R.record_id))
     error("retune:cpsat", "rows name a record that isn't in records.");
 end
@@ -136,8 +167,9 @@ if st ~= 0
     error("retune:cpsat", "CP-SAT run failed: %s", strtrim(out));
 end
 info = jsondecode(fileread(fs));
-plan = readtable(fo, TextType="string", Delimiter=",");
-plan.record_id = string(plan.record_id);
+po = detectImportOptions(fo, Delimiter=",", TextType="string");
+po = setvartype(po, "record_id", "string");     % IDs like "001" or "08081e4" stay text
+plan = readtable(fo, po);
 [~, k] = ismember(R.record_id, plan.record_id);
 plan = plan(k, :);
 if ~ismember("switch_seq", string(plan.Properties.VariableNames)) || ~isnumeric(plan.switch_seq)
@@ -149,6 +181,8 @@ end
 o2 = NaN; b2 = NaN;
 if isfield(info, "objective2") && ~isempty(info.objective2), o2 = info.objective2; end
 if isfield(info, "bound2") && ~isempty(info.bound2), b2 = info.bound2; end
-S = struct(plan=plan, status=string(info.status), objective=info.objective, bound=info.bound, ...
+st1 = string(info.status);
+if isfield(info, "status_first"), st1 = string(info.status_first); end
+S = struct(plan=plan, status=string(info.status), status_first=st1, objective=info.objective, bound=info.bound, ...
     objective2=o2, bound2=b2, cuts=info.cuts, seconds=info.seconds, mode=string(info.mode));
 end

@@ -12,7 +12,8 @@ records.csv columns (one row per record):
   penalty_below_mhz and w_penalty (weight subtracted when the record moves
   below that frequency; NaN for none), hint_freq_mhz (NaN for none),
   must_move (optional; 1 = the record's radar must move, so a plan without
-  it is infeasible), w_keep (optional; above 0 makes the record optional:
+  it is infeasible; an optional record also meets it by being released,
+  since a released record counts as cleared), w_keep (optional; above 0 makes the record optional:
   the solver may release it, and a released record binds nothing; each
   kept optional record earns w_keep, and a released record earns its
   w_move as if it moved, since it no longer sits on its frequency. Only a
@@ -26,13 +27,19 @@ records.csv columns (one row per record):
   value, and the second goal is maximized (lexicographic). Weights are
   rounded to integers.
 rows.csv columns: a, b, required_mhz (one row per record pair; the larger
-  value is used when a pair appears twice).
+  value is used when a pair appears twice; finite and at least 0).
+
+Checks (exit with a message): unique record_id; finite current_freq_mhz;
+integer step at least 0; for movers, integer cand_lo_mhz <= cand_hi_mhz;
+one step for every mover of a group; finite required_mhz at least 0.
 
 Rules:
   - A record that never moves keeps its current frequency; every moved
     record clears it.
   - Two moved records of different radars: |f_a - f_b| >= r. Records of
-    one radar meet their row new to new and move or stay together.
+    one radar meet their row new to new and move or stay together; a
+    record of the radar that never moves (step 0) binds its movers at its
+    current frequency.
   - A mover that stays keeps its current frequency; every moved record
     clears it.
   - mode "any": every moved record also clears every other mover's current
@@ -51,7 +58,10 @@ Rules:
 Frequencies off the 1 MHz grid are handled exactly.
 
 Output: out.csv (record_id, moved, new_freq_mhz, switch_seq, released) and
-status.json (status, objective, bound, cuts, seconds, mode).
+status.json (status, status_first, objective, bound, cuts, seconds, mode).
+status_first is the first goal's solve; status is the weaker of the two
+solves (FEASIBLE if either is FEASIBLE). Second-goal terms count only kept
+records: a released record earns none.
 """
 import csv, sys, json, math, time, collections
 from ortools.sat.python import cp_model
@@ -75,19 +85,42 @@ def main():
     if len(set(ids)) != len(ids):
         sys.exit('record_id values must be unique')
     rec = {r['record_id']: r for r in R}
+
+    def whole(x):               # an integer value, or None
+        v = num(x)
+        return int(v) if v is not None and v == int(v) else None
+
+    bad = [i for i in ids if num(rec[i]['current_freq_mhz']) is None]
+    if bad:
+        sys.exit('current_freq_mhz must be a finite number: ' + ', '.join(bad))
+    bad = [i for i in ids if whole(rec[i]['step']) is None or whole(rec[i]['step']) < 0]
+    if bad:
+        sys.exit('step must be an integer at least 0: ' + ', '.join(bad))
     cur = {i: float(rec[i]['current_freq_mhz']) for i in ids}
-    step = {i: int(float(rec[i]['step'])) for i in ids}
+    step = {i: whole(rec[i]['step']) for i in ids}
     grp = {i: rec[i]['group'] for i in ids}
     mover = [i for i in ids if step[i] > 0]
     mset = set(mover)
+    bad = [i for i in mover if whole(rec[i]['cand_lo_mhz']) is None or whole(rec[i]['cand_hi_mhz']) is None
+           or whole(rec[i]['cand_lo_mhz']) > whole(rec[i]['cand_hi_mhz'])]
+    if bad:
+        sys.exit('movers need integer cand_lo_mhz <= cand_hi_mhz (1 MHz channels): ' + ', '.join(bad))
+    gsteps = collections.defaultdict(set)
+    for i in mover:
+        gsteps[grp[i]].add(step[i])
+    bad = sorted(g for g, v in gsteps.items() if len(v) > 1)
+    if bad:
+        sys.exit('every mover of a group needs the same step: ' + ', '.join(bad))
     opt = {i for i in ids if (num(rec[i].get('w_keep')) or 0) > 0}
     if opt - mset:
         sys.exit('an optional record (w_keep above 0) must be able to move (step above 0): ' + ', '.join(sorted(opt - mset)))
     req = collections.defaultdict(float)
     for e in csv.DictReader(open(rows_f)):
-        a, b, r = e['a'], e['b'], float(e['required_mhz'])
+        a, b, r = e['a'], e['b'], num(e['required_mhz'])
         if a not in rec or b not in rec:
             sys.exit(f'row names an unknown record: {a}, {b}')
+        if r is None or r < 0:
+            sys.exit(f'required_mhz must be a finite number at least 0: {a}, {b}, {e["required_mhz"]}')
         if r > 0 and a != b:
             k = tuple(sorted((a, b)))
             req[k] = max(req[k], r)
@@ -105,8 +138,8 @@ def main():
             if i not in (x, y):
                 continue
             j = y if x == i else x
-            if grp[j] == grp[i]:
-                continue
+            if grp[j] == grp[i] and j in mset:
+                continue    # movers of one radar: new to new (constraints below); a fixed record of the radar binds here
             if j in opt:
                 continue    # an optional record binds only while kept (constraints below)
             if j not in mset or (mode == 'any' and not (step[j] < step[i])):
@@ -203,34 +236,45 @@ def main():
         if h is not None:
             m.AddHint(f[i], int(round(h)))
 
-    def flag_below(i, thr):                 # moved and f < thr
+    def both(lits):                         # a literal true exactly when every lit holds
+        if len(lits) == 1:
+            return lits[0]
+        t = m.NewBoolVar('')
+        m.AddBoolAnd(lits).OnlyEnforceIf(t)
+        m.AddBoolOr([x.Not() for x in lits]).OnlyEnforceIf(t.Not())
+        return t
+
+    def flag_below(i, thr, mk):             # moved, kept, and f < thr
         lowb = m.NewBoolVar('')
         m.Add(f[i] <= math.ceil(thr - 1e-9) - 1).OnlyEnforceIf(lowb)
         m.Add(f[i] >= math.ceil(thr - 1e-9)).OnlyEnforceIf(lowb.Not())
-        t = m.NewBoolVar('')
-        m.AddBoolAnd([lowb, mv[i]]).OnlyEnforceIf(t)
-        m.AddBoolOr([lowb.Not(), mv[i].Not()]).OnlyEnforceIf(t.Not())
-        return t
+        return both([lowb, mk])
 
+    # Second goal: only kept records count (red team RT-02); a released
+    # record earns no credit and no penalty.
     terms2 = []
     for i in mover:
+        keys = ('w2_stay', 'w2_freq', 'w2_below', 'w2_above')
+        if not any(num(rec[i].get(k)) for k in keys):
+            continue
+        mk = both([mv[i]] + on(i))              # moved while kept
         w = num(rec[i].get('w2_stay'))
         if w:
-            terms2.append(int(round(w)) * (1 - mv[i]))
+            terms2.append(int(round(w)) * both([mv[i].Not()] + on(i)))
         w = num(rec[i].get('w2_freq'))
         if w:
             hi = int(float(rec[i]['cand_hi_mhz']))
-            gv = m.NewIntVar(0, hi, '')
-            m.Add(gv == f[i]).OnlyEnforceIf(mv[i])
-            m.Add(gv == 0).OnlyEnforceIf(mv[i].Not())
+            gv = m.NewIntVar(0, max(hi, 0), '')
+            m.Add(gv == f[i]).OnlyEnforceIf(mk)
+            m.Add(gv == 0).OnlyEnforceIf(mk.Not())
             terms2.append(int(round(w)) * gv)
         thr, w = num(rec[i].get('thr2_below_mhz')), num(rec[i].get('w2_below'))
         if thr is not None and w:
-            terms2.append(-int(round(w)) * flag_below(i, thr))
+            terms2.append(-int(round(w)) * flag_below(i, thr, mk))
         thr, w = num(rec[i].get('thr2_at_or_above_mhz')), num(rec[i].get('w2_above'))
         if thr is not None and w:
-            t = flag_below(i, thr)          # moved and below thr
-            terms2.append(-int(round(w)) * (mv[i] - t))   # moved and at or above thr
+            t = flag_below(i, thr, mk)          # moved, kept, below thr
+            terms2.append(-int(round(w)) * (mk - t))   # moved, kept, at or above thr
 
     def order_from(sf, smv):
         moved = [i for i in mover if smv[i]]
@@ -301,7 +345,11 @@ def main():
             for gx, gy in zip(cyc, cyc[1:] + cyc[:1]):
                 for (x, y), r in req.items():
                     for p_, q_ in ((x, y), (y, x)):
-                        if grp[p_] == gx and grp[q_] == gy and p_ in mset and q_ in mset and abs(sf[q_] - cur[p_]) < r:
+                        # only moved, kept records make edges (as in order_from);
+                        # a released record's literal is already true and
+                        # would leave the plan in place
+                        if (grp[p_] == gx and grp[q_] == gy and p_ in mset and q_ in mset and smv[p_] and smv[q_]
+                                and abs(sf[q_] - cur[p_]) < r):
                             a, b = clear_limits(cur[p_], r)
                             hi = m.NewBoolVar(''); lo = m.NewBoolVar('')
                             m.Add(f[q_] >= b).OnlyEnforceIf(hi)
@@ -323,6 +371,7 @@ def main():
             m.AddHint(gmv[g], int(any(smv[i] for i in mover if grp[i] == g)))
 
     s, st, sf, smv, order, cyc = solve_loop()
+    st_first = st
     obj1_val, obj1_bound, obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound(), None, None
     if terms2 and terms and cyc is None:
         # hold the first goal at its best value, then maximize the second
@@ -345,7 +394,10 @@ def main():
                 w.writerow([i, 1, sf[i], pos.get(grp[i], '') if mode != 'any' else '', 0])
             else:
                 w.writerow([i, 0, repr(cur[i]), '', int(bool(srel.get(i, False)))])
-    json.dump({'status': s.StatusName(st), 'objective': obj1_val, 'bound': obj1_bound,
+    # the weaker of the two solves (red team RT-03)
+    weakest = st if st_first == cp_model.OPTIMAL else st_first
+    json.dump({'status': s.StatusName(weakest), 'status_first': s.StatusName(st_first),
+               'objective': obj1_val, 'bound': obj1_bound,
                'objective2': obj2_val, 'bound2': obj2_bound,
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
 
