@@ -68,6 +68,14 @@ classdef test_ga_order_seed_select_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(Os.weight, [100; 90; 20; 10]);
             testCase.verifyEqual(O.weight, [3; 3; 2; 2]);
             testCase.verifyError(@() ga_order_rev1([], P2, weight="other"), "retune:gaOrder");
+            % weight "pair_delta_f" (weight_idx_cut_deltaF_node_add_rev5):
+            % pairs from the largest separation down; each pair's nodes
+            % join the order (alphabetical within one separation) the first
+            % time they appear. 90 MHz: F0003, M0001; 10 MHz: F0003 (in),
+            % F0004, M0002. Weight is the node's largest pair separation.
+            Op = ga_order_rev1([], P2, weight="pair_delta_f");
+            testCase.verifyEqual(Op.name, ["F0003"; "M0001"; "F0004"; "M0002"]);
+            testCase.verifyEqual(Op.weight, [90; 90; 10; 10]);
         end
 
         function checkGroupsInOldOrder(testCase)

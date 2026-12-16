@@ -50,6 +50,22 @@ classdef test_ga_expand_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function nodeAddOrderInducedRows(testCase)
+            % Option C (weight_idx_cut_deltaF_node_add_rev5): order by the
+            % largest pair separation and, at step k, check only the rows
+            % between the first k nodes (expand "induced"). It must solve
+            % what the exact search solves, and say so.
+            ids = "R" + (1:12);
+            e = [ids(1:end-1)', ids(2:end)', repmat("3", 11, 1); ids(1:end-3)', ids(4:end)', repmat("10", 9, 1)];
+            P = test_ga_expand_rev1.problem(ids, e);
+            S = ga_expand_rev1([], P, weight="pair_delta_f", expand="induced", seed=3);
+            testCase.verifyEqual(S.status, "solved");
+            testCase.verifyEqual(S.expand, "induced");
+            [~, n_conf] = ga_fitness_rev1([], P, S.plan_index);
+            testCase.verifyEqual(sum(n_conf, "all"), 0);
+            testCase.verifyError(@() ga_expand_rev1([], P, expand="other"), "retune:gaExpand");
+        end
+
         function sameSeedSamePlan(testCase)
             ids = "R" + (1:10);
             e = [ids(1:end-1)', ids(2:end)', repmat("4", 9, 1)];
