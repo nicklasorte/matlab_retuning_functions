@@ -12,7 +12,11 @@ records.csv columns (one row per record):
   penalty_below_mhz and w_penalty (weight subtracted when the record moves
   below that frequency; NaN for none), hint_freq_mhz (NaN for none),
   must_move (optional; 1 = the record's radar must move, so a plan without
-  it is infeasible).
+  it is infeasible), w_keep (optional; above 0 makes the record optional:
+  the solver may release it, and a released record binds nothing; each
+  kept optional record earns w_keep, and a released record earns its
+  w_move as if it moved, since it no longer sits on its frequency. Only a
+  record that can move (step above 0) may be optional).
   Second goal (optional; ranks plans tied on the first goal): w2_stay
   (credit when the record doesn't move), w2_freq (credit per MHz of the
   record's new frequency when it moves), w2_below with thr2_below_mhz
@@ -41,7 +45,7 @@ Rules:
     model is solved again.
 Frequencies off the 1 MHz grid are handled exactly.
 
-Output: out.csv (record_id, moved, new_freq_mhz, switch_seq) and
+Output: out.csv (record_id, moved, new_freq_mhz, switch_seq, released) and
 status.json (status, objective, bound, cuts, seconds, mode).
 """
 import csv, sys, json, math, time, collections
@@ -71,6 +75,9 @@ def main():
     grp = {i: rec[i]['group'] for i in ids}
     mover = [i for i in ids if step[i] > 0]
     mset = set(mover)
+    opt = {i for i in ids if (num(rec[i].get('w_keep')) or 0) > 0}
+    if opt - mset:
+        sys.exit('an optional record (w_keep above 0) must be able to move (step above 0): ' + ', '.join(sorted(opt - mset)))
     req = collections.defaultdict(float)
     for e in csv.DictReader(open(rows_f)):
         a, b, r = e['a'], e['b'], float(e['required_mhz'])
@@ -95,6 +102,8 @@ def main():
             j = y if x == i else x
             if grp[j] == grp[i]:
                 continue
+            if j in opt:
+                continue    # an optional record binds only while kept (constraints below)
             if j not in mset or (mode == 'any' and not (step[j] < step[i])):
                 a, b = clear_limits(cur[j], r)
                 vals -= set(range(a + 1, b))
@@ -102,6 +111,11 @@ def main():
 
     m = cp_model.CpModel()
     f, mv, gmv = {}, {}, {}
+    act = {i: m.NewBoolVar(f'keep_{i}') for i in mover if i in opt}
+
+    def on(i):              # literals that hold while record i is kept
+        return [act[i]] if i in act else []
+
     for i in mover:
         g = grp[i]
         if g not in gmv:
@@ -109,38 +123,55 @@ def main():
         mv[i] = gmv[g]
         vals = allowed(i)
         if not vals:
-            m.Add(mv[i] == 0)
+            m.Add(mv[i] == 0).OnlyEnforceIf(on(i))    # an optional record may still be released
             vals = [int(float(rec[i]['cand_lo_mhz']))]
         f[i] = m.NewIntVarFromDomain(cp_model.Domain.FromValues(vals), f'f_{i}')
 
     def apart_from_value(i, c, r, extra):
         a, b = clear_limits(c, r)
         z = m.NewBoolVar('')
-        m.Add(f[i] >= b).OnlyEnforceIf([z, mv[i]] + extra)
-        m.Add(f[i] <= a).OnlyEnforceIf([z.Not(), mv[i]] + extra)
+        m.Add(f[i] >= b).OnlyEnforceIf([z, mv[i]] + on(i) + extra)
+        m.Add(f[i] <= a).OnlyEnforceIf([z.Not(), mv[i]] + on(i) + extra)
 
     for (x, y), r in req.items():
         if x in mset and y in mset:
             z = m.NewBoolVar('')
+            both = on(x) + on(y)
             if grp[x] == grp[y]:
-                m.Add(f[x] - f[y] >= gap(r)).OnlyEnforceIf([z, mv[x]])
-                m.Add(f[y] - f[x] >= gap(r)).OnlyEnforceIf([z.Not(), mv[x]])
+                m.Add(f[x] - f[y] >= gap(r)).OnlyEnforceIf([z, mv[x]] + both)
+                m.Add(f[y] - f[x] >= gap(r)).OnlyEnforceIf([z.Not(), mv[x]] + both)
                 continue
-            m.Add(f[x] - f[y] >= gap(r)).OnlyEnforceIf([z, mv[x], mv[y]])
-            m.Add(f[y] - f[x] >= gap(r)).OnlyEnforceIf([z.Not(), mv[x], mv[y]])
-            apart_from_value(x, cur[y], r, [mv[y].Not()])
-            apart_from_value(y, cur[x], r, [mv[x].Not()])
+            m.Add(f[x] - f[y] >= gap(r)).OnlyEnforceIf([z, mv[x], mv[y]] + both)
+            m.Add(f[y] - f[x] >= gap(r)).OnlyEnforceIf([z.Not(), mv[x], mv[y]] + both)
+            apart_from_value(x, cur[y], r, [mv[y].Not()] + on(y))
+            apart_from_value(y, cur[x], r, [mv[x].Not()] + on(x))
+            if mode == 'any':
+                # an optional mover's current frequency binds the other
+                # mover while kept (the static domain filter skips it)
+                if y in opt and not (step[y] < step[x]):
+                    apart_from_value(x, cur[y], r, [mv[y]] + on(y))
+                if x in opt and not (step[x] < step[y]):
+                    apart_from_value(y, cur[x], r, [mv[x]] + on(x))
 
     terms = []
     for i in mover:
         w = num(rec[i].get('w_move'))
         if w:
-            terms.append(int(round(w)) * mv[i])
+            if i in act:            # cleared: moved while kept, or released
+                c = m.NewBoolVar('')
+                m.AddBoolOr([mv[i], act[i].Not()]).OnlyEnforceIf(c)
+                terms.append(int(round(w)) * c)
+            else:
+                terms.append(int(round(w)) * mv[i])
+        if i in act:
+            terms.append(int(round(num(rec[i].get('w_keep')))) * act[i])
         thr, wb = num(rec[i].get('bonus_at_or_above_mhz')), num(rec[i].get('w_bonus'))
         if thr is not None and wb:
             u = m.NewBoolVar('')
             m.Add(f[i] >= math.ceil(thr - 1e-9)).OnlyEnforceIf(u)
             m.AddImplication(u, mv[i])
+            if i in act:
+                m.AddImplication(u, act[i])
             terms.append(int(round(wb)) * u)
         thr, wp = num(rec[i].get('penalty_below_mhz')), num(rec[i].get('w_penalty'))
         if thr is not None and wp:
@@ -148,8 +179,8 @@ def main():
             m.Add(f[i] <= math.ceil(thr - 1e-9) - 1).OnlyEnforceIf(lowb)
             m.Add(f[i] >= math.ceil(thr - 1e-9)).OnlyEnforceIf(lowb.Not())
             t = m.NewBoolVar('')
-            m.AddBoolAnd([lowb, mv[i]]).OnlyEnforceIf(t)
-            m.AddBoolOr([lowb.Not(), mv[i].Not()]).OnlyEnforceIf(t.Not())
+            m.AddBoolAnd([lowb, mv[i]] + on(i)).OnlyEnforceIf(t)
+            m.AddBoolOr([lowb.Not(), mv[i].Not()] + [a.Not() for a in on(i)]).OnlyEnforceIf(t.Not())
             terms.append(-int(round(wp)) * t)
     for i in mover:
         mm = num(rec[i].get('must_move'))
@@ -233,7 +264,7 @@ def main():
             path.append(p)
 
     t0 = time.time()
-    state = {'cuts': 0}
+    state = {'cuts': 0, 'rel': {}}
 
     def solve_loop():
         """Solve; in sequenced mode add cycle cuts until the order is acyclic."""
@@ -248,7 +279,9 @@ def main():
                           open(status_f, 'w'))
                 sys.exit(f'no plan: {s.StatusName(st)}')
             sf = {i: s.Value(f[i]) for i in mover}
-            smv = {i: bool(s.Value(mv[i])) for i in mover}
+            srel = {i: i in act and not s.Value(act[i]) for i in mover}
+            smv = {i: bool(s.Value(mv[i])) and not srel[i] for i in mover}
+            state['rel'] = srel
             if mode == 'any':
                 return s, st, sf, smv, [], None
             order, cyc = order_from(sf, smv)
@@ -263,7 +296,7 @@ def main():
                             hi = m.NewBoolVar(''); lo = m.NewBoolVar('')
                             m.Add(f[q_] >= b).OnlyEnforceIf(hi)
                             m.Add(f[q_] <= a).OnlyEnforceIf(lo)
-                            lits += [hi, lo]
+                            lits += [hi, lo] + [act[k].Not() for k in (p_, q_) if k in act]
             lits += [gmv[g].Not() for g in cyc]
             m.AddBoolOr(lits)
             state['cuts'] += 1
@@ -274,9 +307,10 @@ def main():
         m.ClearHints()
         for i in mover:
             m.AddHint(f[i], sf[i])
+        for i in act:
+            m.AddHint(act[i], 0 if state['rel'][i] else 1)
         for g in gmv:
-            i0 = next(i for i in mover if grp[i] == g)
-            m.AddHint(gmv[g], int(smv[i0]))
+            m.AddHint(gmv[g], int(any(smv[i] for i in mover if grp[i] == g)))
 
     s, st, sf, smv, order, cyc = solve_loop()
     obj1_val, obj1_bound, obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound(), None, None
@@ -294,12 +328,13 @@ def main():
     pos = {g: k + 1 for k, g in enumerate(order)}
     with open(out_f, 'w', newline='') as fh:
         w = csv.writer(fh)
-        w.writerow(['record_id', 'moved', 'new_freq_mhz', 'switch_seq'])
+        w.writerow(['record_id', 'moved', 'new_freq_mhz', 'switch_seq', 'released'])
+        srel = state['rel']
         for i in ids:
             if i in mset and smv[i]:
-                w.writerow([i, 1, sf[i], pos.get(grp[i], '') if mode == 'sequenced' else ''])
+                w.writerow([i, 1, sf[i], pos.get(grp[i], '') if mode == 'sequenced' else '', 0])
             else:
-                w.writerow([i, 0, repr(cur[i]), ''])
+                w.writerow([i, 0, repr(cur[i]), '', int(bool(srel.get(i, False)))])
     json.dump({'status': s.StatusName(st), 'objective': obj1_val, 'bound': obj1_bound,
                'objective2': obj2_val, 'bound2': obj2_bound,
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))

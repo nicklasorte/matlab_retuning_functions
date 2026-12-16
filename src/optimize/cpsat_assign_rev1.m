@@ -14,7 +14,12 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %            range, 1 MHz grid). Optional: w_move (weight when the record
 %            moves, default 1 for movers), bonus_at_or_above_mhz and
 %            w_bonus, penalty_below_mhz and w_penalty, hint_freq_mhz,
-%            must_move (1: the record's radar must move; default NaN or 0).
+%            must_move (1: the record's radar must move; default NaN or 0),
+%            w_keep (above 0 makes the record optional: the solver may
+%            release it, a released record binds nothing, each kept
+%            optional record earns w_keep, and a released record earns its
+%            w_move as if it moved; only a record with step above 0 may be
+%            optional; default 0).
 %            Second goal, to rank plans tied on the first (optional):
 %            w2_stay, w2_freq, w2_below with thr2_below_mhz, w2_above with
 %            thr2_at_or_above_mhz (see the Python file). The first goal is
@@ -31,7 +36,7 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   pyenv().Executable), script ("" for the file beside this repo's
 %   src folder), work_folder ("" for a new temporary folder).
 %
-%   S fields: plan (record_id, moved, new_freq_mhz, switch_seq), status
+%   S fields: plan (record_id, moved, new_freq_mhz, switch_seq, released), status
 %   ("OPTIMAL" or "FEASIBLE", of the last solve), objective and bound
 %   (first goal), objective2 and bound2 (second goal; NaN without one),
 %   cuts, seconds, mode.
@@ -67,7 +72,7 @@ R.record_id = string(R.record_id);
 R.group = string(R.group);
 mv = R.step > 0;
 defaults = struct(w_move=double(mv), bonus_at_or_above_mhz=NaN, w_bonus=0, penalty_below_mhz=NaN, w_penalty=0, hint_freq_mhz=NaN, ...
-    must_move=0, w2_stay=0, w2_freq=0, w2_below=0, thr2_below_mhz=NaN, w2_above=0, thr2_at_or_above_mhz=NaN);
+    must_move=0, w_keep=0, w2_stay=0, w2_freq=0, w2_below=0, thr2_below_mhz=NaN, w2_above=0, thr2_at_or_above_mhz=NaN);
 for v = string(fieldnames(defaults))'    % fill optional columns; built-ins considered: addvars per column
     if ~ismember(v, string(R.Properties.VariableNames))
         d = defaults.(v);
@@ -77,6 +82,10 @@ for v = string(fieldnames(defaults))'    % fill optional columns; built-ins cons
 end
 if numel(unique(R.record_id)) ~= height(R)
     error("retune:cpsat", "record_id values must be unique.");
+end
+if any(R.w_keep > 0 & ~mv)
+    error("retune:cpsat", "An optional record (w_keep above 0) must be able to move (step above 0): %s.", ...
+        strjoin(R.record_id(R.w_keep > 0 & ~mv), ", "));
 end
 E = table(string(rows.a), string(rows.b), rows.required_mhz, VariableNames=["a", "b", "required_mhz"]);
 if ~all(ismember([E.a; E.b], R.record_id))
@@ -107,7 +116,7 @@ fe = fullfile(wf, "rows.csv");
 fo = fullfile(wf, "plan.csv");
 fs = fullfile(wf, "status.json");
 cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz", "w_move", ...
-    "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", ...
+    "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", "w_keep", ...
     "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz"];
 T = R(:, cols);
 for v = cols(3:end)    % full precision; built-ins considered: writetable has no precision option
@@ -131,6 +140,9 @@ plan.record_id = string(plan.record_id);
 plan = plan(k, :);
 if ~ismember("switch_seq", string(plan.Properties.VariableNames)) || ~isnumeric(plan.switch_seq)
     plan.switch_seq = str2double(string(plan.switch_seq));
+end
+if ~ismember("released", string(plan.Properties.VariableNames))
+    plan.released = zeros(height(plan), 1);
 end
 o2 = NaN; b2 = NaN;
 if isfield(info, "objective2") && ~isempty(info.objective2), o2 = info.objective2; end
