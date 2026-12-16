@@ -45,6 +45,11 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     baseline_criteria       ";" list of criteria for step 2f: "pair"
 %                             (pair_inputs) or numbers in dB
 %                             (s.baseline_criteria)
+%     max_ant_height_m        upper bound on step 1 antenna heights after
+%                             overrides, m, above 0 (absent: Inf, no bound)
+%     merge_half_mhz_pairs    true or false: step 1 counts records filed at
+%                             f-0.5 and f+0.5 MHz at one site as one
+%                             channel at f (absent: false)
 %
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
@@ -99,6 +104,21 @@ if any(T.setting == "stop_after_step")
     if ~ismember(s.stop_after_step, [2 3])
         error("retune:pipelineSettings", "stop_after_step must be 2 or 3.");
     end
+end
+s.max_ant_height_m = Inf;
+if any(T.setting == "max_ant_height_m")
+    s.max_ant_height_m = str2double(get("max_ant_height_m"));
+    if ~(s.max_ant_height_m > 0)
+        error("retune:pipelineSettings", "max_ant_height_m must be a number above 0 (got %s).", get("max_ant_height_m"));
+    end
+end
+s.merge_half_mhz_pairs = false;
+if any(T.setting == "merge_half_mhz_pairs")
+    v = lower(get("merge_half_mhz_pairs"));
+    if ~ismember(v, ["true", "false"])
+        error("retune:pipelineSettings", "merge_half_mhz_pairs must be true or false (got %s).", get("merge_half_mhz_pairs"));
+    end
+    s.merge_half_mhz_pairs = v == "true";
 end
 s.baseline_bands = "";
 s.baseline_criteria = "";

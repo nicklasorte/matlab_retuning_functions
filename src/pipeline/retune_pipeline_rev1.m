@@ -213,6 +213,13 @@ if heights_csv ~= ""
     v1.height_override_csv = heights_csv;
     step1_files = [step1_files; heights_csv];
 end
+% Step 1 rules from the settings: in the hash only when set (same reason).
+if isfinite(ps.max_ant_height_m)
+    v1.max_ant_height_m = ps.max_ant_height_m;
+end
+if ps.merge_half_mhz_pairs
+    v1.merge_half_mhz_pairs = true;
+end
 h = in_hash(work, step1_files, v1);
 stage(app, work, "1_clean_gmf", h, d1, opts.force, @() call(@retune_step1_clean_gmf_rev1, app, env, v1), clean);
 
