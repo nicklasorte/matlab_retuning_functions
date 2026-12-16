@@ -1,0 +1,128 @@
+"""Tests for the extra goal levels (L<k>_ columns) and soft pair rows of
+python/cpsat_assign_rev1.py. Run: python3 tests/python/test_cpsat_levels_rev1.py
+Made-up records only. Expected values are worked out by hand in comments."""
+import csv, json, os, subprocess, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__))
+SOLVER = os.path.join(HERE, '..', '..', 'python', 'cpsat_assign_rev1.py')
+
+
+def run(records, rows, mode='ordered', soft=None, seconds=20):
+    d = tempfile.mkdtemp()
+    cols = sorted({k for r in records for k in r})
+    rf, ef, of, sf = (os.path.join(d, n) for n in ('r.csv', 'e.csv', 'o.csv', 's.json'))
+    with open(rf, 'w', newline='') as fh:
+        w = csv.DictWriter(fh, cols, restval='NaN'); w.writeheader(); w.writerows(records)
+    with open(ef, 'w', newline='') as fh:
+        w = csv.writer(fh); w.writerow(['a', 'b', 'required_mhz']); w.writerows(rows)
+    args = [sys.executable, SOLVER, rf, ef, of, sf, mode, str(seconds), '1', '50']
+    if soft is not None:
+        pf = os.path.join(d, 'p.csv')
+        with open(pf, 'w', newline='') as fh:
+            w = csv.writer(fh); w.writerow(['a', 'b', 'soft_mhz', 'w_soft', 'level']); w.writerows(soft)
+        args.append(pf)
+    p = subprocess.run(args, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    out = {r['record_id']: r for r in csv.DictReader(open(of))}
+    return out, json.load(open(sf))
+
+
+def rec(i, g, step, cur, lo, hi, **kw):
+    r = dict(record_id=i, group=g, step=step, current_freq_mhz=cur, cand_lo_mhz=lo, cand_hi_mhz=hi, w_move=0)
+    r.update(kw); return r
+
+
+def freq(out, i):
+    return float(out[i]['new_freq_mhz'])
+
+
+def test_level_below_profile():
+    # Two ATC records, 10 MHz apart, range 2800-2830, must move.
+    # Profile thresholds 2810;2820 weights 1000;1: best is both >= 2820
+    # (2820 and 2830): counts 0 and 0.
+    R = [rec('a', 'A', 1, 2750, 2800, 2830, must_move=1, L3_below_mhz='2810;2820', L3_w_below='1000;1'),
+         rec('b', 'B', 1, 2760, 2800, 2830, must_move=1, L3_below_mhz='2810;2820', L3_w_below='1000;1')]
+    out, st = run(R, [('a', 'b', 10)])
+    assert sorted([freq(out, 'a'), freq(out, 'b')]) == [2820, 2830], out
+    assert st['levels'][0]['level'] == 3 and st['levels'][0]['objective'] == 0, st
+
+
+def test_staying_record_counts_at_current():
+    # A record that can move only to 2805 or stay at 2812 (current) with
+    # w_move 0: below 2810 costs 5; staying (2812) costs 0, so it stays.
+    R = [rec('a', 'A', 1, 2812, 2805, 2805, L3_below_mhz='2810', L3_w_below='5')]
+    out, st = run(R, [])
+    assert out['a']['moved'] == '0', out
+    assert st['levels'][0]['objective'] == 0, st
+
+
+def test_level_short_clear():
+    # NEXRAD n must clear 2900+30 = 2930 (short weight 1 per MHz) but its
+    # range tops at 2920: shortfall 10 MHz; objective -10.
+    R = [rec('n', 'N', 1, 2950, 2900, 2920, must_move=1, L3_short_mhz='2930', L3_w_short='1')]
+    out, st = run(R, [])
+    assert freq(out, 'n') == 2920, out
+    assert st['levels'][0]['objective'] == -10, st
+
+
+def test_levels_never_cost_goal1():
+    # Core record c (w_move 1000) can only reach 2800 MHz; a level that
+    # penalizes below 2810 must not stop it moving.
+    R = [rec('c', 'C', 1, 2750, 2800, 2800, w_move=1000, L3_below_mhz='2810', L3_w_below='1000000')]
+    out, st = run(R, [])
+    assert out['c']['moved'] == '1' and st['objective'] == 1000, (out, st)
+
+
+def test_level_order():
+    # Level 3 wants a >= 2820, level 4 wants a <= 2810 (over 2810 per MHz):
+    # level 3 wins: a = 2820, level 4 objective -10.
+    R = [rec('a', 'A', 1, 2750, 2800, 2830, must_move=1, L3_below_mhz='2820', L3_w_below='1',
+             L4_over_mhz='2810', L4_w_over='1')]
+    out, st = run(R, [])
+    assert freq(out, 'a') == 2820, out
+    assert [l['objective'] for l in st['levels']] == [0, -10], st
+
+
+def test_soft_pair_end_and_switch():
+    # x moves (core), y may move (w_move 0). Soft pair 1 MHz in the final
+    # plan and switch order. Fixed record z at 2830 needs 30 MHz from x, so
+    # x's range 2800-2800 only. y stays at 2800 today: x at 2800 would
+    # share y's channel; the soft pair moves y (to 2801-2810) and y
+    # switches first (y's new frequency must clear x's current 2750: yes).
+    R = [rec('x', 'X', 1, 2750, 2800, 2800, w_move=1000),
+         rec('y', 'Y', 1, 2800, 2801, 2810),
+         dict(record_id='z', group='Z', step=0, current_freq_mhz=2830, cand_lo_mhz='NaN', cand_hi_mhz='NaN', w_move=0)]
+    out, st = run(R, [('x', 'z', 30)], soft=[('x', 'y', 1, 1, 3)])
+    assert out['x']['moved'] == '1' and out['y']['moved'] == '1', out
+    assert int(out['y']['switch_seq']) < int(out['x']['switch_seq']), out
+    assert st['levels'][0]['objective'] == 1, st
+
+
+def test_soft_pair_switch_order_blocks():
+    # Same as above but y's range is 2795-2795 and y's current is 2800:
+    # x (new 2800) is on y's current channel until y switches, so y must
+    # switch first; y's new 2795 is 45 MHz from x's current 2750: fine.
+    # Then end gap 5 MHz: met (objective 1).
+    R = [rec('x', 'X', 1, 2750, 2800, 2800, w_move=1000),
+         rec('y', 'Y', 1, 2800, 2795, 2795)]
+    out, st = run(R, [], soft=[('x', 'y', 1, 1, 3)])
+    assert out['y']['moved'] == '1' and int(out['y']['switch_seq']) < int(out['x']['switch_seq']), out
+
+
+def test_soft_pair_unmet_keeps_plan():
+    # Soft pair can't be met (both fixed on one channel... x must move to
+    # 2800 and y is fixed at 2800): plan still written, objective 0.
+    R = [rec('x', 'X', 1, 2750, 2800, 2800, w_move=1000),
+         dict(record_id='y', group='Y', step=0, current_freq_mhz=2800, cand_lo_mhz='NaN', cand_hi_mhz='NaN', w_move=0)]
+    out, st = run(R, [], soft=[('x', 'y', 1, 1, 3)])
+    assert out['x']['moved'] == '1' and st['levels'][0]['objective'] == 0, (out, st)
+
+
+if __name__ == '__main__':
+    fails = 0
+    for k, v in list(globals().items()):
+        if k.startswith('test_'):
+            try:
+                v(); print('PASS', k)
+            except Exception as e:
+                fails += 1; print('FAIL', k, str(e)[:300])
+    sys.exit(1 if fails else 0)
