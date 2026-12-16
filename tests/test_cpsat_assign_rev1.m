@@ -139,6 +139,73 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             testCase.verifyLessThan(S.plan.new_freq_mhz, 2895);
         end
 
+        function optionalRecordReleasedWhenItBlocks(testCase)
+            % Radar A has two records: A1 today 2750 MHz (w_move 100) and A2
+            % today 2850 MHz, optional (w_keep 1). Both may use 2800-2900
+            % MHz; their pair offset is 120 MHz, more than the band is
+            % wide, so they can't both sit in it. Releasing A2 lets A1 move:
+            % 100 (A1 cleared) beats 1 (A2 kept). Expected: A1 moved, A2
+            % released, objective 100.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A1" "A2"], ["a" "a"], [1 1], [2750 2850], [2800 2800], [2900 2900]);
+            R.w_move = [100; 0]; R.w_keep = [0; 1];
+            E = table("A1", "A2", 120, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="sequenced", seconds=10);
+            testCase.verifyEqual(S.status, "OPTIMAL");
+            testCase.verifyEqual(S.plan.moved(1), 1);
+            testCase.verifyEqual(S.plan.released(:)', [0 1]);
+            testCase.verifyEqual(S.objective, 100);
+        end
+
+        function optionalRecordKeptWhenItFits(testCase)
+            % Same radar with a 50 MHz offset: A1 and A2 both fit (for
+            % example 2800 and 2850 MHz), so A2 is kept: objective 100 + 1.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["A1" "A2"], ["a" "a"], [1 1], [2750 2850], [2800 2800], [2900 2900]);
+            R.w_move = [100; 0]; R.w_keep = [0; 1];
+            E = table("A1", "A2", 50, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="sequenced", seconds=10);
+            testCase.verifyEqual(S.plan.released(:)', [0 0]);
+            testCase.verifyEqual(S.objective, 101);
+            testCase.verifyGreaterThanOrEqual(abs(diff(S.plan.new_freq_mhz)), 50);
+        end
+
+        function releasedRecordBindsNothing(testCase)
+            % C today 2770 MHz must reach 2800-2900 MHz (w_move 100). B2
+            % (radar B, optional, today 2850 MHz, may move in 2800-2900)
+            % needs 200 MHz from C, which no channel pair in the band gives.
+            % B1 (radar B, today 2700 MHz, w_move 100) has no rows. Best:
+            % release B2; C and B1 both move: objective 200. A released
+            % record that was cleared counts too: B2 in 2850 isn't a core
+            % record, so it adds nothing.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["C" "B1" "B2"], ["c" "b" "b"], [1 1 1], [2770 2700 2850], ...
+                [2800 2800 2800], [2900 2900 2900]);
+            R.w_move = [100; 100; 0]; R.w_keep = [0; 0; 1];
+            E = table("C", "B2", 200, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.plan.moved(1:2)', [1 1]);
+            testCase.verifyEqual(S.plan.released(:)', [0 0 1]);
+            testCase.verifyEqual(S.objective, 200);
+        end
+
+        function releasingClearsACoreRecord(testCase)
+            % D2 today 2760 MHz is optional with w_move 100 and w_keep 1;
+            % its radar's other record D1 sits at 2850 MHz (mover). A fixed
+            % record F at 2850.5 MHz needs 200 MHz from D2, so D2 can't
+            % move anywhere in 2800-2900. Releasing D2 clears it from
+            % 2700-2800 MHz and earns its w_move: objective 100. Keeping
+            % it (unmoved) earns only 1.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["D1" "D2" "F"], ["d" "d" "f"], [1 1 0], [2850 2760 2850.5], ...
+                [2800 2800 2850], [2900 2900 2851]);
+            R.w_move = [0; 100; 0]; R.w_keep = [0; 1; 0];
+            E = table("D2", "F", 200, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="sequenced", seconds=10);
+            testCase.verifyEqual(S.plan.released(2), 1);
+            testCase.verifyEqual(S.objective, 100);
+        end
+
         function badInputsFail(testCase)
             % Missing columns and unknown records raise retune:cpsat
             % (checked before Python runs, so no ortools needed).
@@ -146,6 +213,9 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             E = table("A", "Z", 20, VariableNames=["a", "b", "required_mhz"]);
             testCase.verifyError(@() cpsat_assign_rev1([], R, E), "retune:cpsat");
             testCase.verifyError(@() cpsat_assign_rev1([], removevars(R, "step"), E), "retune:cpsat");
+            R.w_keep = [1; 0]; R.step = [0; 1];    % an optional record must be able to move
+            E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
+            testCase.verifyError(@() cpsat_assign_rev1([], R, E), "retune:cpsat");
         end
     end
 end
