@@ -15,13 +15,23 @@ function S = greedy_topdown_rev1(app, P, opts)
 %   so going back adds no conflict. No search and no randomness.
 %
 %   Name-value options: weight ("links"), node_weight (custom weights,
-%   one per node).
+%   one per node), switch_order ("any", the default, or "sequenced").
+%
+%   switch_order = "sequenced" (Nick, December 15, 2026: "Allow switching
+%   order"): radars switch in the order they're placed, a whole radar at a
+%   time (its records together), step-1 radars before step-2 radars when
+%   the problem has P.step. A radar's new frequency must clear the current
+%   frequency (ghost) of every radar that switches after it and every
+%   frequency already placed; once a radar switches, its old frequency no
+%   longer binds the radars after it. S.switch_order lists the GA columns
+%   in switch order (kept radars don't switch).
 %
 %   S fields: status ("solved" when no row conflicts; a row whose two
 %   ends both sit on today's frequency is pre-existing and not counted),
 %   plan_mhz and
 %   plan_index (per GA column; plan_index 0 for a kept column), n_conflicts
-%   (rows in conflict in the final plan, a check), kept_cols, weight,
+%   (rows in conflict in the final plan, a check), kept_cols, switch_order
+%   (GA columns in switch order; for "any", the placing order), weight,
 %   n_nodes, seconds.
 %
 %   Built-ins considered: ga_order_rev1 for the order and candidate lists;
@@ -33,6 +43,7 @@ arguments
     P (1, 1) struct
     opts.weight (1, 1) string = "links"
     opts.node_weight (:, 1) double = zeros(0, 1)
+    opts.switch_order (1, 1) string {mustBeMember(opts.switch_order, ["any", "sequenced"])} = "any"
 end
 t0 = tic;
 O = ga_order_rev1([], P, weight=opts.weight, node_weight=opts.node_weight);
@@ -55,7 +66,70 @@ else
 end
 kept = false(n_col, 1);
 pick = zeros(n_col, 1);
-for k = 1:O.n    % first fit in node order; built-ins considered: none (sequential choices)
+order_cols = zeros(0, 1);
+if opts.switch_order == "sequenced"
+    % Ghost node of each GA column (its current frequency).
+    ghost_of_col = zeros(n_col, 1);
+    gn = find(P.node_kind == "ghost");
+    gc = col_of_node(P.radar_of_node(gn));
+    ghost_of_col(gc(gc > 0)) = gn(gc > 0);
+    % Visit order: node order of the movers, step 1 before step 2.
+    vis = O.order(:);
+    vis = vis(col_of_node(vis) > 0);
+    if isfield(P, "step")
+        st = P.step(P.radar_of_node(vis));
+        [~, o] = sort(st, "ascend");                % sort is stable: node order within a step
+        vis = vis(o);
+    end
+    done_grp = false(n_col, 1);
+    for v = vis'    % one radar at a time; built-ins considered: none (each switch depends on the ones before)
+        c = col_of_node(v);
+        if done_grp(c)
+            continue
+        end
+        cols = find(grp == grp(c));
+        [~, oo] = sort(O.pos(P.moving_nodes(cols)));
+        cols = cols(oo);
+        done_grp(cols) = true;
+        ok_all = true;
+        for c2 = cols'    % the radar's records, in node order
+            v2 = P.moving_nodes(c2);
+            r = rows_of{v2};
+            other = na(r);
+            other(other == v2) = nb(r(other == v2));
+            on = has_f(other);
+            fo = F(other(on));
+            rq = req(r(on));
+            cand = O.cand{O.pos(v2)};
+            hit = 0;
+            for q = 1:numel(cand)
+                if all(abs(cand(q) - fo) >= rq)
+                    hit = q;
+                    break
+                end
+            end
+            if hit == 0
+                ok_all = false;
+                break
+            end
+            F(v2) = cand(hit);
+            has_f(v2) = true;
+            pick(c2) = hit;
+        end
+        if ok_all
+            order_cols = [order_cols; cols]; %#ok<AGROW> one radar per pass
+            g_nodes = ghost_of_col(cols);
+            g_nodes = g_nodes(g_nodes > 0);
+            has_f(g_nodes) = false;                 % its old frequency is gone
+        else
+            kept(cols) = true;
+            F(P.moving_nodes(cols)) = cur(cols);
+            has_f(P.moving_nodes(cols)) = true;
+            pick(cols) = 0;
+        end
+    end
+end
+for k = 1:O.n * (opts.switch_order == "any")    % first fit in node order; built-ins considered: none (sequential choices)
     v = O.order(k);
     if has_f(v)
         continue                                   % fixed, ghost, or a record of a kept radar
@@ -79,6 +153,7 @@ for k = 1:O.n    % first fit in node order; built-ins considered: none (sequenti
         F(v) = cand(hit);
         has_f(v) = true;
         pick(c) = hit;
+        order_cols(end + 1, 1) = c; %#ok<AGROW> placing order
     else
         cols = find(grp == grp(c));                % the whole radar stays
         kept(cols) = true;
@@ -92,6 +167,7 @@ for c = find(isnan(F(P.moving_nodes)))'    % a few nodes; built-ins considered: 
     v = P.moving_nodes(c);
     F(v) = max(P.candidates_mhz{c});
     pick(c) = find(sort(P.candidates_mhz{c}, "descend") == F(v), 1);
+    order_cols(end + 1, 1) = c; %#ok<AGROW> a few nodes
 end
 if any(isnan(F))
     error("retune:greedy", "%d nodes have no frequency after the first fit.", nnz(isnan(F)));
@@ -102,9 +178,19 @@ today = P.fixed_freq_mhz(:);
 today(P.moving_nodes) = cur;
 at_today = F == today;
 bad = abs(F(na) - F(nb)) < req & ~(at_today(na) & at_today(nb));
+if opts.switch_order == "sequenced"
+    % A ghost binds only the radars that switched before its radar; the
+    % switch-by-switch check above already enforced that, so rows to the
+    % ghosts of switched radars aren't final-plan conflicts.
+    is_g = P.node_kind == "ghost";
+    sw_g = false(P.n_nodes, 1);
+    gsw = ghost_of_col(order_cols);
+    sw_g(gsw(gsw > 0)) = true;
+    bad = bad & ~(is_g(na) & sw_g(na)) & ~(is_g(nb) & sw_g(nb));
+end
 plan = F(P.moving_nodes);
 S = struct(status=string(ternary(any(bad), "conflicts", "solved")), plan_mhz=plan(:)', plan_index=pick(:)', ...
-    n_conflicts=nnz(bad), kept_cols=find(kept), weight=O.weight_kind, n_nodes=P.n_nodes, seconds=toc(t0));
+    n_conflicts=nnz(bad), kept_cols=find(kept), switch_order=order_cols, weight=O.weight_kind, n_nodes=P.n_nodes, seconds=toc(t0));
 end
 
 function out = ternary(c, a, b)
