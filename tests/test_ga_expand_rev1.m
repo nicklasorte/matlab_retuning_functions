@@ -66,6 +66,42 @@ classdef test_ga_expand_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() ga_expand_rev1([], P, expand="other"), "retune:gaExpand");
         end
 
+        function keepStuckFindsBottleneck(testCase)
+            % keep_stuck: when the GA is stuck at its largest population, a
+            % radar of the first conflict stays on its current frequency
+            % (2700 MHz here) and the search goes on. Three radars each
+            % needing 30 MHz in a 40 MHz band: no plan moves all three;
+            % keeping one on its current frequency (at least 100 MHz below 2800-2840)
+            % leaves two that fit at 2800 and 2840 MHz (40 >= 30). So:
+            % solved, one radar kept, one bottleneck whose rows need 30 MHz.
+            % Current frequencies 2600, 2650, 2700 MHz (50 MHz apart, so a
+            % kept radar clears the others' current frequencies too).
+            radars = table(["A"; "B"; "C"], true(3, 1), [2600; 2650; 2700], repmat({(2840:-1:2800)'}, 3, 1), ...
+                VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
+            E = table(["A"; "B"; "A"], ["B"; "C"; "C"], [30; 30; 30], VariableNames=["tx", "rx", "required_mhz"]);
+            P = build_ga_problem_rev1([], radars, E);
+            S = ga_expand_rev1([], P, seed=7, keep_stuck=true, max_iter=100);
+            testCase.verifyEqual(S.status, "solved");
+            testCase.verifyEqual(S.n_conflicts, 0);
+            testCase.verifyEqual(numel(S.kept_cols), 1);
+            testCase.verifyEqual(S.plan_mhz(S.kept_cols), radars.current_freq_mhz(S.kept_cols));
+            testCase.verifyEqual(height(S.bottlenecks), 1);
+            testCase.verifyEqual(S.bottlenecks.max_req_mhz(1), 30);
+            testCase.verifyEqual(sum(S.first_conflict_count) > 0, true);
+        end
+
+        function customWeight(testCase)
+            % weight "custom" orders by the given per-node weights.
+            P = test_ga_expand_rev1.problem(["A" "B" "C"], ["A" "B" "20"; "B" "C" "20"; "A" "C" "40"]);
+            w = zeros(P.n_nodes, 1);
+            w(3) = 10;                       % radar C first
+            O = ga_order_rev1([], P, weight="custom", node_weight=w);
+            testCase.verifyEqual(O.order(1), 3);
+            testCase.verifyError(@() ga_order_rev1([], P, weight="custom", node_weight=[1 2]), "retune:gaOrder");
+            S = ga_expand_rev1([], P, weight="custom", node_weight=w, seed=7);
+            testCase.verifyEqual(S.status, "solved");
+        end
+
         function sameSeedSamePlan(testCase)
             ids = "R" + (1:10);
             e = [ids(1:end-1)', ids(2:end)', repmat("4", 9, 1)];
