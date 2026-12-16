@@ -24,6 +24,42 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             R = table(string(ids(:)), string(grp(:)), step(:), cur(:), lo(:), hi(:), ...
                 VariableNames=["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz"]);
         end
+        function d = script_dir()
+            d = string(fullfile(fileparts(fileparts(mfilename("fullpath"))), "python"));
+        end
+
+        function C = bad_cases()
+            % field, record or row, value, mode, key in the message
+            C = {"current_freq_mhz", 2, NaN, "any", "current_freq_mhz"
+                 "step", 1, 1.5, "any", "step must be"
+                 "cand_lo_mhz", 1, 2800.5, "any", "cand_lo_mhz"
+                 "cand_lo_mhz", 1, 2820, "any", "cand_lo_mhz"
+                 "record_id", 2, "A", "any", "unique"
+                 "w_keep", 1, 1, "any", "optional record"
+                 "group", 2, "a", "phased", "same step"
+                 "required_mhz", 1, NaN, "any", "required_mhz"
+                 "required_mhz", 1, -5, "any", "required_mhz"
+                 "required_mhz", 1, Inf, "any", "required_mhz"};
+        end
+
+        function [R, E, mode, key] = bad_case(k)
+            % Two records A (2750, 2800-2810) and B (2760, 2850-2860), row
+            % 10 MHz, with one value made bad.
+            C = test_cpsat_assign_rev1.bad_cases();
+            R = test_cpsat_assign_rev1.recs(["A" "B"], ["a" "b"], [1 1], [2750 2760], [2800 2850], [2810 2860]);
+            E = table("A", "B", 10, VariableNames=["a", "b", "required_mhz"]);
+            [fld, i, v, mode, key] = C{k, :};
+            if fld == "required_mhz"
+                E.required_mhz(i) = v;
+            elseif fld == "w_keep"
+                R.w_keep = [0; 0]; R.w_keep(i) = v; R.step(i) = 0;     % optional but can't move
+            elseif fld == "group"
+                R.group(i) = v; R.step(i) = 2;                         % two steps in group a
+            else
+                R.(fld)(i) = v;
+            end
+        end
+
     end
 
     methods (Test)
@@ -344,6 +380,87 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             R.w_keep = [1; 0]; R.step = [0; 1];    % an optional record must be able to move
             E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
             testCase.verifyError(@() cpsat_assign_rev1([], R, E), "retune:cpsat");
+        end
+
+        function releasedRecordEarnsNoStayCredit(testCase)
+            % Red team RT-11 (re-review), survivor C3. B (today 50, 0-10,
+            % w_move 1000) can move only if A (group a, today 5, optional)
+            % is released, so A is released. A has w2_stay 7: a released
+            % record isn't kept, so it earns no stay credit. By hand:
+            % objective 1001, A released, objective2 0 (7 if the kept
+            % condition were dropped).
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            R = test_cpsat_assign_rev1.recs(["B" "A"], ["b" "a"], [1 1], [50 5], [0 0], [10 10]);
+            R.w_move = [1000; 1];
+            R.w_keep = [0; 1];
+            R.w2_stay = [0; 7];
+            E = table("A", "B", 20, VariableNames=["a", "b", "required_mhz"]);
+            S = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S.objective, 1001);
+            testCase.verifyEqual(S.plan.released(:)', [0 1]);
+            testCase.verifyEqual(S.objective2, 0);
+        end
+
+        function statusIsTheWeakerSolve(testCase)
+            % Red team RT-11 (re-review), survivor C4: status is the weaker
+            % of the two solves, whichever is weaker. By hand: FEASIBLE
+            % then OPTIMAL -> FEASIBLE; OPTIMAL then FEASIBLE -> FEASIBLE;
+            % OPTIMAL then OPTIMAL -> OPTIMAL.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            pe = pyenv;
+            d = test_cpsat_assign_rev1.script_dir();
+            code = "import sys; sys.path.insert(0, '" + d + "'); import cpsat_assign_rev1 as m; " + ...
+                "from ortools.sat.python import cp_model as c; " + ...
+                "print(m.weaker_status(c.FEASIBLE, c.OPTIMAL) == c.FEASIBLE, " + ...
+                "m.weaker_status(c.OPTIMAL, c.FEASIBLE) == c.FEASIBLE, " + ...
+                "m.weaker_status(c.OPTIMAL, c.OPTIMAL) == c.OPTIMAL)";
+            [st, out] = system(sprintf('"%s" -c "%s" 2>&1', pe.Executable, code));
+            testCase.verifyEqual(st, 0, out);
+            testCase.verifyEqual(strtrim(string(out)), "True True True");
+        end
+
+        function matlabChecksStopBeforePython(testCase)
+            % Red team RT-11 (re-review), survivors C6 to C13: each bad
+            % input stops in MATLAB, before any Python runs. The Python
+            % given is /usr/bin/false, so an input that reached it would
+            % fail with "CP-SAT run failed" instead of the check's message.
+            for k = 1:size(test_cpsat_assign_rev1.bad_cases(), 1)
+                [R, E, mode, key] = test_cpsat_assign_rev1.bad_case(k);
+                try
+                    cpsat_assign_rev1([], R, E, mode=mode, seconds=5, python="/usr/bin/false");
+                    testCase.verifyFail("case " + k + " (" + key + ") did not stop");
+                catch err
+                    testCase.verifyEqual(string(err.identifier), "retune:cpsat", "case " + k);
+                    testCase.verifySubstring(lower(string(err.message)), key, "case " + k);
+                    testCase.verifyFalse(contains(err.message, "CP-SAT run failed"), "case " + k + " reached Python");
+                end
+            end
+        end
+
+        function pythonChecksStopDirectly(testCase)
+            % Red team RT-11 (re-review): the same inputs written straight
+            % to the solver script (no MATLAB checks) make it exit with the
+            % check's message.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            pe = pyenv;
+            script = fullfile(test_cpsat_assign_rev1.script_dir(), "cpsat_assign_rev1.py");
+            d = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz", "w_move", ...
+                "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", "w_keep", ...
+                "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz"];
+            for k = 1:size(test_cpsat_assign_rev1.bad_cases(), 1)
+                [R, E, mode, key] = test_cpsat_assign_rev1.bad_case(k);
+                for v = cols(~ismember(cols, string(R.Properties.VariableNames)))
+                    R.(v) = zeros(height(R), 1);
+                end
+                fr = fullfile(d, "r" + k + ".csv"); fe = fullfile(d, "e" + k + ".csv");
+                writetable(R(:, cols), fr);
+                writetable(E, fe);
+                [st, out] = system(sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s 5 1 10 2>&1', pe.Executable, script, fr, fe, ...
+                    fullfile(d, "o" + k + ".csv"), fullfile(d, "s" + k + ".json"), mode));
+                testCase.verifyNotEqual(st, 0, "case " + k + " (" + key + ") ran");
+                testCase.verifySubstring(lower(string(out)), key, "case " + k);
+            end
         end
     end
 end
