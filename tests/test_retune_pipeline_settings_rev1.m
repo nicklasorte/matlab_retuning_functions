@@ -133,6 +133,21 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_pipeline_settings_rev1([], f3), "retune:pipelineSettings");
         end
 
+        function stepOneRules(testCase)
+            % Optional rows (Nick, December 16, 2026): max_ant_height_m
+            % (absent: Inf) and merge_half_mhz_pairs (absent: false).
+            s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));
+            testCase.verifyEqual(s.max_ant_height_m, Inf);
+            testCase.verifyFalse(s.merge_half_mhz_pairs);
+            s = retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "max_ant_height_m", "100"; "merge_half_mhz_pairs", "true"]));
+            testCase.verifyEqual(s.max_ant_height_m, 100);
+            testCase.verifyTrue(s.merge_half_mhz_pairs);
+            for bad = {["max_ant_height_m", "tall"], ["max_ant_height_m", "0"], ["merge_half_mhz_pairs", "yes"]}
+                testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write([testCase.example(); bad{1}])), ...
+                    "retune:pipelineSettings", strjoin(bad{1}, "="));
+            end
+        end
+
         function missingRowFails(testCase)
             rows = testCase.example();
             f = testCase.write(rows(2:end, :));
