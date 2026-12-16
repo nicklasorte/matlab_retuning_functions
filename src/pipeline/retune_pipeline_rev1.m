@@ -16,7 +16,10 @@ function out = retune_pipeline_rev1(app, opts)
 %        in step (retune_step2_sync_gain_rev1), and the link budget with
 %        the separation ceiling (retune_step2_link_budget_rev1). A second
 %        link budget at optional_in_db finds the pairs that get the
-%        optional separation.
+%        optional separation. With an inputs sheet link_budget_cases,
+%        stage 2g evaluates every case (I/N, mutual antenna gain
+%        percentile, ITM reliability) from one terrain run
+%        (retune_step2_cases_rev1; step2/cases/<case_id>/).
 %     3. Plans: step1_phase then step2_phase, solved together
 %        (retune_step3_staged_rev1; exact search, GA fallback). If radars
 %        stay stuck, the blockers that would free them
@@ -151,6 +154,13 @@ lb_cfg = ["radar_systems"; "tx_emission_masks"; "rx_selectivity"; "pair_inputs";
 unpack_workbook_rev1([], opts.inputs_xlsx, fullfile(d0, "link_budget_config"), lb_cfg, lb_cfg + "_rev1.csv");
 other = ["ga_settings"; "pipeline_settings"; "gmf_exclusions"; "gmf_shared_locations"];
 unpack_workbook_rev1([], opts.inputs_xlsx, d0, other, other + "_rev1.csv");
+% Optional sheet: link budget cases (I/N, mutual antenna gain percentile,
+% ITM reliability), all from one step 2 run (stage 2g).
+cases_csv = "";
+if ismember("link_budget_cases", sheetnames(opts.inputs_xlsx))
+    unpack_workbook_rev1([], opts.inputs_xlsx, d0, "link_budget_cases", "link_budget_cases_rev1.csv");
+    cases_csv = fullfile(d0, "link_budget_cases_rev1.csv");
+end
 cfg_dir = fullfile(d0, "link_budget_config");
 cfg_files = fullfile(cfg_dir, lb_cfg + "_rev1.csv");
 ga_settings = fullfile(d0, "ga_settings_rev1.csv");
@@ -266,6 +276,21 @@ if ps.baseline_bands ~= ""
     hb = in_hash(work, [ev; clean; pins; code("retune_step2_baseline_rev1")], vb);
     stage(app, work, "2f_baseline", hb, d2, opts.force, @() call(@retune_step2_baseline_rev1, app, env, vb), ...
         fullfile(d2, "baseline_victims_" + run2 + ".csv"));
+end
+
+% Step 2g: every link budget case from one terrain run (optional sheet
+% link_budget_cases). Each case's link budget is in step2/cases/<case_id>/.
+if cases_csv ~= ""
+    vc = merge(struct(radar_csv=clean, config_dir=cfg_dir, cases_csv=cases_csv, states=pieces_states, ...
+        dropped_margin_db=ps.dropped_margin_db, cache_dir=fullfile(cache, "pieces"), mag_cache_dir=fullfile(cache, "mag"), ...
+        out_folder=d2, run_id=tag, gain_types=ps.gain_types, gain_models=ps.gain_models, sync_types=ps.sync_radar_types, ...
+        sync_off_axis_deg=ps.sync_off_axis_deg, sync_variant=variant, sync_check_type=ps.sync_check_type, ...
+        sync_check_dbi=ps.sync_check_dbi, separation_ceiling_mhz=ps.separation_ceiling_mhz, in_kind=ps.lb_in_kind, ...
+        notes=ps.lb_notes), grid);
+    hc = in_hash(work, [clean; cfg_files; cases_csv; pins; code("retune_step2_cases_rev1"); code("retune_step2_pathloss_rev1"); ...
+        code("retune_step2_gain_rev1"); code("retune_step2_sync_gain_rev1"); code("retune_step2_link_budget_rev1")], vc);
+    stage(app, work, "2g_cases", hc, d2, opts.force, @() call(@retune_step2_cases_rev1, app, env, vc), ...
+        fullfile(d2, "cases", "cases_summary.csv"));
 end
 
 if ps.stop_after_step == 2

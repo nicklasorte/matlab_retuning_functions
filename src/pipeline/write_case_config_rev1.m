@@ -1,0 +1,52 @@
+function write_case_config_rev1(app, config_dir, out_dir, c)
+%write_case_config_rev1  Copy the link budget configuration with one case's values.
+%
+%   write_case_config_rev1(app, config_dir, out_dir, c) copies every CSV
+%   in config_dir to out_dir and changes only:
+%     pair_inputs_rev1.csv   mac_percentile_pct on every pair with a
+%                            WSR-88D end (c.mac_pct_nexrad_end), and in_db
+%                            on every pair (c.in_db; NaN keeps each pair's)
+%     run_settings_rev1.csv  itm_reliability_pct (c.itm_reliability_pct)
+%   c is one row of read_link_budget_cases_rev1. Other values are copied as
+%   text, unchanged.
+%
+%   Errors: retune:linkBudgetCases (missing file or setting).
+%
+%   Built-ins: copyfile, detectImportOptions/setvartype (text), compose.
+arguments
+    app %#ok<INUSA> kept for the Movelist-style signature
+    config_dir (1, 1) string
+    out_dir (1, 1) string
+    c table
+end
+if ~isfolder(out_dir), mkdir(out_dir); end
+f = dir(fullfile(config_dir, "*.csv"));
+for k = 1:numel(f)
+    copyfile(fullfile(f(k).folder, f(k).name), fullfile(out_dir, f(k).name));
+end
+pf = fullfile(out_dir, "pair_inputs_rev1.csv");
+rf = fullfile(out_dir, "run_settings_rev1.csv");
+if ~isfile(pf) || ~isfile(rf)
+    error("retune:linkBudgetCases", "The configuration needs pair_inputs_rev1.csv and run_settings_rev1.csv.");
+end
+p = as_text(pf);
+nex = p.tx_type == "WSR-88D" | p.rx_type == "WSR-88D";
+p.mac_percentile_pct(nex) = compose("%.10g", c.mac_pct_nexrad_end);
+if isfinite(c.in_db)
+    p.in_db(:) = compose("%.10g", c.in_db);
+end
+writetable(p, pf);
+r = as_text(rf);
+k = find(r.setting == "itm_reliability_pct");
+if numel(k) ~= 1
+    error("retune:linkBudgetCases", "run_settings must have itm_reliability_pct once.");
+end
+r.value(k) = compose("%.10g", c.itm_reliability_pct);
+writetable(r, rf);
+end
+
+function T = as_text(f)
+o = detectImportOptions(f, Delimiter=",");
+o = setvartype(o, "string");
+T = readtable(f, o);
+end
