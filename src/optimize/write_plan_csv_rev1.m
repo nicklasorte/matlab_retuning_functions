@@ -20,7 +20,11 @@ function files = write_plan_csv_rev1(app, s, out_file, opts)
 %   never stands alone.
 %
 %   Name-value options: run_id (string, "" by default) copied into the
-%   plan file.
+%   plan file; extra (table with radar_id and more columns, empty by
+%   default): its other columns are joined to the plan by radar_id and
+%   written after run_id; a radar the table doesn't list gets 0 (a
+%   radar_id that isn't in the plan raises retune:planCsv). Logical
+%   columns are written as 0 and 1.
 %
 %   files fields: plan, check (full paths).
 %
@@ -34,6 +38,7 @@ arguments
     s (1, 1) struct
     out_file (1, 1) string
     opts.run_id (1, 1) string = ""
+    opts.extra table = table()
 end
 
 [folder, base, ext] = fileparts(out_file);
@@ -62,6 +67,18 @@ P.all_pass = repmat(double(s.all_pass), height(P), 1);
 P.run_id = repmat(opts.run_id, height(P), 1);
 P = P(:, ["radar_id", "moving", "current_freq_mhz", "new_freq_mhz", "moved", "n_rows", "min_margin_mhz", ...
     "pass", "all_pass", "run_id"]);
+if ~isempty(opts.extra)
+    X = opts.extra;
+    [ok, k] = ismember(X.radar_id, P.radar_id);
+    if ~all(ok)
+        error("retune:planCsv", "extra lists %d radar_id values that aren't in the plan.", nnz(~ok));
+    end
+    for v = setdiff(string(X.Properties.VariableNames), "radar_id", "stable")    % join by radar_id; built-ins considered: outerjoin (needs key types to match exactly)
+        col = zeros(height(P), 1);
+        col(k) = double(X.(v));
+        P.(v) = col;
+    end
+end
 C = s.rows;
 C.pass = double(C.pass);
 C.fixed_only = double(C.fixed_only);
