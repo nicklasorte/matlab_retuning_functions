@@ -50,6 +50,9 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     merge_half_mhz_pairs    true or false: step 1 counts records filed at
 %                             f-0.5 and f+0.5 MHz at one site as one
 %                             channel at f (absent: false)
+%     near_agency_km          step 1 stops on two records of one family
+%                             from different agencies closer than this, km,
+%                             at least 0 (absent: 0, no check)
 %
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
@@ -119,6 +122,13 @@ if any(T.setting == "merge_half_mhz_pairs")
         error("retune:pipelineSettings", "merge_half_mhz_pairs must be true or false (got %s).", get("merge_half_mhz_pairs"));
     end
     s.merge_half_mhz_pairs = v == "true";
+end
+s.near_agency_km = 0;
+if any(T.setting == "near_agency_km")
+    s.near_agency_km = str2double(get("near_agency_km"));
+    if ~(s.near_agency_km >= 0)
+        error("retune:pipelineSettings", "near_agency_km must be a number at least 0 (got %s).", get("near_agency_km"));
+    end
 end
 s.baseline_bands = "";
 s.baseline_criteria = "";

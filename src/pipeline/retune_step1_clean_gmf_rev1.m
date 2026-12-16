@@ -10,8 +10,9 @@ function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
 %   in the exclusion CSV (or the location in the shared-locations CSV),
 %   and run again.
 %
-%   max_ant_height_m, merge_half_mhz_pairs (optional): step 1 rules
-%   (run_inventory_rev1); Inf and false leave the output as before.
+%   max_ant_height_m, merge_half_mhz_pairs, near_agency_km (optional):
+%   step 1 rules (run_inventory_rev1); Inf, false, and 0 leave the output
+%   as before.
 %
 %   height_override_csv (optional): GMF antenna heights to replace
 %   (gmf_serial, ant_height_m, reason, source; apply_height_overrides_rev1
@@ -39,6 +40,7 @@ arguments
     opts.height_override_csv (1, 1) string = ""
     opts.max_ant_height_m (1, 1) double = Inf
     opts.merge_half_mhz_pairs (1, 1) logical = false
+    opts.near_agency_km (1, 1) double = 0
 end
 
 args = {"exclusion_csv", opts.exclusion_csv, "shared_locations_csv", opts.shared_csv};
@@ -50,6 +52,9 @@ if isfinite(opts.max_ant_height_m)
 end
 if opts.merge_half_mhz_pairs
     args = [args, {"merge_half_mhz_pairs", true}];
+end
+if opts.near_agency_km > 0
+    args = [args, {"near_agency_km", opts.near_agency_km}];
 end
 [radars, sites, out_csv] = run_inventory_rev1(app, opts.gmf_xlsx, opts.equip_map, opts.out_folder, ...
     "run_id", opts.run_id, "allowed_root", env.allowed_root, args{:});

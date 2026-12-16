@@ -148,6 +148,19 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function nearAgencySetting(testCase)
+            % Optional row near_agency_km (absent: 0, no check); a number
+            % at least 0 (red team RT-07, December 16, 2026).
+            s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));
+            testCase.verifyEqual(s.near_agency_km, 0);
+            s = retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "near_agency_km", "1"]));
+            testCase.verifyEqual(s.near_agency_km, 1);
+            for bad = ["close", "-1"]
+                testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "near_agency_km", bad])), ...
+                    "retune:pipelineSettings", bad);
+            end
+        end
+
         function missingRowFails(testCase)
             rows = testCase.example();
             f = testCase.write(rows(2:end, :));
