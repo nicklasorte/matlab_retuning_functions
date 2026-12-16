@@ -15,6 +15,10 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %            moves, default 1 for movers), bonus_at_or_above_mhz and
 %            w_bonus, penalty_below_mhz and w_penalty, hint_freq_mhz,
 %            must_move (1: the record's radar must move; default NaN or 0).
+%            Second goal, to rank plans tied on the first (optional):
+%            w2_stay, w2_freq, w2_below with thr2_below_mhz, w2_above with
+%            thr2_at_or_above_mhz (see the Python file). The first goal is
+%            solved, held at its best value, then the second is maximized.
 %   rows     table: a, b (record_id), required_mhz.
 %
 %   Rules and the switching modes are in the Python file's help:
@@ -28,7 +32,9 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   src folder), work_folder ("" for a new temporary folder).
 %
 %   S fields: plan (record_id, moved, new_freq_mhz, switch_seq), status
-%   ("OPTIMAL" or "FEASIBLE"), objective, bound, cuts, seconds, mode.
+%   ("OPTIMAL" or "FEASIBLE", of the last solve), objective and bound
+%   (first goal), objective2 and bound2 (second goal; NaN without one),
+%   cuts, seconds, mode.
 %
 %   Errors: retune:cpsat (bad input, no Python, no ortools, no plan).
 %
@@ -61,7 +67,7 @@ R.record_id = string(R.record_id);
 R.group = string(R.group);
 mv = R.step > 0;
 defaults = struct(w_move=double(mv), bonus_at_or_above_mhz=NaN, w_bonus=0, penalty_below_mhz=NaN, w_penalty=0, hint_freq_mhz=NaN, ...
-    must_move=0);
+    must_move=0, w2_stay=0, w2_freq=0, w2_below=0, thr2_below_mhz=NaN, w2_above=0, thr2_at_or_above_mhz=NaN);
 for v = string(fieldnames(defaults))'    % fill optional columns; built-ins considered: addvars per column
     if ~ismember(v, string(R.Properties.VariableNames))
         d = defaults.(v);
@@ -101,7 +107,8 @@ fe = fullfile(wf, "rows.csv");
 fo = fullfile(wf, "plan.csv");
 fs = fullfile(wf, "status.json");
 cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz", "w_move", ...
-    "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move"];
+    "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", ...
+    "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz"];
 T = R(:, cols);
 for v = cols(3:end)    % full precision; built-ins considered: writetable has no precision option
     T.(v) = compose("%.17g", double(T.(v)));
@@ -125,6 +132,9 @@ plan = plan(k, :);
 if ~ismember("switch_seq", string(plan.Properties.VariableNames)) || ~isnumeric(plan.switch_seq)
     plan.switch_seq = str2double(string(plan.switch_seq));
 end
+o2 = NaN; b2 = NaN;
+if isfield(info, "objective2") && ~isempty(info.objective2), o2 = info.objective2; end
+if isfield(info, "bound2") && ~isempty(info.bound2), b2 = info.bound2; end
 S = struct(plan=plan, status=string(info.status), objective=info.objective, bound=info.bound, ...
-    cuts=info.cuts, seconds=info.seconds, mode=string(info.mode));
+    objective2=o2, bound2=b2, cuts=info.cuts, seconds=info.seconds, mode=string(info.mode));
 end

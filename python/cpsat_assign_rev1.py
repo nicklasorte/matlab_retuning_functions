@@ -13,6 +13,14 @@ records.csv columns (one row per record):
   below that frequency; NaN for none), hint_freq_mhz (NaN for none),
   must_move (optional; 1 = the record's radar must move, so a plan without
   it is infeasible).
+  Second goal (optional; ranks plans tied on the first goal): w2_stay
+  (credit when the record doesn't move), w2_freq (credit per MHz of the
+  record's new frequency when it moves), w2_below with thr2_below_mhz
+  (weight subtracted when it moves below that frequency), w2_above with
+  thr2_at_or_above_mhz (weight subtracted when it moves to that frequency
+  or higher). When any is set, the first goal is solved, held at its best
+  value, and the second goal is maximized (lexicographic). Weights are
+  rounded to integers.
 rows.csv columns: a, b, required_mhz (one row per record pair; the larger
   value is used when a pair appears twice).
 
@@ -147,11 +155,41 @@ def main():
         mm = num(rec[i].get('must_move'))
         if mm:
             m.Add(mv[i] == 1)
-    m.Maximize(sum(terms) if terms else 0)
+    obj1 = sum(terms) if terms else 0
+    m.Maximize(obj1)
     for i in mover:
         h = num(rec[i].get('hint_freq_mhz'))
         if h is not None:
             m.AddHint(f[i], int(round(h)))
+
+    def flag_below(i, thr):                 # moved and f < thr
+        lowb = m.NewBoolVar('')
+        m.Add(f[i] <= math.ceil(thr - 1e-9) - 1).OnlyEnforceIf(lowb)
+        m.Add(f[i] >= math.ceil(thr - 1e-9)).OnlyEnforceIf(lowb.Not())
+        t = m.NewBoolVar('')
+        m.AddBoolAnd([lowb, mv[i]]).OnlyEnforceIf(t)
+        m.AddBoolOr([lowb.Not(), mv[i].Not()]).OnlyEnforceIf(t.Not())
+        return t
+
+    terms2 = []
+    for i in mover:
+        w = num(rec[i].get('w2_stay'))
+        if w:
+            terms2.append(int(round(w)) * (1 - mv[i]))
+        w = num(rec[i].get('w2_freq'))
+        if w:
+            hi = int(float(rec[i]['cand_hi_mhz']))
+            gv = m.NewIntVar(0, hi, '')
+            m.Add(gv == f[i]).OnlyEnforceIf(mv[i])
+            m.Add(gv == 0).OnlyEnforceIf(mv[i].Not())
+            terms2.append(int(round(w)) * gv)
+        thr, w = num(rec[i].get('thr2_below_mhz')), num(rec[i].get('w2_below'))
+        if thr is not None and w:
+            terms2.append(-int(round(w)) * flag_below(i, thr))
+        thr, w = num(rec[i].get('thr2_at_or_above_mhz')), num(rec[i].get('w2_above'))
+        if thr is not None and w:
+            t = flag_below(i, thr)          # moved and below thr
+            terms2.append(-int(round(w)) * (mv[i] - t))   # moved and at or above thr
 
     def order_from(sf, smv):
         moved = [i for i in mover if smv[i]]
@@ -195,44 +233,61 @@ def main():
             path.append(p)
 
     t0 = time.time()
-    cuts, cyc = 0, None
-    s = st = None
-    for _ in range(max_rounds):
-        s = cp_model.CpSolver()
-        s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t0))
-        s.parameters.num_search_workers = workers
-        st = s.Solve(m)
-        if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            json.dump({'status': s.StatusName(st), 'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode},
-                      open(status_f, 'w'))
-            sys.exit(f'no plan: {s.StatusName(st)}')
-        sf = {i: s.Value(f[i]) for i in mover}
-        smv = {i: bool(s.Value(mv[i])) for i in mover}
-        if mode == 'any':
-            order, cyc = [], None
-            break
-        order, cyc = order_from(sf, smv)
-        if cyc is None:
-            break
-        lits = []
-        for gx, gy in zip(cyc, cyc[1:] + cyc[:1]):
-            for (x, y), r in req.items():
-                for p_, q_ in ((x, y), (y, x)):
-                    if grp[p_] == gx and grp[q_] == gy and p_ in mset and q_ in mset and abs(sf[q_] - cur[p_]) < r:
-                        a, b = clear_limits(cur[p_], r)
-                        hi = m.NewBoolVar(''); lo = m.NewBoolVar('')
-                        m.Add(f[q_] >= b).OnlyEnforceIf(hi)
-                        m.Add(f[q_] <= a).OnlyEnforceIf(lo)
-                        lits += [hi, lo]
-        lits += [gmv[g].Not() for g in cyc]
-        m.AddBoolOr(lits)
-        cuts += 1
+    state = {'cuts': 0}
+
+    def solve_loop():
+        """Solve; in sequenced mode add cycle cuts until the order is acyclic."""
+        cyc = None
+        for _ in range(max_rounds):
+            s = cp_model.CpSolver()
+            s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t0))
+            s.parameters.num_search_workers = workers
+            st = s.Solve(m)
+            if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                json.dump({'status': s.StatusName(st), 'cuts': state['cuts'], 'seconds': time.time() - t0, 'mode': mode},
+                          open(status_f, 'w'))
+                sys.exit(f'no plan: {s.StatusName(st)}')
+            sf = {i: s.Value(f[i]) for i in mover}
+            smv = {i: bool(s.Value(mv[i])) for i in mover}
+            if mode == 'any':
+                return s, st, sf, smv, [], None
+            order, cyc = order_from(sf, smv)
+            if cyc is None:
+                return s, st, sf, smv, order, None
+            lits = []
+            for gx, gy in zip(cyc, cyc[1:] + cyc[:1]):
+                for (x, y), r in req.items():
+                    for p_, q_ in ((x, y), (y, x)):
+                        if grp[p_] == gx and grp[q_] == gy and p_ in mset and q_ in mset and abs(sf[q_] - cur[p_]) < r:
+                            a, b = clear_limits(cur[p_], r)
+                            hi = m.NewBoolVar(''); lo = m.NewBoolVar('')
+                            m.Add(f[q_] >= b).OnlyEnforceIf(hi)
+                            m.Add(f[q_] <= a).OnlyEnforceIf(lo)
+                            lits += [hi, lo]
+            lits += [gmv[g].Not() for g in cyc]
+            m.AddBoolOr(lits)
+            state['cuts'] += 1
+            set_hints(sf, smv)
+        return s, st, sf, smv, order, cyc
+
+    def set_hints(sf, smv):
         m.ClearHints()
         for i in mover:
             m.AddHint(f[i], sf[i])
         for g in gmv:
             i0 = next(i for i in mover if grp[i] == g)
             m.AddHint(gmv[g], int(smv[i0]))
+
+    s, st, sf, smv, order, cyc = solve_loop()
+    obj1_val, obj1_bound, obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound(), None, None
+    if terms2 and terms and cyc is None:
+        # hold the first goal at its best value, then maximize the second
+        m.Add(obj1 >= int(round(obj1_val)))
+        m.Maximize(sum(terms2))
+        set_hints(sf, smv)
+        s, st, sf, smv, order, cyc = solve_loop()
+        obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound()
+    cuts = state['cuts']
     if mode == 'sequenced' and cyc is not None:
         json.dump({'status': 'CYCLE_LEFT', 'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
         sys.exit(f'switch order still has a cycle after {cuts} cuts')
@@ -245,7 +300,8 @@ def main():
                 w.writerow([i, 1, sf[i], pos.get(grp[i], '') if mode == 'sequenced' else ''])
             else:
                 w.writerow([i, 0, repr(cur[i]), ''])
-    json.dump({'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound(),
+    json.dump({'status': s.StatusName(st), 'objective': obj1_val, 'bound': obj1_bound,
+               'objective2': obj2_val, 'bound2': obj2_bound,
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
 
 
