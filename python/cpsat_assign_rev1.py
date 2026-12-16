@@ -23,7 +23,8 @@ records.csv columns (one row per record):
   record's new frequency when it moves), w2_below with thr2_below_mhz
   (weight subtracted when it moves below that frequency), w2_above with
   thr2_at_or_above_mhz (weight subtracted when it moves to that frequency
-  or higher). When any is set, the first goal is solved, held at its best
+  or higher), w2_over with thr2_over_mhz (weight subtracted per MHz of
+  the new frequency above that frequency when it moves). When any is set, the first goal is solved, held at its best
   value, and the second goal is maximized (lexicographic). Weights are
   rounded to integers.
 rows.csv columns: a, b, required_mhz (one row per record pair; the larger
@@ -287,7 +288,7 @@ def main():
     # record earns no credit and no penalty.
     terms2 = []
     for i in mover:
-        keys = ('w2_stay', 'w2_freq', 'w2_below', 'w2_above')
+        keys = ('w2_stay', 'w2_freq', 'w2_below', 'w2_above', 'w2_over')
         if not any(num(rec[i].get(k)) for k in keys):
             continue
         mk = both([mv[i]] + on(i))              # moved while kept
@@ -308,6 +309,12 @@ def main():
         if thr is not None and w:
             t = flag_below(i, thr, mk)          # moved, kept, below thr
             terms2.append(-int(round(w)) * (mk - t))   # moved, kept, at or above thr
+        thr, w = num(rec[i].get('thr2_over_mhz')), num(rec[i].get('w2_over'))
+        if thr is not None and w:
+            hi = int(float(rec[i]['cand_hi_mhz']))
+            over = m.NewIntVar(0, max(hi - int(math.floor(thr)), 0), '')
+            m.Add(over >= f[i] - int(math.floor(thr))).OnlyEnforceIf(mk)    # MHz above thr; 0 when not moved or released
+            terms2.append(-int(round(w)) * over)
 
     def order_from(sf, smv):
         moved = [i for i in mover if smv[i]]
