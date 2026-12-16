@@ -34,6 +34,16 @@ function out_csv = retune_step2_pathloss_rev1(app, env, opts)
 %   takeoff angles, in place of matlab_itm. Its cache is kept apart from
 %   matlab_itm's (the engine is part of the cache key).
 %
+%   screen_cases: a table with in_db (NaN for the pair inputs) and
+%   itm_reliability_pct, one row per link budget case
+%   (retune_step2_cases_rev1). The screen runs once per distinct pair of
+%   values and keeps the union (combine_screens_rev1), and ITM gets every
+%   reliability as one array, so each terrain profile is read once. The
+%   pair table then has a path loss column per reliability,
+%   pathloss_db_r<value> (r20 for 20 percent, r0_5 for 0.5), and
+%   pathloss_db is the run setting's reliability, which must be one of
+%   them. Not with pathloss_lookup or tf_itm_dll (one reliability).
+%
 %   env: ext_root (dependency folders), deps (pinned commits),
 %   use_pool (parfor over pieces).
 %
@@ -53,6 +63,7 @@ arguments
     opts.pathloss_lookup (1, 1) string = ""
     opts.tf_itm_dll (1, 1) logical = false
     opts.seadlib_dir (1, 1) string = "C:\USGS"
+    opts.screen_cases table = table()
 end
 
 run_id = opts.run_id;
@@ -74,6 +85,19 @@ cfg = load_link_budget_config_rev1(app, opts.config_dir);
 s = cfg.settings;
 deps = env.deps;
 
+% Reliabilities: the run setting, plus every case's when cases are given.
+rels = s.itm_reliability_pct;
+cases = opts.screen_cases;
+if ~isempty(cases)
+    if opts.tf_itm_dll
+        error("retune:linkBudgetCases", "The SEADLib DLL engine takes one reliability; link budget cases need matlab_itm.");
+    end
+    if opts.pathloss_lookup ~= ""
+        error("retune:linkBudgetCases", "A path loss lookup file has one reliability; it can't serve link budget cases.");
+    end
+    rels = unique([rels; cases.itm_reliability_pct(:)])';
+end
+
 % ---- Screen and categories ----------------------------------------------
 t0 = tic;
 pairs = build_pair_list_rev1(app, radars);
@@ -86,7 +110,26 @@ if use_pool && ~isdeployed                          % a compiled app has the cod
     parfevalOnAll(@addpath, 0, fullfile(env.ext_root, "matlab_itm"));
     parfevalOnAll(@addpath, 0, fullfile(env.ext_root, "matlab_retuning_linkbudget", "src"));
 end
-screen = smooth_earth_screen_rev1(app, pairs, radars, cfg, otr, parallel=use_pool);
+if isempty(cases)
+    screen = smooth_earth_screen_rev1(app, pairs, radars, cfg, otr, parallel=use_pool);
+else
+    % One screen per distinct (I/N, reliability); the union covers every case.
+    key = compose("%.10g|%.10g", cases.in_db(:), cases.itm_reliability_pct(:));
+    [~, iu] = unique(key, "stable");
+    screens = cell(1, numel(iu));
+    for k = 1:numel(iu)
+        cfg_k = cfg;
+        if isfinite(cases.in_db(iu(k)))
+            cfg_k.pairs.in_db(:) = cases.in_db(iu(k));
+        end
+        cfg_k.settings.itm_reliability_pct = cases.itm_reliability_pct(iu(k));
+        screens{k} = smooth_earth_screen_rev1(app, pairs, radars, cfg_k, otr, parallel=use_pool);
+        fprintf("Screen %d of %d (I/N %s, reliability %g%%): %d pairs inside\n", k, numel(iu), ...
+            string(cases.in_db(iu(k))), cases.itm_reliability_pct(iu(k)), nnz(screens{k}.within_se));
+    end
+    screen = combine_screens_rev1(app, screens);
+    fprintf("Union of %d screens: %d pairs inside\n", numel(iu), nnz(screen.within_se));
+end
 screen = classify_pairs_rev1(app, screen, radars, cfg);
 screen_hash = screen_hash_rev1(radars, cfg, deps);    % same recipe the link budget stage checks
 fprintf("Screen hash: %s\n", screen_hash);
@@ -95,7 +138,7 @@ fprintf("Screen hash: %s\n", screen_hash);
 climates = ["equatorial", "continental subtropical", "maritime subtropical", "desert", ...
     "continental temperate", "maritime temperate over land", "maritime temperate over sea"];
 sig = struct( ...
-    f_mhz=s.pathloss_freq_mhz, reliability=s.itm_reliability_pct, confidence=s.itm_confidence_pct, ...
+    f_mhz=s.pathloss_freq_mhz, reliability=rels, confidence=s.itm_confidence_pct, ...
     spacing_m=s.profile_spacing_m, climate=find(climates == lower(string(s.itm_radio_climate))), ...
     epsilon=s.ground_permittivity, sigma=s.ground_conductivity_s_per_m, mdvar=s.itm_p2p_mdvar, ...
     polarization=lower(string(s.polarization)), terrain_source="auto", download=true, ...
@@ -126,12 +169,24 @@ screen.pathloss_db = NaN(height(screen), 1);
 screen.elev_tx_deg = NaN(height(screen), 1);
 screen.elev_rx_deg = NaN(height(screen), 1);
 screen.dropped_check = false(height(screen), 1);
-screen.pathloss_db(pl.screen_row) = pl.pathloss_db;
+k_base = find(rels == s.itm_reliability_pct, 1);
+screen.pathloss_db(pl.screen_row) = pl.pathloss_db(:, k_base);
+rel_cols = strings(1, 0);
+if numel(rels) > 1
+    rel_cols = "pathloss_db_r" + replace(compose("%.10g", rels), ".", "_");
+    for k = 1:numel(rels)
+        screen.(rel_cols(k)) = NaN(height(screen), 1);
+        screen.(rel_cols(k))(pl.screen_row) = pl.pathloss_db(:, k);
+    end
+end
 screen.elev_tx_deg(pl.screen_row) = pl.elev_tx_deg;
 screen.elev_rx_deg(pl.screen_row) = pl.elev_rx_deg;
 screen.dropped_check(map.screen_row) = map.dropped_check;
 fs = screen.category == "free_space";
 screen.pathloss_db(fs) = 32.45 + 20*log10(s.pathloss_freq_mhz) + 20*log10(screen.distance_km(fs));
+for k = 1:numel(rel_cols)
+    screen.(rel_cols(k))(fs) = screen.pathloss_db(fs);    % free space doesn't depend on reliability
+end
 % Geometric takeoff angles for free-space paths (heights and distance only;
 % built-ins considered: elevation needs ellipsoidal heights, which the step 1
 % CSV doesn't carry).
@@ -149,6 +204,11 @@ inside = screen.category == "itm" & logical(screen.within_se);
 if any(isnan(screen.pathloss_db(inside)))
     error("retune:step2Coverage", "%d ITM pairs inside the screen have no path loss.", sum(isnan(screen.pathloss_db(inside))));
 end
+for k = 1:numel(rel_cols)
+    if any(isnan(screen.(rel_cols(k))(inside)))
+        error("retune:step2Coverage", "%d ITM pairs inside the screen have no %s.", sum(isnan(screen.(rel_cols(k))(inside))), rel_cols(k));
+    end
+end
 checked = screen(screen.dropped_check, :);
 min_margin = check_dropped_pairs_rev1(app, checked);
 
@@ -159,6 +219,9 @@ itm_rows = map.screen_row;
 L = table(screen.tx_serial(itm_rows), screen.rx_serial(itm_rows), compose("%.17g", screen.pathloss_db(itm_rows)), ...
     compose("%.17g", screen.elev_tx_deg(itm_rows)), compose("%.17g", screen.elev_rx_deg(itm_rows)), ...
     VariableNames=["tx_serial", "rx_serial", "pathloss_db", "elev_tx_deg", "elev_rx_deg"]);
+for k = 1:numel(rel_cols)
+    L.(rel_cols(k)) = compose("%.17g", screen.(rel_cols(k))(itm_rows));
+end
 writetable(L, fullfile(opts.out_folder, "step2_itm_pathloss_" + run_id + ".csv"));
 write_split_csv_rev1(app, saved, out_csv, groups=step2_split_groups_rev1(app, "pathloss", string(saved.Properties.VariableNames)));
 fprintf("Step 2 path loss: %d radars, %d directed pairs (%d colocated, %d free space, %d ITM inside the screen, %d dropped pairs checked)\n", ...

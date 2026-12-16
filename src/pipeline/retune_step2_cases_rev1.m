@@ -1,0 +1,141 @@
+function summary_csv = retune_step2_cases_rev1(app, env, opts)
+%retune_step2_cases_rev1  Step 2 for every link budget case from one terrain run.
+%
+%   summary_csv = retune_step2_cases_rev1(app, env, radar_csv=...,
+%   config_dir=..., cases_csv=..., states=..., dropped_margin_db=...,
+%   cache_dir=..., mag_cache_dir=..., out_folder=..., run_id=..., gain and
+%   sync settings, separation_ceiling_mhz=..., in_kind=..., notes=...)
+%   reads the cases (read_link_budget_cases_rev1: I/N, mutual antenna gain
+%   percentile for NEXRAD-end pairs, ITM reliability) and:
+%
+%     1. runs the path loss stage once (retune_step2_pathloss_rev1 with
+%        screen_cases): the union of every case's screen, and ITM with
+%        every reliability as one array, so each terrain profile is read
+%        once (cases/step2_pathloss_<run_id>_cases...);
+%     2. for each case, in cases/<case_id>/: writes the configuration with
+%        the case's values (write_case_config_rev1), the pair table with the
+%        case's path loss column as pathloss_db and the case's screen hash
+%        (the union covers the case's own screen), and runs the existing
+%        gain, synchronized-gain, and link budget stages on it, so every
+%        case goes through the same code as a normal run.
+%
+%   A pair inside the union but outside a case's own screen is evaluated
+%   with its terrain path loss rather than dropped; the screen is a bound,
+%   so such a pair adds a row only where terrain loss falls short of the
+%   required path loss.
+%
+%   Writes cases/cases_summary.csv: case_id, the case values, and the path
+%   of each case's link budget file. Returns that file.
+%
+%   env: as the path loss stage (ext_root, deps, use_pool, allowed_root,
+%   code_commit).
+%
+%   Built-ins: readtable, writetable; the stages do the work.
+arguments
+    app
+    env (1, 1) struct
+    opts.radar_csv (1, 1) string
+    opts.config_dir (1, 1) string
+    opts.cases_csv (1, 1) string
+    opts.states (1, :) string
+    opts.dropped_margin_db (1, 1) double
+    opts.cache_dir (1, 1) string
+    opts.mag_cache_dir (1, 1) string
+    opts.out_folder (1, 1) string
+    opts.run_id (1, 1) string
+    opts.gain_types (:, 1) string
+    opts.gain_models (:, 1) string
+    opts.nexrad_pattern (1, 1) string
+    opts.el_step_deg (1, 1) double
+    opts.el_round_deg (1, 1) double
+    opts.el_pad_deg (1, 1) double
+    opts.sync_types (:, 1) string
+    opts.sync_off_axis_deg (1, 2) double
+    opts.sync_variant (1, 1) string
+    opts.sync_check_type (1, 1) string
+    opts.sync_check_dbi (1, 1) double
+    opts.separation_ceiling_mhz (1, 1) double
+    opts.in_kind (1, 1) string
+    opts.notes (1, 1) string
+end
+cfg = load_link_budget_config_rev1(app, opts.config_dir);
+floor_db = -Inf;
+if isfield(cfg.settings, "in_floor_db"), floor_db = cfg.settings.in_floor_db; end
+cases = read_link_budget_cases_rev1(app, opts.cases_csv, floor_db);
+dc = fullfile(opts.out_folder, "cases");
+if ~isfolder(dc), mkdir(dc); end
+
+% ---- 1. One path loss run for every case ------------------------------------
+retune_step2_pathloss_rev1(app, env, radar_csv=opts.radar_csv, config_dir=opts.config_dir, states=opts.states, ...
+    dropped_margin_db=opts.dropped_margin_db, cache_dir=opts.cache_dir, out_folder=dc, run_id=opts.run_id + "_cases", ...
+    screen_cases=cases(:, ["in_db", "itm_reliability_pct"]));
+sfx_states = "";
+if ~isempty(opts.states)
+    sfx_states = "_partial_" + retune_states_tag_rev1(opts.states);
+end
+pl_all = read_split_csv_rev1(app, fullfile(dc, "step2_pathloss_" + opts.run_id + "_cases" + sfx_states + ".csv"));
+
+% Radar table as the stages read it, for each case's screen hash.
+radars = readtable(opts.radar_csv, TextType="string", Delimiter=",");
+radars.not_simultaneous_group = fillmissing(string(radars.not_simultaneous_group), "constant", "");
+if ~isempty(opts.states)
+    radars = radars(ismember(radars.state, opts.states), :);
+end
+rel_names = string(pl_all.Properties.VariableNames(startsWith(pl_all.Properties.VariableNames, "pathloss_db_r")));
+grid = struct(nexrad_pattern=opts.nexrad_pattern, el_step_deg=opts.el_step_deg, el_round_deg=opts.el_round_deg, ...
+    el_pad_deg=opts.el_pad_deg);
+cap = "";
+if isfinite(opts.separation_ceiling_mhz), cap = "_cap" + opts.separation_ceiling_mhz; end
+
+% ---- 2. Each case through the gain and link budget stages -------------------------
+lb_files = strings(height(cases), 1);
+for k = 1:height(cases)
+    c = cases(k, :);
+    dk = fullfile(dc, c.case_id);
+    cfg_dir = fullfile(dk, "config");
+    write_case_config_rev1(app, opts.config_dir, cfg_dir, c);
+    cfg_k = load_link_budget_config_rev1(app, cfg_dir);
+    run_k = opts.run_id + "_case_" + c.case_id + sfx_states;
+    t = pl_all;
+    col = "pathloss_db_r" + replace(compose("%.10g", c.itm_reliability_pct), ".", "_");
+    if numel(rel_names) > 0
+        if ~ismember(col, rel_names)
+            error("retune:linkBudgetCases", "Case %s: no path loss column %s.", c.case_id, col);
+        end
+        t.pathloss_db = t.(col);
+        t = removevars(t, rel_names);
+    end
+    t.screen_hash = repmat(screen_hash_rev1(radars, cfg_k, env.deps), height(t), 1);
+    pl_k = fullfile(dk, "step2_pathloss_" + run_k + ".csv");
+    write_split_csv_rev1(app, t, pl_k, groups=step2_split_groups_rev1(app, "pathloss", string(t.Properties.VariableNames)));
+    call_kw(@retune_step2_gain_rev1, app, env, merge(struct(pathloss_csv=pl_k, config_dir=cfg_dir, types=opts.gain_types, ...
+        models=opts.gain_models, cache_dir=opts.mag_cache_dir, out_folder=dk), grid));
+    call_kw(@retune_step2_sync_gain_rev1, app, env, merge(struct(run_id=run_k, out_folder=dk, cache_dir=opts.mag_cache_dir, ...
+        sync_types=opts.sync_types, off_axis_deg=opts.sync_off_axis_deg, variant=opts.sync_variant, ...
+        check_type=opts.sync_check_type, check_dbi=opts.sync_check_dbi), grid));
+    retune_step2_link_budget_rev1(app, env, radar_csv=opts.radar_csv, config_dir=cfg_dir, out_folder=dk, run_id=run_k, ...
+        states=opts.states, mag_variant=opts.sync_variant, in_db_override=NaN, ...
+        separation_ceiling_mhz=opts.separation_ceiling_mhz, in_kind=opts.in_kind, notes=opts.notes + " Case " + c.case_id + ".");
+    lb_files(k) = fullfile(dk, "link_budget_" + run_k + "_" + opts.sync_variant + cap + ".csv");
+    if ~isfile(lb_files(k))
+        error("retune:linkBudgetCases", "Case %s: link budget file not written: %s", c.case_id, lb_files(k));
+    end
+    fprintf("Case %s done: %s\n", c.case_id, lb_files(k));
+end
+summary = [cases, table(lb_files, VariableNames="link_budget_csv")];
+summary_csv = fullfile(dc, "cases_summary.csv");
+writetable(summary, summary_csv);
+end
+
+function s = merge(a, b)
+s = a;
+for f = string(fieldnames(b))'
+    s.(f) = b.(f);
+end
+end
+
+function call_kw(fn, app, env, s)
+% Name-value call from a struct, as the pipeline's stage calls do.
+args = namedargs2cell(s);
+fn(app, env, args{:});
+end
