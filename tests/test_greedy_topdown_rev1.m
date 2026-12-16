@@ -18,7 +18,8 @@ classdef test_greedy_topdown_rev1 < matlab.unittest.TestCase
             % A: 2900 (5 from F < 10) no; 2890 (5) no; 2880 (15 >= 10;
             %    120 from B's current >= 15) yes -> 2880.
             % B: 2900 (5 < 20) no; 2890 (5) no; 2880 (15 < 20) no -> kept
-            %    at 2760.
+            %    at 2760. B at 2760 next to A's ghost at 2750 (10 < 15) is
+            %    today's pair, pre-existing: not a plan conflict.
             radars = table(["A"; "B"; "F"], [true; true; false], [2750; 2760; 2895], ...
                 {[2900; 2890; 2880]; [2900; 2890; 2880]; 2895}, ...
                 VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
@@ -73,17 +74,21 @@ classdef test_greedy_topdown_rev1 < matlab.unittest.TestCase
                 S = greedy_topdown_rev1([], P);
                 f = P.fixed_freq_mhz;
                 f(P.moving_nodes) = S.plan_mhz;
-                bad = abs(f(P.edges.node_a) - f(P.edges.node_b)) < P.edges.required_mhz;
+                today = P.fixed_freq_mhz;
+                today(P.moving_nodes) = cur(P.radar_of_node(P.moving_nodes));
+                pre = f(P.edges.node_a) == today(P.edges.node_a) & f(P.edges.node_b) == today(P.edges.node_b);
+                bad = abs(f(P.edges.node_a) - f(P.edges.node_b)) < P.edges.required_mhz & ~pre;
                 testCase.verifyFalse(any(bad), sprintf("problem %d", t));
                 testCase.verifyEqual(S.n_conflicts, 0);
             end
         end
 
         function topCandidateWhenFree(testCase)
-            % No rows: every mover takes its first (highest) candidate.
+            % One 1 MHz row: A takes 2900; B's 2890 is 10 MHz away (>= 1),
+            % so each takes its first (highest) candidate.
             radars = table(["A"; "B"], [true; true], [2750; 2760], {[2900; 2850]; [2890; 2800]}, ...
                 VariableNames=["radar_id", "moving", "current_freq_mhz", "candidates_mhz"]);
-            E = table(strings(0, 1), strings(0, 1), zeros(0, 1), VariableNames=["tx", "rx", "required_mhz"]);
+            E = table("A", "B", 1, VariableNames=["tx", "rx", "required_mhz"]);
             P = build_ga_problem_rev1([], radars, E);
             S = greedy_topdown_rev1([], P);
             testCase.verifyEqual(S.plan_mhz(:), [2900; 2890]);
