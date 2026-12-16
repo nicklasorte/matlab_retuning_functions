@@ -60,8 +60,14 @@ classdef test_step2_cases_rev1 < matlab.unittest.TestCase
             % screen_promoted [0 1 1 0], pathloss_db [151 149 140 160], and
             % the reliability columns are gone.
             here = fileparts(mfilename("fullpath"));
+            % The link budget library from external/ or a sibling clone; the
+            % test fails rather than being filtered when neither is there
+            % (red team RT-11, re-review 2026-12-16).
             lb = fullfile(here, "..", "external", "matlab_retuning_linkbudget", "src");
-            testCase.assumeTrue(isfolder(lb), "matlab_retuning_linkbudget not in external/");
+            if ~isfolder(lb)
+                lb = fullfile(here, "..", "..", "matlab_retuning_linkbudget", "src");
+            end
+            testCase.fatalAssertTrue(isfolder(lb), "matlab_retuning_linkbudget not in external/ or beside this repo");
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(lb));
             t = table([1; 2; 3; 4], [2; 3; 4; 1], [1; 0; 1; 1], [true; true; true; false], [150; 150; 150; 150], ...
                 [149; 150.5; 140; 160], [149; 150.5; 140; 160], [151; 149; 140; 160], [true; false; true; false], ...
@@ -195,6 +201,63 @@ classdef test_step2_cases_rev1 < matlab.unittest.TestCase
             write_case_config_rev1([], src, out, c);
             p = readtable(fullfile(out, "pair_inputs_rev1.csv"), TextType="string");
             testCase.verifyEqual(p.in_db, [10; 6]);
+        end
+
+        function caseConfigKeepsReliabilityPrecision(testCase)
+            % Red team RT-11 (re-review): the reliability written to
+            % run_settings keeps 15 digits; 12.345678901 is not rounded.
+            src = fullfile(testCase.folder, "cfg"); mkdir(src);
+            writelines(["tx_type,rx_type,mac_percentile_pct,in_db,in_kind,source,verify_flag"; ...
+                "ASR-9,WSR-88D,99,10,single-entry,s,v"], fullfile(src, "pair_inputs_rev1.csv"));
+            writelines(["setting,value,unit,source"; "itm_reliability_pct,20,percent,s"], fullfile(src, "run_settings_rev1.csv"));
+            c = table("p", 12.345678901, 99, NaN, VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db"]);
+            out = fullfile(testCase.folder, "o4");
+            write_case_config_rev1([], src, out, c);
+            txt = string(fileread(fullfile(out, "run_settings_rev1.csv")));   % the text written, not a parsed double
+            v = regexp(txt, "itm_reliability_pct,([^,]*),", "tokens", "once");
+            testCase.verifyEqual(v, "12.345678901");
+        end
+
+        function caseScreenConfigs(testCase)
+            % Red team RT-10: the screen loop. Pair inputs in_db [10; 6],
+            % reliability 20 %. Cases (in_db, reliability): (NaN, 20),
+            % (-6, 1), (NaN, 20). By hand: two distinct screens; screen 1
+            % keeps the pair inputs [10; 6] at 20 %, screen 2 has [-6; -6]
+            % at 1 %; cases map to screens [1; 2; 1].
+            cfg = struct(pairs=table([10; 6], VariableNames="in_db"), settings=struct(itm_reliability_pct=20));
+            cases = table([NaN; -6; NaN], [20; 1; 20], VariableNames=["in_db", "itm_reliability_pct"]);
+            [cfgs, idx] = case_screen_configs_rev1([], cfg, cases);
+            testCase.verifyEqual(numel(cfgs), 2);
+            testCase.verifyEqual(idx, [1; 2; 1]);
+            testCase.verifyEqual(cfgs{1}.pairs.in_db, [10; 6]);
+            testCase.verifyEqual(cfgs{1}.settings.itm_reliability_pct, 20);
+            testCase.verifyEqual(cfgs{2}.pairs.in_db, [-6; -6]);
+            testCase.verifyEqual(cfgs{2}.settings.itm_reliability_pct, 1);
+            testCase.verifyEqual(cfg.pairs.in_db, [10; 6]);      % the input is not changed
+        end
+
+        function caseHashStampChecksBase(testCase)
+            % Red team RT-06: the case stamp replaces the base hash only
+            % when the table carries the base hash. By hand: ["h"; "h"]
+            % with base "h" becomes ["c"; "c"]; a table stamped "x" stops.
+            t = table([1; 2], ["h"; "h"], VariableNames=["tx", "screen_hash"]);
+            out = stamp_case_screen_hash_rev1([], t, "h", "c");
+            testCase.verifyEqual(out.screen_hash, ["c"; "c"]);
+            t.screen_hash(2) = "x";
+            testCase.verifyError(@() stamp_case_screen_hash_rev1([], t, "h", "c"), "retune:screenHash");
+            testCase.verifyError(@() stamp_case_screen_hash_rev1([], removevars(t, "screen_hash"), "h", "c"), "retune:screenHash");
+        end
+
+        function staleCaseFolders(testCase)
+            % Red team RT-09: case folders left from removed cases are
+            % named. Folders base, a, old; file notes.txt; cases base, A.
+            % By hand: only "old" (case ids match ignoring letter case;
+            % files are not case folders).
+            d = testCase.folder;
+            for n = ["base", "a", "old"], mkdir(fullfile(d, n)); end
+            writelines("x", fullfile(d, "notes.txt"));
+            testCase.verifyEqual(stale_case_folders_rev1(d, ["base"; "A"]), "old");
+            testCase.verifyEqual(stale_case_folders_rev1(d, ["base"; "a"; "old"]), strings(0, 1));
         end
     end
 end
