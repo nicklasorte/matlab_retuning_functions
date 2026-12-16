@@ -67,6 +67,13 @@ import csv, sys, json, math, time, collections
 from ortools.sat.python import cp_model
 
 
+def weaker_status(first, second):
+    """Status of a two-goal solve: the weaker of the two (red team RT-03).
+
+    first and second are CP-SAT status codes; OPTIMAL only when both are."""
+    return second if first == cp_model.OPTIMAL else first
+
+
 def num(x):
     try:
         v = float(x)
@@ -395,7 +402,7 @@ def main():
             else:
                 w.writerow([i, 0, repr(cur[i]), '', int(bool(srel.get(i, False)))])
     # the weaker of the two solves (red team RT-03)
-    weakest = st if st_first == cp_model.OPTIMAL else st_first
+    weakest = weaker_status(st_first, st)
     json.dump({'status': s.StatusName(weakest), 'status_first': s.StatusName(st_first),
                'objective': obj1_val, 'bound': obj1_bound,
                'objective2': obj2_val, 'bound2': obj2_bound,
