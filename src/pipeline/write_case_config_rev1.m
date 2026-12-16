@@ -10,7 +10,8 @@ function write_case_config_rev1(app, config_dir, out_dir, c)
 %   c is one row of read_link_budget_cases_rev1. Other values are copied as
 %   text, unchanged.
 %
-%   Errors: retune:linkBudgetCases (missing file or setting).
+%   Errors: retune:linkBudgetCases (missing file or setting; a case in_db
+%   with run setting in_mode two_level).
 %
 %   Built-ins: copyfile, detectImportOptions/setvartype (text), compose.
 arguments
@@ -29,19 +30,25 @@ rf = fullfile(out_dir, "run_settings_rev1.csv");
 if ~isfile(pf) || ~isfile(rf)
     error("retune:linkBudgetCases", "The configuration needs pair_inputs_rev1.csv and run_settings_rev1.csv.");
 end
+r = as_text(rf);
+im = find(r.setting == "in_mode", 1);
+if ~isempty(im) && strtrim(r.value(im)) == "two_level" && isfinite(c.in_db)
+    % Two-level mode reads in_on_tune_db and in_off_tune_db, so a case in_db
+    % would change the screen only (red team RT-07).
+    error("retune:linkBudgetCases", "Case %s sets in_db, but in_mode is two_level; leave in_db empty or use single.", c.case_id);
+end
 p = as_text(pf);
 nex = p.tx_type == "WSR-88D" | p.rx_type == "WSR-88D";
-p.mac_percentile_pct(nex) = compose("%.10g", c.mac_pct_nexrad_end);
+p.mac_percentile_pct(nex) = compose("%.15g", c.mac_pct_nexrad_end);    % 15 digits: 99.999999999 stays (red team RT-05)
 if isfinite(c.in_db)
-    p.in_db(:) = compose("%.10g", c.in_db);
+    p.in_db(:) = compose("%.15g", c.in_db);
 end
 writetable(p, pf);
-r = as_text(rf);
 k = find(r.setting == "itm_reliability_pct");
 if numel(k) ~= 1
     error("retune:linkBudgetCases", "run_settings must have itm_reliability_pct once.");
 end
-r.value(k) = compose("%.10g", c.itm_reliability_pct);
+r.value(k) = compose("%.15g", c.itm_reliability_pct);
 writetable(r, rf);
 end
 

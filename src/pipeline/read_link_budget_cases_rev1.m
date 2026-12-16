@@ -9,9 +9,11 @@ function c = read_link_budget_cases_rev1(app, file, in_floor_db)
 %   source. Every case is evaluated from one step 2 run
 %   (retune_step2_cases_rev1).
 %
-%   Errors: retune:linkBudgetCases (missing column, a case_id twice or not
-%   made of letters, digits, _ and -, a reliability or percentile not
-%   strictly between 0 and 100, an I/N below in_floor_db).
+%   Errors: retune:linkBudgetCases (missing column; a case_id twice,
+%   letter case ignored, not made of letters, digits, _ and -, or a
+%   reserved Windows name; a reliability or percentile not strictly between
+%   0 and 100, or a reliability with no exact column name; an in_db that
+%   isn't a finite number or empty; an I/N below in_floor_db).
 %
 %   Built-ins: detectImportOptions, setvartype, readtable, str2double.
 arguments
@@ -31,18 +33,32 @@ id = strtrim(T.case_id);
 if any(ismissing(id)) || any(~matches(id, regexpPattern("[A-Za-z0-9_\-]+")))
     error("retune:linkBudgetCases", "case_id must be letters, digits, _ and - only.");
 end
-if numel(unique(id)) ~= numel(id)
-    error("retune:linkBudgetCases", "A case_id is listed twice.");
+if numel(unique(lower(id))) ~= numel(id)
+    % Folders are named by case_id; macOS and Windows ignore letter case
+    % (red team RT-04).
+    error("retune:linkBudgetCases", "A case_id is listed twice (letter case ignored).");
+end
+reserved = ["CON", "PRN", "AUX", "NUL", "COM" + (1:9), "LPT" + (1:9)];
+if any(ismember(upper(id), reserved))
+    error("retune:linkBudgetCases", "case_id can't be a reserved Windows name: %s.", strjoin(id(ismember(upper(id), reserved)), ", "));
 end
 rel = str2double(T.itm_reliability_pct);
 mac = str2double(T.mac_pct_nexrad_end);
-ind = str2double(T.in_db);
+raw = strtrim(T.in_db);
+blank = ismissing(raw) | raw == "";
+ind = str2double(raw);
+if any(~blank & ~isfinite(ind))
+    % Only an empty cell means "keep each pair's I/N" (red team RT-02).
+    error("retune:linkBudgetCases", "in_db must be a number or empty: case(s) %s.", strjoin(id(~blank & ~isfinite(ind)), ", "));
+end
+ind(blank) = NaN;
 if any(~(rel > 0 & rel < 100))
     error("retune:linkBudgetCases", "itm_reliability_pct must be above 0 and below 100.");
 end
 if any(~(mac > 0 & mac < 100))
     error("retune:linkBudgetCases", "mac_pct_nexrad_end must be above 0 and below 100.");
 end
+rel_column_names_rev1(unique(rel)');    % every reliability must have an exact column name (red team RT-05)
 if any(ind < in_floor_db)
     error("retune:linkBudgetCases", "in_db below the %g dB floor in case(s) %s.", in_floor_db, strjoin(id(ind < in_floor_db), ", "));
 end
