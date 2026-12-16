@@ -173,7 +173,7 @@ k_base = find(rels == s.itm_reliability_pct, 1);
 screen.pathloss_db(pl.screen_row) = pl.pathloss_db(:, k_base);
 rel_cols = strings(1, 0);
 if numel(rels) > 1
-    rel_cols = "pathloss_db_r" + replace(compose("%.10g", rels), ".", "_");
+    rel_cols = rel_column_names_rev1(rels);
     for k = 1:numel(rels)
         screen.(rel_cols(k)) = NaN(height(screen), 1);
         screen.(rel_cols(k))(pl.screen_row) = pl.pathloss_db(:, k);

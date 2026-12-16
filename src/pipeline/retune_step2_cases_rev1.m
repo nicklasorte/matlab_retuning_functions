@@ -14,7 +14,9 @@ function summary_csv = retune_step2_cases_rev1(app, env, opts)
 %        once (cases/step2_pathloss_<run_id>_cases...);
 %     2. for each case, in cases/<case_id>/: writes the configuration with
 %        the case's values (write_case_config_rev1), the pair table with the
-%        case's path loss column as pathloss_db and the case's screen hash
+%        case's path loss column as pathloss_db, screen misses promoted
+%        again with that column (case_pathloss_table_rev1), and the case's
+%        screen hash
 %        (the union covers the case's own screen), and runs the existing
 %        gain, synchronized-gain, and link budget stages on it, so every
 %        case goes through the same code as a normal run.
@@ -22,7 +24,10 @@ function summary_csv = retune_step2_cases_rev1(app, env, opts)
 %   A pair inside the union but outside a case's own screen is evaluated
 %   with its terrain path loss rather than dropped; the screen is a bound,
 %   so such a pair adds a row only where terrain loss falls short of the
-%   required path loss.
+%   required path loss. The screen columns (rpl_db, se_limit_km) are the
+%   union's, so a case with a smaller screen matches a separate run in its
+%   required separations, not row for row in the evaluated pairs file (red
+%   team RT-03).
 %
 %   Writes cases/cases_summary.csv: case_id, the case values, and the path
 %   of each case's link budget file. Returns that file.
@@ -81,7 +86,6 @@ radars.not_simultaneous_group = fillmissing(string(radars.not_simultaneous_group
 if ~isempty(opts.states)
     radars = radars(ismember(radars.state, opts.states), :);
 end
-rel_names = string(pl_all.Properties.VariableNames(startsWith(pl_all.Properties.VariableNames, "pathloss_db_r")));
 grid = struct(nexrad_pattern=opts.nexrad_pattern, el_step_deg=opts.el_step_deg, el_round_deg=opts.el_round_deg, ...
     el_pad_deg=opts.el_pad_deg);
 cap = "";
@@ -96,15 +100,9 @@ for k = 1:height(cases)
     write_case_config_rev1(app, opts.config_dir, cfg_dir, c);
     cfg_k = load_link_budget_config_rev1(app, cfg_dir);
     run_k = opts.run_id + "_case_" + c.case_id + sfx_states;
-    t = pl_all;
-    col = "pathloss_db_r" + replace(compose("%.10g", c.itm_reliability_pct), ".", "_");
-    if numel(rel_names) > 0
-        if ~ismember(col, rel_names)
-            error("retune:linkBudgetCases", "Case %s: no path loss column %s.", c.case_id, col);
-        end
-        t.pathloss_db = t.(col);
-        t = removevars(t, rel_names);
-    end
+    % The case's path loss column, with screen misses promoted again on it
+    % (red team RT-01).
+    t = case_pathloss_table_rev1(app, pl_all, c.itm_reliability_pct);
     t.screen_hash = repmat(screen_hash_rev1(radars, cfg_k, env.deps), height(t), 1);
     pl_k = fullfile(dk, "step2_pathloss_" + run_k + ".csv");
     write_split_csv_rev1(app, t, pl_k, groups=step2_split_groups_rev1(app, "pathloss", string(t.Properties.VariableNames)));
