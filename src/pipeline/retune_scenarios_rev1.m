@@ -25,7 +25,8 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %   Name-value arguments:
 %     scenarios_file, cpsat_file (baseline CP-SAT settings), lb_file
 %     (baseline link budget), case_files (table case_id, lb_file,
-%     eval_file; may be empty), margin_eval_file (the baseline margin
+%     eval_file, and optionally purpose: a "screen" case can't be a
+%     scenario's lb_case; may be empty), margin_eval_file (the baseline margin
 %     list, "" for none), gmf_file, states, settings_file (GA settings),
 %     step1_phase, step2_phase, out_root, ids (only these scenarios;
 %     empty: all), lb_label.
@@ -125,6 +126,9 @@ for k = 1:n
         j = find(opts.case_files.case_id == lc);
         if ~isscalar(j)
             error("retune:scenarios", "Scenario %s: link budget case %s isn't in the case list once.", id, lc);
+        end
+        if ismember("purpose", string(opts.case_files.Properties.VariableNames)) && opts.case_files.purpose(j) == "screen"
+            error("retune:scenarios", "Scenario %s: case %s is a screen case (margin pairs only); it can't be planned against.", id, lc);
         end
         lbf = opts.case_files.lb_file(j);
     end
