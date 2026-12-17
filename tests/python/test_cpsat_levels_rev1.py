@@ -286,9 +286,10 @@ def test_cross_rule_level_counts_a_forced_rule():
 
 
 def test_cross_rule_level_ignores_same_agency():
-    # n is FAA too: the forced rule doesn't cross agencies: 0.
+    # n is FAA too: the forced rule doesn't cross agencies, so level 3 has
+    # nothing to count and isn't solved (no level in the status).
     out, st = run(flex(2845, 2855, n_agency='FAA', L3_w_cross='1'), [('a', 'n', 10)])
-    assert st['levels'][0]['objective'] == 0, st
+    assert st['levels'] == [], st
 
 
 def test_waves_level_fewest_waves():
