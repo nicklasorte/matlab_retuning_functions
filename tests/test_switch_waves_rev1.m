@@ -249,7 +249,7 @@ classdef test_switch_waves_rev1 < matlab.unittest.TestCase
             Wb = W; Wb.switch_wave(2) = 1;
             C = check_switch_waves_rev1([], P, E, Wb);
             testCase.verifyEqual(C.n_fail, 1);
-            Wr = W; Wr.switch_wave(4) = 1; Wr.switch_wave(1) = 0;    % a in wave 0 keeps a first
+            Wr = W; Wr.switch_wave = [1; 3; 3; 2];    % d (wave 2) before b and c (wave 3); a still first
             C = check_switch_waves_rev1([], P, E, Wr);
             testCase.verifyEqual(C.n_fail, 2);    % d before b and before c
         end

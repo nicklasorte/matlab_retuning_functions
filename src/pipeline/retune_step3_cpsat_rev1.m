@@ -115,6 +115,9 @@ if nc
         soft_a = soft_of(M(M.stage == "A", :), top_level(Ra) + 1);
     end
     if c.flex_goals ~= "off"
+        if c.mode ~= "ordered"
+            error("retune:cpsatSettings", "flex_goals needs stage A in mode ordered (got %s).", c.mode);
+        end
         % after every other stage A goal, the margin included (Nick, December 17, 2026)
         [Ra, flex_lv] = add_flex_levels(Ra, gmf, m.atc & m.mv, top_level(Ra) + 1 + double(height(soft_a) > 0));
     end
@@ -154,7 +157,8 @@ if c.flex_goals ~= "off" && ~nc
     if mode_final ~= "ordered"
         error("retune:cpsatSettings", "flex_goals needs mode ordered (got %s).", mode_final);
     end
-    [R, flex_lv] = add_flex_levels(R, gmf, m.atc & m.mv, top_level(R) + 1 + double(height(soft_f) > 0));
+    % one solve sets every mover's frequency, so every mover carries the weights (red team RT-04)
+    [R, flex_lv] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0));
 end
 ff = fullfile(run_dir, "records_" + run_id + ".csv");
 writetable(R, ff);
@@ -207,6 +211,7 @@ if height(M) > 0
     both_stay = pc.moved(ia) == 0 & pc.moved(ib) == 0;
     writetable(M, fullfile(run_dir, "margin_" + run_id + ".csv"));
 end
+writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));    % saved before the waves, which can stop (red team RT-06)
 % Switch waves (Nick, December 17, 2026): the switch order as waves of
 % radars that retune in any order; the margin's met rows bind them too.
 Pw = plan;
@@ -220,7 +225,7 @@ if height(M) > 0
     Mw = M(:, ["a", "b", "soft_mhz", "met"]);
 end
 [Wv, Sv, Rv] = switch_waves_rev1(app, Pw, E, margin=Mw, phase_order=c.switch_waves_phase_order);
-Cw = check_switch_waves_rev1(app, Pw, E, Wv, margin=Mw);
+Cw = check_switch_waves_rev1(app, Pw, E, Wv, margin=Mw, phase_order=c.switch_waves_phase_order);
 plan.switch_wave = Wv.switch_wave;
 plan.switch_cluster = Wv.switch_cluster;
 writetable(Rv, fullfile(run_dir, "switch_rules_" + run_id + ".csv"));
