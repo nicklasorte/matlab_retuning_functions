@@ -45,6 +45,8 @@ arguments
     opts.out_root (1, 1) string
     opts.label (1, 1) string = ""
     opts.lb_label (1, 1) string = ""
+    opts.margin_eval_file (1, 1) string = ""
+    opts.lb_adjust struct = struct([])
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
 gmf = readtable(opts.gmf_file, TextType="string", Delimiter=",");
@@ -54,8 +56,20 @@ end
 lb = readtable(opts.lb_file, TextType="string", Delimiter=",");
 lb = lb(ismember(string(lb.tx_gmf_serial), string(gmf.gmf_serial)) & ismember(string(lb.rx_gmf_serial), string(gmf.gmf_serial)), :);
 ga = read_ga_settings_rev1(app, opts.settings_file);
+if ~isempty(opts.lb_adjust)
+    lb = scenario_link_budget_rev1(app, lb, opts.lb_adjust);    % a scenario's own ceiling or added margin
+end
 [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga, c, opts.step1_phase, opts.step2_phase);
 [R, m] = cpsat_records_rev1(app, P, c);
+% Best-effort margin pairs (setting margin_mhz above 0).
+M = table(); Fm = table();
+if c.margin_mhz > 0
+    if opts.margin_eval_file == ""
+        error("retune:cpsatStep3", "margin_mhz is %g but no margin link budget list was given (case %s).", c.margin_mhz, c.margin_case);
+    end
+    [M, Fm] = cpsat_margin_rows_rev1(app, P, E, opts.margin_eval_file, c.margin_mhz, c.margin_w, c.nexrad_family);
+end
+soft_of = @(T, lv) addvars(T(:, ["a", "b", "soft_mhz", "w_soft"]), lv * ones(height(T), 1), NewVariableNames="level");
 nc = c.baseline == "nexrad_clear_single_move";
 tag = c.mode;
 if nc, tag = "nc"; end
@@ -68,8 +82,12 @@ rows = renamevars(E, ["tx", "rx"], ["a", "b"]);
 Sa = [];
 if nc
     [Ra, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c);
+    soft_a = table();
+    if height(M) > 0
+        soft_a = soft_of(M(M.stage == "A", :), top_level(Ra) + 1);
+    end
     Sa = cpsat_assign_rev1(app, Ra, rows, mode=c.mode, seconds=c.seconds, ...
-        max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work_stage_a"));
+        max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a);
     pa = P;
     pa.new_freq_mhz = Sa.plan.new_freq_mhz;
     pa.moved = Sa.plan.moved; pa.released = Sa.plan.released; pa.switch_seq = Sa.plan.switch_seq;
@@ -78,8 +96,22 @@ if nc
     R = cpsat_nc_stage_b_rev1(app, Ra, Sa.plan, m, c);
     mode_final = c.nc_stage_b_mode;
 end
+soft_f = table();
+if height(M) > 0
+    Mf = M;
+    if nc
+        Mf = M(M.stage == "B", :);
+    end
+    lv = top_level(R) + 1;
+    if nc && c.margin_rank == "before_floor"
+        % margin before pushing NEXRAD toward the floor: the floor level moves after it
+        R = renamevars(R, ["L4_over_mhz", "L4_w_over"], ["L5_over_mhz", "L5_w_over"]);
+        lv = 4;
+    end
+    soft_f = soft_of(Mf, lv);
+end
 S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=c.seconds, ...
-    max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work"));
+    max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f);
 moved = S.plan.moved == 1;
 rel = S.plan.released == 1;
 fin = S.plan.new_freq_mhz;
@@ -103,6 +135,16 @@ end
 chk.switch_seq(~chk.moving) = NaN;
 Eon = E(ismember(E.tx, chk.radar_id) & ismember(E.rx, chk.radar_id), :);
 C = check_plan_switch_order_rev1(app, chk, Eon, fin(on));
+if height(M) > 0
+    pc = table(plan.radar_id, plan.current_freq_mhz, fin, double(moved), double(rel), plan.switch_seq, ...
+        VariableNames=["radar_id", "current_freq_mhz", "new_freq_mhz", "moved", "released", "switch_seq"]);
+    if mode_final == "any"
+        pc.switch_seq = plan.step;    % steps in order, any order inside a step
+    end
+    M = check_margin_pairs_rev1(app, pc, M);
+    writetable(M, fullfile(run_dir, "margin_" + run_id + ".csv"));
+    writetable(Fm, fullfile(run_dir, "margin_fixed_" + run_id + ".csv"));
+end
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
 writetable(E, fullfile(run_dir, "edges_" + run_id + ".csv"));
 writetable(R, fullfile(run_dir, "records_" + run_id + ".csv"));
@@ -148,8 +190,26 @@ if nc
         sprintf("NEXRAD: mean %.1f MHz, above %g MHz: %d, limiting the ATC band: %d", mean(fin(m.nex)), ...
             c.nc_keep_at_or_below_mhz, nnz(m.nex & fin > c.nc_keep_at_or_below_mhz), lim)];
 end
+if height(M) > 0
+    summary = [summary
+        sprintf("margin %g MHz (pairs at 0 MHz flagged by link budget case %s, rank %s): %d pairs (%d stage A, %d stage B); " + ...
+            "met at the end %d, met at the end and during the switch %d; pairs that can't change: %d (margin_fixed)", ...
+            c.margin_mhz, c.margin_case, c.margin_rank, height(M), nnz(M.stage == "A"), nnz(M.stage == "B"), ...
+            nnz(M.met_end), nnz(M.met), height(Fm))];
+end
 writelines(summary, fullfile(run_dir, "run_summary.txt"));
 if C.n_fail > 0
     error("retune:cpsatStep3", "The plan check found %d failing rows (%s).", C.n_fail, run_dir);
+end
+end
+
+function k = top_level(R)
+% Highest goal level among the records' L<k>_ columns (2 when none: the
+% second goal), so a new level goes after every other goal.
+t = regexp(string(R.Properties.VariableNames), '^L(\d+)_', 'tokens', 'once');
+t = t(~cellfun(@isempty, t));
+k = 2;
+if ~isempty(t)
+    k = max(cellfun(@(x) str2double(x{1}), t));
 end
 end

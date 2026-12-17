@@ -1,0 +1,297 @@
+function summary_file = retune_scenarios_rev1(app, opts)
+%retune_scenarios_rev1  Solve every scenario of a scenarios sheet with the CP-SAT step 3.
+%
+%   summary_file = retune_scenarios_rev1(app, Name=Value) runs one CP-SAT
+%   step 3 (retune_step3_cpsat_rev1) per row of the scenarios sheet and
+%   writes one summary row per scenario. A scenario is the baseline CP-SAT
+%   settings with some rows changed, on the baseline link budget or one of
+%   the link budget cases (stage 2g), with an optional ceiling of its own
+%   or a margin added to every separation.
+%
+%   Scenarios sheet (scenarios_file), one row per scenario, every value as
+%   text:
+%     scenario     unique name (letters, digits, "_" and "-"); the folder
+%                  name under out_root
+%     group, label, source  free text (copied to the summary)
+%     lb_case      blank for the baseline link budget, or a case_id of
+%                  case_files
+%     ceiling_mhz  blank, or the scenario's own separation ceiling
+%                  (scenario_link_budget_rev1)
+%     add_mhz      blank, or MHz added to every separation above 0 MHz
+%     any other column: a CP-SAT setting (read_cpsat_settings_rev1) that
+%                  the scenario sets; a blank cell keeps the baseline value
+%   Every scenario's settings are read and checked before the first solve.
+%
+%   Name-value arguments:
+%     scenarios_file, cpsat_file (baseline CP-SAT settings), lb_file
+%     (baseline link budget), case_files (table case_id, lb_file,
+%     eval_file; may be empty), margin_eval_file (the baseline margin
+%     list, "" for none), gmf_file, states, settings_file (GA settings),
+%     step1_phase, step2_phase, out_root, ids (only these scenarios;
+%     empty: all), lb_label.
+%
+%   A scenario whose folder holds done.txt with the same inputs hash is
+%   kept. A scenario that stops with an error is recorded in the summary
+%   (status error) and the others still run; after the summary is written
+%   the function stops with retune:scenarios naming them.
+%
+%   Output: out_root/scenarios_summary.csv (scenario, group, label,
+%   lb_case, status, core_cleared, core_total, core_left, records_moved,
+%   nexrad_mean_mhz, nexrad_max_mhz, nexrad_above (NEXRAD above
+%   nexrad_top_mhz: nc_keep_at_or_below_mhz, else nexrad_soft_top_mhz),
+%   check_failing, margin_pairs, margin_met, cpsat_status, atc_below_<t>
+%   for each guard band threshold of the first scenario, seconds,
+%   run_dir, source).
+%
+%   Errors: retune:scenarios.
+%
+%   Built-ins: readtable, writetable, writelines, compose, file_sha256_rev1 (no
+%   built-in hashes files), tic, toc.
+arguments
+    app
+    opts.scenarios_file (1, 1) string
+    opts.cpsat_file (1, 1) string
+    opts.lb_file (1, 1) string
+    opts.case_files table = table(strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["case_id", "lb_file", "eval_file"])
+    opts.margin_eval_file (1, 1) string = ""
+    opts.gmf_file (1, 1) string
+    opts.states (1, :) string = string.empty
+    opts.settings_file (1, 1) string
+    opts.step1_phase (1, 1) string
+    opts.step2_phase (1, 1) string
+    opts.out_root (1, 1) string
+    opts.ids (1, :) string = string.empty
+    opts.lb_label (1, 1) string = ""
+end
+SC = read_text_table(opts.scenarios_file);
+v = string(SC.Properties.VariableNames);
+if ~ismember("scenario", v)
+    error("retune:scenarios", "%s needs a scenario column.", opts.scenarios_file);
+end
+SC.scenario = strtrim(SC.scenario);
+if any(SC.scenario == "") || numel(unique(SC.scenario)) ~= height(SC) || any(~matches(SC.scenario, regexpPattern("[-A-Za-z0-9_]+")))
+    error("retune:scenarios", "Scenario names must be unique, not blank, and use letters, digits, ""_"" and ""-"".");
+end
+if ~isempty(opts.ids)
+    miss = setdiff(opts.ids, SC.scenario);
+    if ~isempty(miss)
+        error("retune:scenarios", "Scenarios not in the sheet: %s", strjoin(miss, ", "));
+    end
+    SC = SC(ismember(SC.scenario, opts.ids), :);
+end
+reserved = ["scenario", "group", "label", "source", "lb_case", "ceiling_mhz", "add_mhz"];
+for f = reserved(2:end)
+    if ~ismember(f, v), SC.(f) = strings(height(SC), 1); end
+end
+base = read_text_table(opts.cpsat_file);
+base.setting = strtrim(base.setting);
+known = [base.setting; known_optional_settings()];
+over = setdiff(v, reserved, "stable");
+bad = setdiff(over, known);
+if ~isempty(bad)
+    error("retune:scenarios", "Scenario columns that are neither scenario fields nor CP-SAT settings: %s", strjoin(bad, ", "));
+end
+if ~isfolder(opts.out_root), mkdir(opts.out_root); end
+
+% Check every scenario before the first solve.
+n = height(SC);
+job = repmat(struct(id="", settings_file="", lb_file="", eval_file="", adj=struct([]), hash="", c=struct()), n, 1);
+for k = 1:n
+    s = SC(k, :);
+    id = s.scenario;
+    d = fullfile(opts.out_root, id);
+    if ~isfolder(d), mkdir(d); end
+    T = base(:, ["setting", "value"]);
+    for f = over
+        val = strtrim(s.(f));
+        if ismissing(val) || val == "", continue, end
+        r = T.setting == f;
+        if any(r)
+            T.value(r) = val;
+        else
+            T = [T; table(f, val, VariableNames=["setting", "value"])]; %#ok<AGROW> a few rows
+        end
+    end
+    sf = fullfile(d, "cpsat_settings_" + id + ".csv");
+    writetable(T, sf);
+    try
+        c = read_cpsat_settings_rev1(app, sf);
+    catch e
+        error("retune:scenarios", "Scenario %s: %s", id, e.message);
+    end
+    lbf = opts.lb_file;
+    lc = strtrim(s.lb_case);
+    if ~ismissing(lc) && lc ~= ""
+        j = find(opts.case_files.case_id == lc);
+        if ~isscalar(j)
+            error("retune:scenarios", "Scenario %s: link budget case %s isn't in the case list once.", id, lc);
+        end
+        lbf = opts.case_files.lb_file(j);
+    end
+    if ~isfile(lbf)
+        error("retune:scenarios", "Scenario %s: no link budget file %s.", id, lbf);
+    end
+    ef = "";
+    if c.margin_mhz > 0
+        j = find(opts.case_files.case_id == c.margin_case);
+        if isscalar(j)
+            ef = opts.case_files.eval_file(j);
+        elseif opts.margin_eval_file ~= ""
+            ef = opts.margin_eval_file;
+        else
+            error("retune:scenarios", "Scenario %s: margin case %s has no link budget list.", id, c.margin_case);
+        end
+    end
+    adj = struct([]);
+    cm = str2double(s.ceiling_mhz); am = str2double(s.add_mhz);
+    if isfinite(cm) || (isfinite(am) && am > 0)
+        if ~isfinite(am), am = 0; end
+        adj = struct(ceiling_mhz=cm, add_mhz=am, no_working_mhz=c.no_working_separation_mhz);
+        if isfinite(cm) && cm <= 0
+            error("retune:scenarios", "Scenario %s: ceiling_mhz must be above 0.", id);
+        end
+    end
+    files = [sf; lbf; opts.gmf_file; opts.settings_file];
+    if ef ~= "", files(end + 1) = ef; end %#ok<AGROW>
+    h = strjoin([file_sha256_rev1(app, files, normalize_eol=true); compose("%.15g", cm); compose("%.15g", am); ...
+        strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase], "|");
+    job(k) = struct(id=id, settings_file=sf, lb_file=lbf, eval_file=ef, adj=adj, hash=h, c=c);
+end
+
+% Solve.
+thr = guard_thresholds(job(1).c);
+rows = cell(n, 1);
+failed = strings(0, 1);
+for k = 1:n
+    j = job(k);
+    d = fullfile(opts.out_root, j.id);
+    done = fullfile(d, "done.txt");
+    t0 = tic;
+    run_dir = "";
+    status = "ok";
+    if isfile(done)
+        L = readlines(done, EmptyLineRule="skip");
+        if numel(L) >= 2 && L(1) == j.hash && isfolder(L(2))
+            run_dir = L(2);
+            status = "ok (kept)";
+        end
+    end
+    if run_dir == ""
+        say(app, "Scenario " + k + " of " + n + ": " + j.id);
+        try
+            run_dir = retune_step3_cpsat_rev1(app, lb_file=j.lb_file, gmf_file=opts.gmf_file, states=opts.states, ...
+                settings_file=opts.settings_file, cpsat_file=j.settings_file, step1_phase=opts.step1_phase, ...
+                step2_phase=opts.step2_phase, out_root=d, label="_" + j.id, lb_label=opts.lb_label, ...
+                margin_eval_file=j.eval_file, lb_adjust=j.adj);
+            writelines([j.hash; run_dir], done);
+        catch e
+            status = "error: " + string(e.identifier) + " " + string(e.message);
+            failed(end + 1) = j.id; %#ok<AGROW>
+            say(app, "Scenario " + j.id + " stopped: " + e.message);
+            d2 = dir(fullfile(d, "*_cpsat_*"));
+            if ~isempty(d2)
+                [~, q] = max([d2.datenum]);
+                run_dir = fullfile(d, d2(q).name);
+            end
+        end
+    end
+    rows{k} = summary_row(SC(k, :), j, status, run_dir, thr, toc(t0));
+end
+S = vertcat(rows{:});
+summary_file = fullfile(opts.out_root, "scenarios_summary.csv");
+writetable(S, summary_file);
+say(app, "Scenarios: " + n + " solved or kept, " + numel(failed) + " stopped; summary " + summary_file);
+if ~isempty(failed)
+    error("retune:scenarios", "%d scenarios stopped (summary %s): %s", numel(failed), summary_file, strjoin(failed, ", "));
+end
+end
+
+function r = summary_row(s, j, status, run_dir, thr, sec)
+% One summary row from the scenario's plan (its own count, not the solver's).
+c = j.c;
+top = c.nexrad_soft_top_mhz;
+if isfield(c, "nc_keep_at_or_below_mhz"), top = c.nc_keep_at_or_below_mhz; end
+r = table(s.scenario, s.group, s.label, s.lb_case, status, VariableNames=["scenario", "group", "label", "lb_case", "status"]);
+vals = struct(core_cleared=NaN, core_total=NaN, core_left="", records_moved=NaN, nexrad_mean_mhz=NaN, ...
+    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="");
+atc_below = NaN(1, numel(thr));
+if run_dir ~= ""
+    [~, rid] = fileparts(run_dir);
+    pf = fullfile(run_dir, "plan_" + rid + ".csv");
+    if isfile(pf)
+        P = readtable(pf, TextType="string", Delimiter=",");
+        core = P.core == 1; rel = P.released == 1;
+        mv = P.new_freq_mhz ~= P.current_freq_mhz & ~rel;
+        fin = P.current_freq_mhz; fin(mv) = P.new_freq_mhz(mv);
+        left = core & ~mv & ~rel;
+        atc = P.family == c.atc_family & ~rel; nex = P.family == c.nexrad_family;
+        vals.core_cleared = nnz(core & ~left); vals.core_total = nnz(core);
+        vals.core_left = strjoin(P.radar_id(left), "; ");
+        vals.records_moved = nnz(mv);
+        vals.nexrad_mean_mhz = mean(fin(nex)); vals.nexrad_max_mhz = max(fin(nex));
+        vals.nexrad_above = nnz(nex & fin > top);
+        atc_below = arrayfun(@(t) nnz(atc & fin >= c.core_band_mhz(2) & fin < t), thr);
+    end
+    tf = fullfile(run_dir, "run_summary.txt");
+    if isfile(tf)
+        L = readlines(tf);
+        tk = regexp(L, "failing (\d+)", "tokens", "once");
+        tk = tk(~cellfun(@isempty, tk));
+        if ~isempty(tk), vals.check_failing = str2double(tk{end}{1}); end
+        tk = regexp(L, "^status: (\S+)", "tokens", "once");
+        tk = tk(~cellfun(@isempty, tk));
+        if ~isempty(tk), vals.cpsat_status = string(tk{1}{1}); end
+    end
+    mf = fullfile(run_dir, "margin_" + rid + ".csv");
+    if isfile(mf)
+        M = readtable(mf, TextType="string", Delimiter=",");
+        vals.margin_pairs = height(M);
+        vals.margin_met = nnz(double(M.met) == 1);
+    end
+end
+for f = string(fieldnames(vals))'
+    r.(f) = vals.(f);
+end
+r.nexrad_top_mhz = top;
+for q = 1:numel(thr)
+    r.("atc_below_" + thr(q)) = atc_below(q);
+end
+r.seconds = sec;
+r.run_dir = string(run_dir);
+r.source = s.source;
+end
+
+function t = guard_thresholds(c)
+% The guard band thresholds the summary counts ATC below.
+if isfield(c, "nc_guard_thresholds_mhz")
+    t = c.nc_guard_thresholds_mhz;
+else
+    t = c.avoid_below_mhz;
+end
+end
+
+function k = known_optional_settings()
+% CP-SAT settings a scenario may set that the baseline sheet may lack.
+k = ["gmf_cap"; "baseline"; "margin_mhz"; "margin_case"; "margin_w"; "margin_rank"; "no_working_separation_mhz"
+    "nc_clear_ref_mhz"; "nc_nexrad_band_mhz"; "nc_nexrad_soft_top_mhz"; "nc_guard_thresholds_mhz"; "nc_floor_mhz"
+    "nc_keep_at_or_below_mhz"; "nc_stage_b_mode"];
+end
+
+function T = read_text_table(f)
+% Every column as text, header on line 1.
+if ~isfile(f)
+    error("retune:scenarios", "File not found: %s", f);
+end
+io = detectImportOptions(f, Delimiter=",", VariableNamingRule="preserve");
+io.VariableNamesLine = 1;
+io.DataLines = [2 Inf];
+io = setvartype(io, "string");
+T = readtable(f, io);
+for v = string(T.Properties.VariableNames)
+    T.(v) = fillmissing(T.(v), "constant", "");
+end
+end
+
+function say(app, msg)
+retune_say_rev1(app, msg);
+end

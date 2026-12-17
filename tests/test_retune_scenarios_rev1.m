@@ -1,0 +1,141 @@
+classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
+    %TEST_RETUNE_SCENARIOS_REV1 The scenario runner: overrides, cases, checks, reuse, summary.
+    %   Made-up laydown of test_cpsat_step3_rev1. Expected values by hand.
+
+    properties
+        tmp
+        files
+    end
+
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "pipeline")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+        end
+    end
+
+    methods (TestMethodSetup)
+        function make_inputs(testCase)
+            d = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            testCase.tmp = d;
+            s = ["n1_move_family", "NEXRAD"; "n1_from_lo_mhz", "2700"; "n1_from_hi_mhz", "2800"; "n1_to_lo_mhz", "2800"; "n1_to_hi_mhz", "3000"
+                "n2_move_family", "ATC"; "n2_from_lo_mhz", "2700"; "n2_from_hi_mhz", "2800"; "n2_to_lo_mhz", "2800"; "n2_to_hi_mhz", "2900"
+                "n2_after", "n1"; "n1_search_order", "high_first"; "n2_search_order", "high_first"; "n1_optional_from_hi_mhz", "2800"
+                "n2_optional_from_hi_mhz", "2800"; "n1_avoid_below_mhz", "2800"; "n2_avoid_below_mhz", "2810"; "raster_mhz", "1"
+                "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"; "max_iter", "100"; "max_num_no_change", "10"; "max_generations_factor", "3"];
+            writetable(table(s(:, 1), s(:, 2), VariableNames=["setting", "value"]), fullfile(d, "ga.csv"));
+            gmf = table(["A1"; "A2"; "B1"; "N1"; "N2"], ["ATC"; "ATC"; "ATC"; "NEXRAD"; "NEXRAD"], ...
+                ["ASR-9"; "ASR-9"; "ASR-9"; "WSR-88D"; "WSR-88D"], [1; 1; 2; 3; 4], ["L1"; "L1"; "L2"; "L3"; "L4"], ...
+                [2710; 2750; 2850; 2760; 2850], ["XX"; "XX"; "XX"; "XX"; "XX"], ...
+                VariableNames=["gmf_serial", "family", "radar_type", "site_id", "location_key", "gmf_freq_mhz", "state"]);
+            writetable(gmf, fullfile(d, "clean.csv"));
+            lb = table(["A1"; "N1"; "A1"; "B1"; "A2"], ["N1"; "A1"; "B1"; "A1"; "N1"], [30; 30; 20; 20; 50], ...
+                VariableNames=["tx_gmf_serial", "rx_gmf_serial", "delta_f_required_mhz"]);
+            writetable(lb, fullfile(d, "lb.csv"));
+            % Case c1: A1-N1 needs 120 MHz both ways (A1 tops at 2900, N1
+            % at 3000: at most 3000 - 2800 = 200, so 120 still fits).
+            lb.delta_f_required_mhz(1:2) = 120;
+            writetable(lb, fullfile(d, "lb_c1.csv"));
+            v = ["atc_family", "ATC"; "nexrad_family", "NEXRAD"; "single_freq_atc", "true"; "keep_rule", "lowest_in_band"
+                "keep_band_mhz", "2700-2800"; "release_first", "true"; "move_all_atc", "false"; "add_nexrad_band_mhz", "2800-2900"
+                "core_band_mhz", "2700-2800"; "waterfall", "true"; "waterfall_band_mhz", "2700-2900"; "atc_band_mhz", "2800-2900"
+                "nexrad_band_mhz", "2800-3000"; "avoid_below_mhz", "2810"; "bonus_at_mhz", "2900"; "w_core", "1000000"
+                "w_bonus", "1000"; "w_below", "1"; "hybrid", "false"; "w_core_hybrid", "1000000000"; "w_keep_hybrid", "200000"
+                "step_order", "none"; "must_move_optional", "false"; "goal2", "guard_nex_top"; "nexrad_soft_top_mhz", "3000"
+                "w2_atc_guard", "1000000000"; "w2_nexrad_above", "100000"; "w2_nexrad_mhz_above", "1"; "mode", "ordered"
+                "seconds", "20"; "workers", "2"; "max_rounds", "50"];
+            writelines(["setting,value"; v(:, 1) + "," + v(:, 2)], fullfile(d, "cpsat.csv"));
+            testCase.files = struct(gmf=fullfile(d, "clean.csv"), lb=fullfile(d, "lb.csv"), lb_c1=fullfile(d, "lb_c1.csv"), ...
+                ga=fullfile(d, "ga.csv"), cpsat=fullfile(d, "cpsat.csv"));
+        end
+    end
+
+    methods (Test)
+        function runsEveryScenarioAndReusesFinishedOnes(testCase)
+            % S1 baseline; S2 mode any; S3 case c1; S4 NEXRAD band
+            % 2800-2850: N1 must clear A1 by 30 (A1 >= 2800 means N1 >=
+            % 2830 or <= 2770... N1 in 2800-2850 and A1 in 2800-2900: A1 at
+            % 2900, N1 at 2850 is 50 apart, fine): all four clear both core
+            % records (A1, N1) with 0 failing rows.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,group,label,lb_case,ceiling_mhz,add_mhz,mode,nexrad_band_mhz,source"
+                "S1,g,baseline,,,,,,test"
+                "S2,g,any order,,,,any,,test"
+                "S3,g,case c1,c1,,,,,test"
+                "S4,g,narrow NEXRAD band,,,,,2800-2850,test"], sc);
+            f = testCase.files;
+            cases = table("c1", string(f.lb_c1), "", VariableNames=["case_id", "lb_file", "eval_file"]);
+            out = fullfile(testCase.tmp, "out");
+            run = @() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, case_files=cases, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=out);
+            sf = run();
+            S = readtable(sf, TextType="string");
+            testCase.verifyEqual(S.scenario, ["S1"; "S2"; "S3"; "S4"]);
+            testCase.verifyEqual(S.status, repmat("ok", 4, 1));
+            testCase.verifyEqual(S.core_cleared, [2; 2; 2; 2]);
+            testCase.verifyEqual(S.check_failing, [0; 0; 0; 0]);
+            testCase.verifyTrue(all(S.nexrad_max_mhz(4) <= 2850));
+            testCase.verifyTrue(ismember("atc_below_2810", string(S.Properties.VariableNames)));
+            S = readtable(run(), TextType="string");     % second run keeps every scenario
+            testCase.verifyEqual(S.status, repmat("ok (kept)", 4, 1));
+        end
+
+        function badColumnStopsBeforeAnySolve(testCase)
+            % "speed" is neither a scenario field nor a CP-SAT setting.
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,speed"; "S1,fast"], sc);
+            f = testCase.files;
+            testCase.verifyError(@() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o")), ...
+                "retune:scenarios");
+            testCase.verifyFalse(isfolder(fullfile(testCase.tmp, "o", "S1")));
+        end
+
+        function badSettingValueStopsBeforeAnySolve(testCase)
+            % S2 sets mode "fast": read_cpsat_settings_rev1 refuses it, so
+            % nothing runs, S1 included.
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,mode"; "S1,"; "S2,fast"], sc);
+            f = testCase.files;
+            out = fullfile(testCase.tmp, "o2");
+            testCase.verifyError(@() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=out), "retune:scenarios");
+            testCase.verifyFalse(isfile(fullfile(out, "scenarios_summary.csv")));
+        end
+
+        function unknownCaseAndDuplicateNamesStop(testCase)
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,lb_case"; "S1,c9"], sc);
+            testCase.verifyError(@() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o3")), ...
+                "retune:scenarios");
+            writelines(["scenario"; "S1"; "S1"], sc);
+            testCase.verifyError(@() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o4")), ...
+                "retune:scenarios");
+        end
+
+        function pipelineSettingRunScenarios(testCase)
+            % Absent: false; "true": true; other text stops.
+            base = ["separation_ceiling_mhz", "100"; "optional_in_db", "NaN"; "optional_separation_mhz", "1"
+                "sync_off_axis_lo_deg", "90"; "sync_off_axis_hi_deg", "180"; "max_blocker_rounds", "1"; "dropped_margin_db", "50"
+                "gain_el_step_deg", "0.05"; "gain_el_round_deg", "0.05"; "gain_el_pad_deg", "0.1"; "sync_check_dbi", "NaN"
+                "step1_phase", "n1"; "step2_phase", "n2"; "unblock_phase", "n1"; "nexrad_pattern", "p"; "sync_variant", "s"
+                "sync_check_type", "T"; "lb_in_kind", "k"; "lb_notes", "n"; "blocker_radar_types", "T"
+                "blocker_band_phases", "NEXRAD=n1"; "whatif_bands_mhz", "2900-3000"; "gain_models", "T=m"; "sync_radar_types", "T"];
+            f = fullfile(testCase.tmp, "ps.csv");
+            w = @(v) writelines(["setting,value"; v(:, 1) + "," + v(:, 2)], f);
+            w(base);
+            testCase.verifyFalse(retune_pipeline_settings_rev1([], f).run_scenarios);
+            w([base; "run_scenarios", "true"]);
+            testCase.verifyTrue(retune_pipeline_settings_rev1([], f).run_scenarios);
+            w([base; "run_scenarios", "yes"]);
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f), "retune:pipelineSettings");
+        end
+    end
+end

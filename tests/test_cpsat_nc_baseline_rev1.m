@@ -168,6 +168,47 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "failing 0")));
             testCase.verifyTrue(any(contains(txt, "core cleared: 2 of 2")));
         end
+
+        function marginInStageB(testCase)
+            % Margin 1 MHz on: the stricter list flags B1-N2 and N2-N3
+            % (no hard rows). Both have a NEXRAD end, so both go to stage B;
+            % with margin_rank before_floor, both are met (by hand: NEXRAD
+            % have 2900-3100 MHz, so N2 and N3 can sit on two channels at
+            % least 1 MHz apart and away from B1's channel). With rank last,
+            % see below.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            ev = fullfile(d, "ev.csv");
+            writetable(table(["B1"; "N2"], ["N2"; "N3"], [4; NaN], VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz"]), ev);
+            L = readlines(fullfile(d, "cpsat_settings_rev1.csv"), EmptyLineRule="skip");
+            for rank = ["last", "before_floor"]
+                f = fullfile(d, "m_" + rank + ".csv");
+                writelines([L; "margin_mhz,1"; "margin_case,strict"; "margin_rank," + rank], f);
+                run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                    settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", ...
+                    out_root=fullfile(d, rank), margin_eval_file=ev);
+                [~, rid] = fileparts(run_dir);
+                M = readtable(fullfile(run_dir, "margin_" + rid + ".csv"), TextType="string");
+                testCase.verifyEqual(sort(M.stage), ["B"; "B"]);
+                nn = M.a == "N2" & M.b == "N3";
+                if rank == "last"
+                    % The floor level comes first: every NEXRAD at 2900 MHz
+                    % (0 MHz above the floor), so N2 and N3 share 2900 and
+                    % their margin can't be met without costing it.
+                    testCase.verifyEqual(double(M.met(nn)), 0);
+                else
+                    testCase.verifyEqual(double(M.met), [1; 1]);
+                end
+                txt = readlines(fullfile(run_dir, "run_summary.txt"));
+                testCase.verifyTrue(any(contains(txt, "2 pairs (0 stage A, 2 stage B)")));
+                testCase.verifyTrue(any(contains(txt, "failing 0")));
+            end
+        end
     end
 end
 
