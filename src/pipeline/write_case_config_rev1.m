@@ -6,7 +6,12 @@ function write_case_config_rev1(app, config_dir, out_dir, c)
 %     pair_inputs_rev1.csv   mac_percentile_pct on every pair with a
 %                            WSR-88D end (c.mac_pct_nexrad_end), and in_db
 %                            on every pair (c.in_db; NaN keeps each pair's)
-%     run_settings_rev1.csv  itm_reliability_pct (c.itm_reliability_pct)
+%     run_settings_rev1.csv  itm_reliability_pct (c.itm_reliability_pct);
+%                            for a screen case (c.purpose = "screen",
+%                            read_link_budget_cases_rev1) with c.in_db below
+%                            in_floor_db, in_floor_db = c.in_db, so its
+%                            config loads (a screen case is never planned
+%                            against)
 %   c is one row of read_link_budget_cases_rev1. Other values are copied as
 %   text, unchanged.
 %
@@ -49,6 +54,12 @@ if numel(k) ~= 1
     error("retune:linkBudgetCases", "run_settings must have itm_reliability_pct once.");
 end
 r.value(k) = compose("%.15g", c.itm_reliability_pct);
+if ismember("purpose", string(c.Properties.VariableNames)) && c.purpose == "screen" && isfinite(c.in_db)
+    kf = find(r.setting == "in_floor_db");
+    if isscalar(kf) && c.in_db < str2double(r.value(kf))
+        r.value(kf) = compose("%.15g", c.in_db);
+    end
+end
 writetable(r, rf);
 end
 
