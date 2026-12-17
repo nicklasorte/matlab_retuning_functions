@@ -48,7 +48,10 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   pyenv().Executable), script ("" for the file beside this repo's
 %   src folder), work_folder ("" for a new temporary folder), soft_rows
 %   (table a, b, soft_mhz, w_soft, level: best-effort pairs, see the
-%   Python script; empty for none).
+%   Python script; empty for none), bounds (table goal, upper, ref: goal
+%   bounds from a looser problem that holds every plan of this one; pass
+%   them only after cpsat_nesting_rev1 confirms the nesting, since a wrong
+%   bound can cap a goal without an error; empty for none).
 %   Extra goal levels: records columns named L<k>_below_mhz, L<k>_w_below,
 %   L<k>_short_mhz, L<k>_w_short, L<k>_over_mhz, L<k>_w_over, L<k>_w_move
 %   (numbers or ";"-separated lists) pass to the solver as they are.
@@ -57,7 +60,8 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   ("OPTIMAL" or "FEASIBLE": the weakest of the solves), status_first (the
 %   first goal's solve), objective and bound (first goal), objective2 and
 %   bound2 (second goal; NaN without one), cuts, seconds, mode, levels
-%   (struct array: level, status, objective, bound), soft_met, soft_pairs.
+%   (struct array: level, status, objective, bound), soft_met, soft_pairs,
+%   bounds_applied (goals whose bound was used).
 %
 %   Errors: retune:cpsat (bad input, no Python, no ortools, no plan).
 %
@@ -77,6 +81,7 @@ arguments
     opts.script (1, 1) string = ""
     opts.work_folder (1, 1) string = ""
     opts.soft_rows table = table()
+    opts.bounds table = table()
 end
 need = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz"];
 missing = setdiff(need, string(records.Properties.VariableNames));
@@ -186,8 +191,21 @@ if height(opts.soft_rows) > 0
     writetable(Sr, fsr);
     soft_arg = sprintf(' "%s"', fsr);
 end
-cmd = sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s %g %d %d%s 2>&1', py_exe, script, fr, fe, fo, fs, opts.mode, ...
-    opts.seconds, opts.workers, opts.max_rounds, soft_arg);
+bound_arg = "";
+if height(opts.bounds) > 0
+    % goal bounds from a looser, nested problem (cpsat_nesting_rev1 checks the nesting)
+    if ~all(ismember(["goal", "upper", "ref"], string(opts.bounds.Properties.VariableNames)))
+        error("retune:cpsat", "bounds needs columns goal, upper, ref.");
+    end
+    fb = fullfile(wf, "bounds.csv");
+    Bt = opts.bounds(:, ["goal", "upper", "ref"]);
+    Bt.upper = compose("%.17g", double(Bt.upper)); Bt.ref = compose("%.17g", double(Bt.ref));
+    writetable(Bt, fb);
+    if soft_arg == "", soft_arg = ' ""'; end
+    bound_arg = sprintf(' "%s"', fb);
+end
+cmd = sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s %g %d %d%s%s 2>&1', py_exe, script, fr, fe, fo, fs, opts.mode, ...
+    opts.seconds, opts.workers, opts.max_rounds, soft_arg, bound_arg);
 [st, out] = system(cmd);
 if st ~= 0
     if contains(out, "No module named 'ortools'")
@@ -222,10 +240,11 @@ if isfield(info, "levels") && ~isempty(info.levels)
         lv(end + 1) = struct(level=e.level, status=string(e.status), objective=ob, bound=bd); %#ok<AGROW> few levels
     end
 end
-sm = 0; sp = 0;
+sm = 0; sp = 0; ba = zeros(0, 1);
+if isfield(info, "bounds_applied") && ~isempty(info.bounds_applied), ba = double(info.bounds_applied(:)); end
 if isfield(info, "soft_met"), sm = info.soft_met; end
 if isfield(info, "soft_pairs"), sp = info.soft_pairs; end
 S = struct(plan=plan, status=string(info.status), status_first=st1, objective=info.objective, bound=info.bound, ...
     objective2=o2, bound2=b2, cuts=info.cuts, seconds=info.seconds, mode=string(info.mode), levels=lv, ...
-    soft_met=sm, soft_pairs=sp);
+    soft_met=sm, soft_pairs=sp, bounds_applied=ba);
 end

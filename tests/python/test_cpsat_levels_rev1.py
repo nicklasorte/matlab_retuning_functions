@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOLVER = os.path.join(HERE, '..', '..', 'python', 'cpsat_assign_rev1.py')
 
 
-def run(records, rows, mode='ordered', soft=None, seconds=20):
+def run(records, rows, mode='ordered', soft=None, seconds=20, bounds=None, fail=False):
     d = tempfile.mkdtemp()
     cols = sorted({k for r in records for k in r})
     rf, ef, of, sf = (os.path.join(d, n) for n in ('r.csv', 'e.csv', 'o.csv', 's.json'))
@@ -20,7 +20,17 @@ def run(records, rows, mode='ordered', soft=None, seconds=20):
         with open(pf, 'w', newline='') as fh:
             w = csv.writer(fh); w.writerow(['a', 'b', 'soft_mhz', 'w_soft', 'level']); w.writerows(soft)
         args.append(pf)
+    if bounds is not None:
+        if soft is None:
+            args.append('')
+        bf = os.path.join(d, 'b.csv')
+        with open(bf, 'w', newline='') as fh:
+            w = csv.writer(fh); w.writerow(['goal', 'upper', 'ref']); w.writerows(bounds)
+        args.append(bf)
     p = subprocess.run(args, capture_output=True, text=True)
+    if fail:
+        assert p.returncode != 0, 'expected a failure'
+        return p.stderr, None
     assert p.returncode == 0, p.stderr
     out = {r['record_id']: r for r in csv.DictReader(open(of))}
     return out, json.load(open(sf))
@@ -190,6 +200,67 @@ def test_status_name_for_a_failed_level():
     assert mod.status_name(cp_model.UNKNOWN) == 'UNKNOWN'
     assert mod.status_name(cp_model.OPTIMAL) == 'OPTIMAL'
 
+
+LEVELS = [rec('a', 'A', 1, 2750, 2800, 2830, must_move=1, L3_below_mhz='2820', L3_w_below='1',
+              L4_over_mhz='2810', L4_w_over='1')]
+
+
+def test_bounds_from_a_looser_problem_keep_the_answer():
+    # test_level_order's problem: levels 3 and 4 reach 0 and -10. Bounds
+    # equal to those values (from a looser problem) are valid: same
+    # answer, both applied.
+    out, st = run(LEVELS, [], bounds=[(3, 0, 0), (4, -10, -10)])
+    assert freq(out, 'a') == 2820, out
+    assert [l['objective'] for l in st['levels']] == [0, -10], st
+    assert st['bounds_applied'] == [3, 4], st
+
+
+def test_bound_no_plan_can_meet_stops():
+    # Level 4 runs from -20 (a at 2830) to -10 (a at 2820) once level 3 holds
+    # a at 2820 or above. An upper bound of -1000 can't come from a looser
+    # problem: infeasible under the bound, feasible without it, so the run
+    # stops. (A wrong bound between -20 and -10 would cap the answer without
+    # an error; the MATLAB nesting check is what keeps such bounds out.)
+    err, _ = run(LEVELS, [], bounds=[(3, 0, 0), (4, -1000, -10)], fail=True)
+    assert 'contradicts' in err, err
+
+
+def test_bounds_stop_when_a_goal_differs():
+    # Level 3 ends at 0, the looser problem's value was 5 (bound 5, valid),
+    # so the problems differ above level 4 and level 4's bound (-20, wrong
+    # for this problem) isn't applied: the run solves; only level 3 applied.
+    out, st = run(LEVELS, [], bounds=[(3, 5, 5), (4, -20, -20)])
+    assert [l['objective'] for l in st['levels']] == [0, -10], st
+    assert st['bounds_applied'] == [3], st
+
+
+def test_infeasible_with_bounds_is_still_infeasible():
+    # a must move into 2800-2830 but z at 2815 needs 100 MHz: no plan with
+    # or without the bound, so the run stops with "no plan: INFEASIBLE",
+    # not "contradicts".
+    R = LEVELS + [dict(record_id='z', group='Z', step=0, current_freq_mhz=2815, cand_lo_mhz='NaN', cand_hi_mhz='NaN', w_move=0)]
+    err, _ = run(R, [('a', 'z', 100)], bounds=[(3, 0, 0)], fail=True)
+    assert 'no plan: INFEASIBLE' in err and 'contradicts' not in err, err
+
+
+
+def test_wrong_bound_with_no_time_left_is_not_infeasible():
+    # Red team 2026-12-17 RT-01. 200 movers with a planted plan meeting every
+    # row (feasible), 1 s, and a wrong goal 1 bound (n-1; every plan scores n).
+    # By hand: infeasible with the bound; the re-solve without it may not
+    # finish in the time left. The run must not report INFEASIBLE (scenarios
+    # would cache it and imply it to tighter ones): either "contradicts" or a
+    # no-plan status that isn't INFEASIBLE.
+    import random
+    rng = random.Random(7)
+    n = 200
+    R = [dict(record_id='r%d' % k, group='G%d' % k, step=1, current_freq_mhz=200, cand_lo_mhz=0, cand_hi_mhz=60,
+              w_move=1, must_move=1) for k in range(n)]
+    P = [rng.randint(0, 60) for _ in range(n)]
+    E = [('r%d' % a, 'r%d' % b, r) for a in range(n) for b in range(a + 1, n)
+         for r in [rng.choice([2, 3, 4, 5, 6])] if rng.random() < 0.3 and abs(P[a] - P[b]) >= r]
+    err, _ = run(R, E, mode='any', seconds=1, bounds=[(1, n - 1, n - 1)], fail=True)
+    assert 'contradicts' in err or ('INFEASIBLE' not in err), err[-300:]
 
 if __name__ == '__main__':
     fails = 0

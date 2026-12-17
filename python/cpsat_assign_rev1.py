@@ -1,7 +1,7 @@
 """Frequency assignment with OR-Tools CP-SAT, called by cpsat_assign_rev1.m.
 
 Usage: python3 cpsat_assign_rev1.py records.csv rows.csv out.csv status.json
-       mode seconds workers max_rounds [soft_rows.csv]
+       mode seconds workers max_rounds [soft_rows.csv] [bounds.csv]
 
 records.csv columns (one row per record):
   record_id, group (records of one radar switch together), step (0 never
@@ -39,6 +39,20 @@ records.csv columns (one row per record):
   record moves and its current frequency when it stays; a released
   record earns nothing. k is an integer of at least 3. A level whose solve
   finds no plan keeps the plan of the level above and stops the levels.
+bounds.csv (optional; "" for soft_rows.csv when there are none): goal, upper,
+  ref, one row per goal (1 first goal, 2 second goal, k a level), from a
+  looser problem whose feasible plans include every plan of this one
+  (same records and goals, candidate ranges inside its ranges, every row
+  at least its value). While every goal solved so far equals the looser
+  problem's value (ref), the next goal's best value can't exceed the
+  looser problem's proven bound (upper), so that bound is added as a
+  constraint (switched on by a literal fixed to true): it lets the solver prove a goal
+  best as soon as it reaches the bound. If a solve with the bounds
+  is infeasible, it is solved again without them: feasible then means a
+  bound was wrong (the problems aren't nested) and the run stops
+  ("contradicts"); infeasible means the problem has no plan. A wrong
+  bound that some plan still meets caps the goal without an error, so the
+  caller must check the nesting before passing bounds.
 soft_rows.csv (optional): a, b, soft_mhz, w_soft, level. A soft pair is
   met when the two records end at least soft_mhz apart and, in mode
   "ordered", stay at least soft_mhz apart during the switch (a moved
@@ -120,6 +134,11 @@ def main():
     rec_f, rows_f, out_f, status_f, mode = sys.argv[1:6]
     seconds, workers, max_rounds = float(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8])
     soft_f = sys.argv[9] if len(sys.argv) > 9 else ''
+    bounds_f = sys.argv[10] if len(sys.argv) > 10 else ''
+    bounds = {}
+    if bounds_f:
+        for r in csv.DictReader(open(bounds_f)):
+            bounds[int(float(r['goal']))] = (float(r['upper']), float(r['ref']))
     if mode not in ('any', 'sequenced', 'phased', 'ordered'):
         sys.exit('mode must be any, sequenced, phased, or ordered')
     R = list(csv.DictReader(open(rec_f)))
@@ -509,6 +528,33 @@ def main():
 
     t0 = time.time()
     state = {'cuts': 0, 'rel': {}, 'met': []}
+    bstate = {'prefix': True, 'lits': [], 'applied': []}
+
+    def add_bound(g, expr):
+        """Bound goal g from the looser problem while every goal so far matched it."""
+        if not bstate['prefix'] or g not in bounds or isinstance(expr, (int, float)):
+            return
+        lit = m.NewBoolVar(f'bound_{g}')
+        m.Add(expr <= math.floor(bounds[g][0] + 1e-9)).OnlyEnforceIf(lit)
+        # lit is fixed by a constraint, not a solver assumption: assumptions
+        # turn off presolve and run on one thread (a nested stage A took
+        # over 7 minutes at 100% CPU against 2 minutes without bounds).
+        # The fixing constraint's domain is relaxed to [0, 1] to re-solve
+        # without the bounds.
+        bstate['lits'].append(len(m.Proto().constraints))
+        m.Add(lit == 1)
+        bstate['applied'].append(g)
+
+    def set_bounds_on(on):
+        for ix in bstate['lits']:
+            ct = m.Proto().constraints[ix].linear
+            if len(ct.vars) != 1 or len(ct.domain) != 2:
+                sys.exit('internal: a bound fixing constraint is not a one-variable linear constraint')
+            ct.domain[0] = 1 if on else 0    # domain [lo, hi]: [1, 1] on, [0, 1] off
+
+    def after_goal(g, val):
+        if g not in bounds or val is None or abs(val - bounds[g][1]) > 0.5:
+            bstate['prefix'] = False
 
     def solve_loop(t_start=None, keep_on_fail=False):
         """Solve; in sequenced mode add cycle cuts until the order is acyclic.
@@ -520,6 +566,21 @@ def main():
             s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
             s.parameters.num_search_workers = workers
             st = s.Solve(m)
+            if st == cp_model.INFEASIBLE and bstate['lits']:
+                # infeasible under the bounds: solve again without them
+                set_bounds_on(False)
+                s2 = cp_model.CpSolver()
+                s2.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
+                s2.parameters.num_search_workers = workers
+                st2 = s2.Solve(m)
+                if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                    sys.exit(f'a bound from the looser problem contradicts this problem (goals {bstate["applied"]}): '
+                             'the problems are not nested')
+                set_bounds_on(True)
+                if st2 != cp_model.INFEASIBLE:
+                    # infeasible only under the bounds; without them no answer in
+                    # the time left: report that status, never INFEASIBLE (red team RT-01)
+                    s, st = s2, st2
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE) and keep_on_fail:
                 return None, st
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -565,6 +626,7 @@ def main():
         for g in gmv:
             m.AddHint(gmv[g], int(any(smv[i] for i in mover if grp[i] == g)))
 
+    add_bound(1, obj1)
     s, st, sf, smv, order, cyc = solve_loop()
     st_first = st
     obj1_val, obj1_bound, obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound(), None, None
@@ -573,8 +635,13 @@ def main():
         m.Add(obj1 >= int(round(obj1_val)))
         m.Maximize(sum(terms2))
         set_hints(sf, smv)
+        after_goal(1, obj1_val)
+        add_bound(2, sum(terms2))
         s, st, sf, smv, order, cyc = solve_loop()
         obj2_val, obj2_bound = s.ObjectiveValue(), s.BestObjectiveBound()
+        after_goal(2, obj2_val)
+    elif terms:
+        after_goal(1, obj1_val) if 1 in bounds else None
     level_out = []
     held = []                                   # (terms, value) of the goals above
     if terms:
@@ -589,9 +656,11 @@ def main():
             m.Add(tt >= int(round(vv)))
         m.Maximize(sum(lvl_terms[k]))
         set_hints(sf, smv)
+        add_bound(k, sum(lvl_terms[k]))
         saved = (dict(state['rel']), list(state['met']))
         res = solve_loop(time.time(), keep_on_fail=True)
         if res[0] is None:
+            bstate['prefix'] = False
             level_out.append({'level': k, 'status': status_name(res[1]), 'objective': None, 'bound': None})
             weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
             state['rel'], state['met'] = saved
@@ -605,6 +674,7 @@ def main():
         s, st, sf, smv, order, cyc = res
         level_out.append({'level': k, 'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound()})
         held.append((sum(lvl_terms[k]), s.ObjectiveValue()))
+        after_goal(k, s.ObjectiveValue())
         weakest = weaker_status(weakest, st)
     cuts = state['cuts']
     if mode != 'any' and cyc is not None:
@@ -624,7 +694,7 @@ def main():
     json.dump({'status': s.StatusName(weakest), 'status_first': s.StatusName(st_first),
                'objective': obj1_val, 'bound': obj1_bound,
                'objective2': obj2_val, 'bound2': obj2_bound, 'levels': level_out,
-               'soft_met': sum(state.get('met', [])), 'soft_pairs': len(soft),
+               'soft_met': sum(state.get('met', [])), 'soft_pairs': len(soft), 'bounds_applied': bstate['applied'],
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
 
 

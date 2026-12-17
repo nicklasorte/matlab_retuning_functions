@@ -18,6 +18,13 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %     ceiling_mhz  blank, or the scenario's own separation ceiling
 %                  (scenario_link_budget_rev1)
 %     add_mhz      blank, or MHz added to every separation above 0 MHz
+%     looser       blank, or the name of another scenario in the sheet:
+%                  it runs first, and this scenario starts from its plans
+%                  (solver hints) and, when nested in it, uses its proven
+%                  bounds or its infeasibility (retune_step3_cpsat_rev1,
+%                  neighbor_dir). Name the scenario this one tightens (a
+%                  lower ceiling for a higher one, a higher NEXRAD top edge
+%                  for a lower one) or any scenario to start from.
 %     any other column: a CP-SAT setting (read_cpsat_settings_rev1) that
 %                  the scenario sets; a blank cell keeps the baseline value
 %   Every scenario's settings are read and checked before the first solve.
@@ -31,9 +38,12 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %     step1_phase, step2_phase, out_root, ids (only these scenarios;
 %     empty: all), lb_label.
 %
-%   A scenario whose folder holds done.txt with the same inputs hash is
-%   kept. A scenario that stops with an error is recorded in the summary
-%   (status error) and the others still run; after the summary is written
+%   Scenarios run with each looser neighbor first (the sheet order
+%   otherwise). A scenario whose folder holds done.txt with the same inputs
+%   hash is kept. A scenario with no plan is a result (scenario_status_rev1:
+%   infeasible, infeasible implied by its looser neighbor, or no plan in
+%   the time limit). A scenario that stops with any other error is recorded
+%   in the summary and the others still run; after the summary is written
 %   the function stops with retune:scenarios naming them.
 %
 %   Output: out_root/scenarios_summary.csv (scenario, group, label,
@@ -79,12 +89,30 @@ if ~isempty(opts.ids)
     if ~isempty(miss)
         error("retune:scenarios", "Scenarios not in the sheet: %s", strjoin(miss, ", "));
     end
-    SC = SC(ismember(SC.scenario, opts.ids), :);
 end
-reserved = ["scenario", "group", "label", "source", "lb_case", "ceiling_mhz", "add_mhz"];
+reserved = ["scenario", "group", "label", "source", "lb_case", "ceiling_mhz", "add_mhz", "looser"];
 for f = reserved(2:end)
     if ~ismember(f, v), SC.(f) = strings(height(SC), 1); end
 end
+SC.looser = strtrim(fillmissing(SC.looser, "constant", ""));
+if ~isempty(opts.ids)
+    % A looser neighbor left out by ids: its nearest chosen ancestor instead.
+    keep = ismember(SC.scenario, opts.ids);
+    for k = find(keep)'
+        lz = SC.looser(k);
+        seen = strings(0, 1);
+        while lz ~= "" && any(SC.scenario == lz) && ~keep(SC.scenario == lz)
+            if ismember(lz, seen)
+                error("retune:scenarios", "The looser neighbors form a cycle: %s", strjoin([seen(:); lz], ", "));
+            end
+            seen(end + 1) = lz; %#ok<AGROW> short chain
+            lz = SC.looser(SC.scenario == lz);
+        end    % a name not in the sheet stays; order_by_looser reports it
+        SC.looser(k) = lz;
+    end
+    SC = SC(keep, :);
+end
+SC = order_by_looser(SC);
 base = read_text_table(opts.cpsat_file);
 base.setting = strtrim(base.setting);
 known = [base.setting; known_optional_settings()];
@@ -162,7 +190,7 @@ for k = 1:n
     files = [sf; lbf; opts.gmf_file; opts.settings_file];
     if ef ~= "", files(end + 1) = ef; end %#ok<AGROW>
     h = strjoin([file_sha256_rev1(app, files, normalize_eol=true); compose("%.15g", cm); compose("%.15g", am); ...
-        strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase], "|");
+        strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase; "looser=" + s.looser], "|");    % hints can change ties
     job(k) = struct(id=id, settings_file=sf, lb_file=lbf, eval_file=ef, adj=adj, hash=h, c=c);
 end
 
@@ -170,6 +198,7 @@ end
 thr = guard_thresholds(job(1).c);
 rows = cell(n, 1);
 failed = strings(0, 1);
+dirs = strings(n, 1);    % each scenario's run folder, for the scenarios that name it as looser
 for k = 1:n
     j = job(k);
     d = fullfile(opts.out_root, j.id);
@@ -177,11 +206,19 @@ for k = 1:n
     t0 = tic;
     run_dir = "";
     status = "ok";
+    lz = SC.looser(k);
+    nbr = "";
+    if lz ~= ""
+        nbr = dirs(SC.scenario == lz);
+    end
     if isfile(done)
         L = readlines(done, EmptyLineRule="skip");
         if numel(L) >= 2 && L(1) == j.hash && isfolder(L(2))
             run_dir = L(2);
             status = "ok (kept)";
+            if numel(L) >= 3
+                status = L(3) + " (kept)";
+            end
         end
     end
     if run_dir == ""
@@ -190,19 +227,24 @@ for k = 1:n
             run_dir = retune_step3_cpsat_rev1(app, lb_file=j.lb_file, gmf_file=opts.gmf_file, states=opts.states, ...
                 settings_file=opts.settings_file, cpsat_file=j.settings_file, step1_phase=opts.step1_phase, ...
                 step2_phase=opts.step2_phase, out_root=d, label="_" + j.id, lb_label=opts.lb_label, ...
-                margin_eval_file=j.eval_file, lb_adjust=j.adj);
+                margin_eval_file=j.eval_file, lb_adjust=j.adj, neighbor_dir=nbr);
             writelines([j.hash; run_dir], done);
         catch e
-            status = "error: " + string(e.identifier) + " " + string(e.message);
-            failed(end + 1) = j.id; %#ok<AGROW>
-            say(app, "Scenario " + j.id + " stopped: " + e.message);
+            [status, bad] = scenario_status_rev1(e, lz);
+            say(app, "Scenario " + j.id + ": " + status);
             d2 = dir(fullfile(d, "*_cpsat_*"));
             if ~isempty(d2)
                 [~, q] = max([d2.datenum]);
                 run_dir = fullfile(d, d2(q).name);
             end
+            if bad
+                failed(end + 1) = j.id; %#ok<AGROW>
+            elseif run_dir ~= ""
+                writelines([j.hash; run_dir; status], done);    % a result: kept on the next run
+            end
         end
     end
+    dirs(k) = run_dir;
     rows{k} = summary_row(SC(k, :), j, status, run_dir, thr, toc(t0));
 end
 S = vertcat(rows{:});
@@ -221,7 +263,8 @@ top = c.nexrad_soft_top_mhz;
 if isfield(c, "nc_keep_at_or_below_mhz"), top = c.nc_keep_at_or_below_mhz; end
 r = table(s.scenario, s.group, s.label, s.lb_case, status, VariableNames=["scenario", "group", "label", "lb_case", "status"]);
 vals = struct(core_cleared=NaN, core_total=NaN, core_left="", records_moved=NaN, nexrad_mean_mhz=NaN, ...
-    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="");
+    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", ...
+    looser=s.looser, neighbor_note="", bounds_applied=NaN);
 atc_below = NaN(1, numel(thr));
 if run_dir ~= ""
     [~, rid] = fileparts(run_dir);
@@ -249,6 +292,12 @@ if run_dir ~= ""
         tk = regexp(L, "^status: (\S+)", "tokens", "once");
         tk = tk(~cellfun(@isempty, tk));
         if ~isempty(tk), vals.cpsat_status = string(tk{1}{1}); end
+    end
+    jf = fullfile(run_dir, "cpsat_status_" + rid + ".json");
+    if isfile(jf)
+        J = jsondecode(fileread(jf));
+        if isfield(J, "neighbor_note"), vals.neighbor_note = string(J.neighbor_note); end
+        if isfield(J, "bounds_applied"), vals.bounds_applied = numel(J.bounds_applied); end
     end
     mf = fullfile(run_dir, "margin_" + rid + ".csv");
     if isfile(mf)
@@ -302,4 +351,35 @@ end
 
 function say(app, msg)
 retune_say_rev1(app, msg);
+end
+
+function SC = order_by_looser(SC)
+% Each scenario after its looser neighbor; otherwise the sheet order.
+% Built-ins: digraph and toposort considered; a stable loop keeps the sheet
+% order where the graph allows it.
+names = SC.scenario;
+bad = SC.looser ~= "" & ~ismember(SC.looser, names);
+if any(bad)
+    error("retune:scenarios", "looser names a scenario not in the sheet: %s", strjoin(SC.looser(bad), ", "));
+end
+if any(SC.looser == names)
+    error("retune:scenarios", "A scenario can't be its own looser neighbor.");
+end
+placed = false(height(SC), 1);
+order = zeros(0, 1);
+while ~all(placed)
+    progress = false;
+    for k = find(~placed)'
+        if SC.looser(k) == "" || placed(names == SC.looser(k))
+            order(end + 1) = k; %#ok<AGROW>
+            placed(k) = true;
+            progress = true;
+            break
+        end
+    end
+    if ~progress
+        error("retune:scenarios", "The looser neighbors form a cycle: %s", strjoin(names(~placed), ", "));
+    end
+end
+SC = SC(order, :);
 end

@@ -79,6 +79,30 @@ of its inputs and is skipped on a rerun when nothing changed. Path loss and
 gain tables are cached in `retune_cache`, so a rerun computes only new
 paths.
 
+### Scenarios that reuse each other
+
+Stage 2s (`retune_scenarios_rev1`) runs a sheet of scenarios, one solve
+each. A scenario can name a `looser` scenario: one whose problem it
+tightens, such as a lower separation ceiling for a higher one. The looser
+scenario runs first, and the tighter one reuses it in two ways
+(`retune_step3_cpsat_rev1`, `neighbor_dir`):
+
+- Its plans become solver hints, which change only how fast a plan is
+  found. Tied plans can differ from a run without hints.
+- When the tighter problem is nested in the looser one
+  (`cpsat_nesting_rev1`: same records and goals, candidate ranges inside,
+  every row at least as large, every goal penalty at least as large), the
+  looser problem's proven goal bounds go to the solver, which can then stop
+  a goal as soon as it reaches the bound. If the looser problem was proven
+  to have no plan, the tighter one stops without solving
+  (`retune:cpsatImpliedInfeasible`). For the two-stage baseline, only the
+  first stage can be nested: the second stage depends on the first stage's
+  plan.
+
+A scenario with no plan (proven infeasible, implied infeasible, or none in
+the time limit) is a result in the summary, not a failure
+(`scenario_status_rev1`).
+
 ### Stage workbooks: skip path loss with one Excel file
 
 A stage workbook holds only the least data a stage needs to skip its
