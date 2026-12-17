@@ -592,7 +592,7 @@ def main():
         saved = (dict(state['rel']), list(state['met']))
         res = solve_loop(time.time(), keep_on_fail=True)
         if res[0] is None:
-            level_out.append({'level': k, 'status': cp_model.CpSolverStatus.Name(res[1]), 'objective': None, 'bound': None})
+            level_out.append({'level': k, 'status': status_name(res[1]), 'objective': None, 'bound': None})
             weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
             state['rel'], state['met'] = saved
             break
@@ -626,6 +626,11 @@ def main():
                'objective2': obj2_val, 'bound2': obj2_bound, 'levels': level_out,
                'soft_met': sum(state.get('met', [])), 'soft_pairs': len(soft),
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
+
+
+def status_name(st):
+    """Solver status by name, for a status with no solver at hand."""
+    return cp_model.CpSolver().StatusName(st)
 
 
 if __name__ == '__main__':
