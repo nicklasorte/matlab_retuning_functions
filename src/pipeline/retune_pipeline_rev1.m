@@ -422,6 +422,11 @@ hist_png = fullfile(fd, "plan_histogram_" + final + ".png");
 band = @(ph, k) str2double(settings.value(settings.setting == ph + "_" + k));
 axis_mhz = [min(band(ps.step1_phase, "from_lo_mhz"), band(ps.step2_phase, "from_lo_mhz")), ...
     max([band(ps.step1_phase, "to_hi_mhz"), band(ps.step2_phase, "to_hi_mhz"), band(ps.step1_phase, "from_hi_mhz")])];
+% Widen to the plan's own frequencies (the CP-SAT baseline may put a NEXRAD
+% above the phase bands); 10 MHz steps.
+p2 = readtable(out.plan_step2_csv, TextType="string");
+f_all = [p2.current_freq_mhz; p2.new_freq_mhz];
+axis_mhz = [min(axis_mhz(1), 10 * floor(min(f_all) / 10)), max(axis_mhz(2), 10 * ceil(max(f_all) / 10))];
 hs = plot_plan_histogram_rev1([], out.plan_step1_csv, out.plan_step2_csv, hist_png, axis_mhz=axis_mhz, ...
     split_mhz=band(ps.step1_phase, "from_hi_mhz"), title="Rev " + opts.rev + ", " + states_tag + ": frequency assignments after the plan");
 out.histogram_png = hist_png;
