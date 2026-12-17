@@ -46,13 +46,18 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   Name-value options: mode ("sequenced"), seconds (60), workers (2),
 %   max_rounds (100, cycle cuts in sequenced mode), python ("" for
 %   pyenv().Executable), script ("" for the file beside this repo's
-%   src folder), work_folder ("" for a new temporary folder).
+%   src folder), work_folder ("" for a new temporary folder), soft_rows
+%   (table a, b, soft_mhz, w_soft, level: best-effort pairs, see the
+%   Python script; empty for none).
+%   Extra goal levels: records columns named L<k>_below_mhz, L<k>_w_below,
+%   L<k>_short_mhz, L<k>_w_short, L<k>_over_mhz, L<k>_w_over, L<k>_w_move
+%   (numbers or ";"-separated lists) pass to the solver as they are.
 %
 %   S fields: plan (record_id, moved, new_freq_mhz, switch_seq, released), status
-%   ("OPTIMAL" or "FEASIBLE": the weaker of the first- and second-goal
-%   solves), status_first (the first goal's solve), objective and bound
-%   (first goal), objective2 and bound2 (second goal; NaN without one),
-%   cuts, seconds, mode.
+%   ("OPTIMAL" or "FEASIBLE": the weakest of the solves), status_first (the
+%   first goal's solve), objective and bound (first goal), objective2 and
+%   bound2 (second goal; NaN without one), cuts, seconds, mode, levels
+%   (struct array: level, status, objective, bound), soft_met, soft_pairs.
 %
 %   Errors: retune:cpsat (bad input, no Python, no ortools, no plan).
 %
@@ -71,6 +76,7 @@ arguments
     opts.python (1, 1) string = ""
     opts.script (1, 1) string = ""
     opts.work_folder (1, 1) string = ""
+    opts.soft_rows table = table()
 end
 need = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz"];
 missing = setdiff(need, string(records.Properties.VariableNames));
@@ -154,14 +160,34 @@ fs = fullfile(wf, "status.json");
 cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz", "w_move", ...
     "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", "w_keep", ...
     "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz", "w2_over", "thr2_over_mhz"];
-T = R(:, cols);
+lcols = string(R.Properties.VariableNames(~cellfun(@isempty, regexp(R.Properties.VariableNames, '^L\d+_', 'once'))));
+T = R(:, [cols lcols]);
 for v = cols(3:end)    % full precision; built-ins considered: writetable has no precision option
     T.(v) = compose("%.17g", double(T.(v)));
 end
+for v = lcols          % extra goal levels: numbers, or lists separated by ";"
+    if isnumeric(T.(v))
+        x = compose("%.17g", double(T.(v))); x(~isfinite(double(T.(v)))) = "";
+        T.(v) = x;
+    else
+        T.(v) = string(T.(v)); T.(v)(ismissing(T.(v))) = "";
+    end
+end
 writetable(T, fr);
 writetable(E, fe);
-cmd = sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s %g %d %d 2>&1', py_exe, script, fr, fe, fo, fs, opts.mode, ...
-    opts.seconds, opts.workers, opts.max_rounds);
+soft_arg = "";
+if height(opts.soft_rows) > 0
+    if ~all(ismember(["a", "b", "soft_mhz", "w_soft", "level"], string(opts.soft_rows.Properties.VariableNames)))
+        error("retune:cpsat", "soft_rows needs columns a, b, soft_mhz, w_soft, level.");
+    end
+    Sr = opts.soft_rows(:, ["a", "b", "soft_mhz", "w_soft", "level"]);
+    Sr.a = string(Sr.a); Sr.b = string(Sr.b);
+    fsr = fullfile(wf, "soft_rows.csv");
+    writetable(Sr, fsr);
+    soft_arg = sprintf(' "%s"', fsr);
+end
+cmd = sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s %g %d %d%s 2>&1', py_exe, script, fr, fe, fo, fs, opts.mode, ...
+    opts.seconds, opts.workers, opts.max_rounds, soft_arg);
 [st, out] = system(cmd);
 if st ~= 0
     if contains(out, "No module named 'ortools'")
@@ -186,6 +212,20 @@ if isfield(info, "objective2") && ~isempty(info.objective2), o2 = info.objective
 if isfield(info, "bound2") && ~isempty(info.bound2), b2 = info.bound2; end
 st1 = string(info.status);
 if isfield(info, "status_first"), st1 = string(info.status_first); end
+lv = struct("level", {}, "status", {}, "objective", {}, "bound", {});
+if isfield(info, "levels") && ~isempty(info.levels)
+    for q = 1:numel(info.levels)
+        e = info.levels(q); if iscell(info.levels), e = info.levels{q}; end
+        ob = NaN; bd = NaN;
+        if ~isempty(e.objective), ob = e.objective; end
+        if ~isempty(e.bound), bd = e.bound; end
+        lv(end + 1) = struct(level=e.level, status=string(e.status), objective=ob, bound=bd); %#ok<AGROW> few levels
+    end
+end
+sm = 0; sp = 0;
+if isfield(info, "soft_met"), sm = info.soft_met; end
+if isfield(info, "soft_pairs"), sp = info.soft_pairs; end
 S = struct(plan=plan, status=string(info.status), status_first=st1, objective=info.objective, bound=info.bound, ...
-    objective2=o2, bound2=b2, cuts=info.cuts, seconds=info.seconds, mode=string(info.mode));
+    objective2=o2, bound2=b2, cuts=info.cuts, seconds=info.seconds, mode=string(info.mode), levels=lv, ...
+    soft_met=sm, soft_pairs=sp);
 end

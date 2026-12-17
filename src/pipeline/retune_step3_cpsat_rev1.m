@@ -18,6 +18,14 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %     extra_step1_<run>.csv   empty (no blocker rounds)
 %     run_summary.txt
 %
+%   With the setting baseline = nexrad_clear_single_move, two solves:
+%   stage A (cpsat_nc_stage_a_rev1, settings mode) plans the ATC
+%   frequencies with every NEXRAD clear of the ATC band and the guard band
+%   profile as goals; stage B (cpsat_nc_stage_b_rev1, nc_stage_b_mode)
+%   keeps those ATC frequencies and moves each NEXRAD once, down toward
+%   nc_floor_mhz, NEXRAD first. The plan is stage B's; stage A's is written
+%   as plan_<run>_stage_a.csv.
+%
 %   Name-value arguments: lb_file, gmf_file, states (empty: all),
 %   settings_file (GA settings), cpsat_file (CP-SAT settings), step1_phase,
 %   step2_phase, out_root, label, lb_label.
@@ -48,11 +56,29 @@ lb = lb(ismember(string(lb.tx_gmf_serial), string(gmf.gmf_serial)) & ismember(st
 ga = read_ga_settings_rev1(app, opts.settings_file);
 [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga, c, opts.step1_phase, opts.step2_phase);
 [R, m] = cpsat_records_rev1(app, P, c);
-run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_cpsat_" + c.mode + opts.label;
+nc = c.baseline == "nexrad_clear_single_move";
+tag = c.mode;
+if nc, tag = "nc"; end
+run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_cpsat_" + tag + opts.label;
 run_dir = fullfile(opts.out_root, run_id);
 if ~isfolder(run_dir), mkdir(run_dir); end
 t0 = tic;
-S = cpsat_assign_rev1(app, R, renamevars(E, ["tx", "rx"], ["a", "b"]), mode=c.mode, seconds=c.seconds, ...
+mode_final = c.mode;
+rows = renamevars(E, ["tx", "rx"], ["a", "b"]);
+Sa = [];
+if nc
+    [Ra, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c);
+    Sa = cpsat_assign_rev1(app, Ra, rows, mode=c.mode, seconds=c.seconds, ...
+        max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work_stage_a"));
+    pa = P;
+    pa.new_freq_mhz = Sa.plan.new_freq_mhz;
+    pa.moved = Sa.plan.moved; pa.released = Sa.plan.released; pa.switch_seq = Sa.plan.switch_seq;
+    writetable(pa, fullfile(run_dir, "plan_" + run_id + "_stage_a.csv"));
+    writetable(Ra, fullfile(run_dir, "records_" + run_id + "_stage_a.csv"));
+    R = cpsat_nc_stage_b_rev1(app, Ra, Sa.plan, m, c);
+    mode_final = c.nc_stage_b_mode;
+end
+S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=c.seconds, ...
     max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work"));
 moved = S.plan.moved == 1;
 rel = S.plan.released == 1;
@@ -71,7 +97,7 @@ plan.switch_seq = S.plan.switch_seq;
 on = ~rel;
 chk = table(plan.radar_id(on), moved(on), plan.current_freq_mhz(on), plan.switch_seq(on), plan.radar_group(on), ...
     VariableNames=["radar_id", "moving", "current_freq_mhz", "switch_seq", "radar_group"]);
-if c.mode == "any"
+if mode_final == "any"
     chk.switch_seq(chk.moving) = plan.step(on & moved);    % steps in order, any order inside a step
 end
 chk.switch_seq(~chk.moving) = NaN;
@@ -80,7 +106,11 @@ C = check_plan_switch_order_rev1(app, chk, Eon, fin(on));
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
 writetable(E, fullfile(run_dir, "edges_" + run_id + ".csv"));
 writetable(R, fullfile(run_dir, "records_" + run_id + ".csv"));
-st = struct(status=S.status, objective=S.objective, bound=S.bound, cuts=S.cuts, seconds=toc(t0), mode=c.mode);
+st = struct(status=S.status, objective=S.objective, bound=S.bound, cuts=S.cuts, seconds=toc(t0), mode=mode_final, ...
+    baseline=c.baseline, levels=S.levels);
+if nc
+    st.stage_a = struct(status=Sa.status, objective=Sa.objective, levels=Sa.levels, mode=c.mode);
+end
 writelines(jsonencode(st), fullfile(run_dir, "cpsat_status_" + run_id + ".json"));
 % Step files in the layout the summary and histogram read.
 f1 = plan.current_freq_mhz;
@@ -107,6 +137,15 @@ summary = ["run_id: " + run_id
     sprintf("records moved: %d; released: %d; ATC in guard band: %d; NEXRAD above %g MHz: %d", ...
         nnz(moved), nnz(rel), guard, c.nexrad_soft_top_mhz, nex_top)
     sprintf("check: all_pass %d, failing %d, smallest margin %g MHz", C.all_pass, C.n_fail, C.min_margin_mhz)];
+if nc
+    lim = nnz(m.nex & m.rmax > 0 & fin >= c.nc_clear_ref_mhz & fin - m.rmax < c.nc_clear_ref_mhz);
+    prof = arrayfun(@(t) sprintf("%g: %d", t, nnz(m.atc & fin >= c.core_band_mhz(2) & fin < t & ~rel)), c.nc_guard_thresholds_mhz);
+    summary = [summary
+        "baseline: nexrad_clear_single_move (stage A mode " + c.mode + ", " + Sa.status + "; stage B mode " + mode_final + ", " + S.status + ")"
+        "ATC below each threshold (from " + c.core_band_mhz(2) + " MHz): " + strjoin(prof, ", ")
+        sprintf("NEXRAD: mean %.1f MHz, above %g MHz: %d, limiting the ATC band: %d", mean(fin(m.nex)), ...
+            c.nc_keep_at_or_below_mhz, nnz(m.nex & fin > c.nc_keep_at_or_below_mhz), lim)];
+end
 writelines(summary, fullfile(run_dir, "run_summary.txt"));
 if C.n_fail > 0
     error("retune:cpsatStep3", "The plan check found %d failing rows (%s).", C.n_fail, run_dir);

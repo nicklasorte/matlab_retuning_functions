@@ -34,6 +34,26 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %     mode                          any, sequenced, phased, or ordered
 %     seconds, workers, max_rounds  CP-SAT limits
 %
+%   Optional setting
+%     baseline                      standard (the one solve above; also when
+%                                   the row is absent) or
+%                                   nexrad_clear_single_move: stage A plans
+%                                   the ATC frequencies with every NEXRAD
+%                                   clear of the ATC band, then stage B
+%                                   moves each NEXRAD once, down toward a
+%                                   floor, NEXRAD before ATC
+%   Required with baseline nexrad_clear_single_move
+%     nc_clear_ref_mhz              a NEXRAD at f limits an ATC record when
+%                                   f - r < this (the top of the ATC band)
+%     nc_nexrad_band_mhz            stage A NEXRAD band (lo-hi)
+%     nc_nexrad_soft_top_mhz        stage A: fewest NEXRAD MHz above this
+%     nc_guard_thresholds_mhz       stage A guard band profile: fewest ATC
+%                                   below each, in order (";"-separated)
+%     nc_floor_mhz                  stage B: NEXRAD band low end, and the
+%                                   frequency NEXRAD are pushed toward
+%     nc_keep_at_or_below_mhz       stage B: most NEXRAD at or below this first
+%     nc_stage_b_mode               stage B mode (phased, ordered, ...)
+%
 %   Errors: retune:cpsatSettings (missing or bad value).
 %
 %   Built-ins: detectImportOptions, setvartype, readtable, str2double, split.
@@ -93,6 +113,37 @@ end
 c.mode = get("mode");
 if ~ismember(c.mode, ["any", "sequenced", "phased", "ordered"])
     error("retune:cpsatSettings", "mode must be any, sequenced, phased, or ordered (got %s).", c.mode);
+end
+c.baseline = "standard";
+if any(strtrim(T.setting) == "baseline")
+    c.baseline = get("baseline");
+end
+if ~ismember(c.baseline, ["standard", "nexrad_clear_single_move"])
+    error("retune:cpsatSettings", "baseline must be standard or nexrad_clear_single_move (got %s).", c.baseline);
+end
+if c.baseline == "nexrad_clear_single_move"
+    for k = ["nc_clear_ref_mhz", "nc_nexrad_soft_top_mhz", "nc_floor_mhz", "nc_keep_at_or_below_mhz"]
+        v = str2double(get(k));
+        if ~isfinite(v) || v < 0
+            error("retune:cpsatSettings", "%s must be a number at least 0 (got %s).", k, get(k));
+        end
+        c.(k) = v;
+    end
+    b = str2double(split(get("nc_nexrad_band_mhz"), "-"))';
+    if numel(b) ~= 2 || any(~isfinite(b)) || b(1) >= b(2)
+        error("retune:cpsatSettings", "nc_nexrad_band_mhz must be lo-hi in MHz (got %s).", get("nc_nexrad_band_mhz"));
+    end
+    c.nc_nexrad_band_mhz = b;
+    t = str2double(split(get("nc_guard_thresholds_mhz"), ";"))';
+    if isempty(t) || any(~isfinite(t)) || any(diff(t) <= 0)
+        error("retune:cpsatSettings", "nc_guard_thresholds_mhz must be increasing numbers separated by "";"" (got %s).", ...
+            get("nc_guard_thresholds_mhz"));
+    end
+    c.nc_guard_thresholds_mhz = t;
+    c.nc_stage_b_mode = get("nc_stage_b_mode");
+    if ~ismember(c.nc_stage_b_mode, ["any", "sequenced", "phased", "ordered"])
+        error("retune:cpsatSettings", "nc_stage_b_mode must be any, sequenced, phased, or ordered (got %s).", c.nc_stage_b_mode);
+    end
 end
 end
 
