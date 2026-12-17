@@ -120,6 +120,18 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
                 "retune:scenarios");
         end
 
+        function screenCaseCantBeAScenarioLinkBudget(testCase)
+            % A case marked screen (below the I/N floor, for margin pairs
+            % only) can't be planned against.
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,lb_case"; "S1,c1"], sc);
+            cases = table("c1", string(f.lb_c1), "", "screen", VariableNames=["case_id", "lb_file", "eval_file", "purpose"]);
+            testCase.verifyError(@() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, case_files=cases, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o5")), ...
+                "retune:scenarios");
+        end
+
         function pipelineSettingRunScenarios(testCase)
             % Absent: false; "true": true; other text stops.
             base = ["separation_ceiling_mhz", "100"; "optional_in_db", "NaN"; "optional_separation_mhz", "1"

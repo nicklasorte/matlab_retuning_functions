@@ -35,6 +35,26 @@ classdef test_step2_cases_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(c.in_db(2), -6);
         end
 
+        function screenCaseMayGoBelowTheFloor(testCase)
+            % Column purpose (optional): "screen" marks a case used only to
+            % find best-effort margin pairs, never as a criterion, so it may
+            % go below the floor; "criterion" (or blank, or no column) may
+            % not. By hand: m10 screen at -10 reads; purpose criterion at -10
+            % stops; any other word stops.
+            f = fullfile(testCase.folder, "cases.csv");
+            h = "case_id,itm_reliability_pct,mac_pct_nexrad_end,in_db,source,purpose";
+            writelines([h; "base,20,99,,a,"; "m10,20,99,-10,b,screen"], f);
+            c = read_link_budget_cases_rev1([], f, -6);
+            testCase.verifyEqual(c.purpose, ["criterion"; "screen"]);
+            testCase.verifyEqual(c.in_db(2), -10);
+            writelines([h; "m10,20,99,-10,b,criterion"], f);
+            testCase.verifyError(@() read_link_budget_cases_rev1([], f, -6), "retune:linkBudgetCases");
+            writelines([h; "m10,20,99,-10,b,maybe"], f);
+            testCase.verifyError(@() read_link_budget_cases_rev1([], f, -6), "retune:linkBudgetCases");
+            writelines(["case_id,itm_reliability_pct,mac_pct_nexrad_end,in_db,source"; "base,20,99,,a"], f);
+            testCase.verifyEqual(read_link_budget_cases_rev1([], f, -6).purpose, "criterion");
+        end
+
         function casesStopOnBadValues(testCase)
             f = fullfile(testCase.folder, "cases.csv");
             bad = {"base,20,99,,a" + newline + "base,10,99,,b", ...   % id twice
