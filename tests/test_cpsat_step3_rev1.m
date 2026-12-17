@@ -203,6 +203,34 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             txt = readlines(fullfile(run_dir, "run_summary.txt"));
             testCase.verifyTrue(any(contains(txt, "core cleared: 2 of 2")));
             testCase.verifyTrue(any(contains(txt, "failing 0")));
+            % Switch waves (Nick, December 17, 2026): every moving record
+            % has a wave, the waves file and the rules file exist, and the
+            % summary reports them with a passing wave check.
+            testCase.verifyTrue(all(ismember(["switch_wave", "switch_cluster"], string(plan.Properties.VariableNames))));
+            mvd = plan.new_freq_mhz ~= plan.current_freq_mhz & plan.released == 0;
+            testCase.verifyTrue(all(plan.switch_wave(mvd) >= 1));
+            testCase.verifyTrue(all(isnan(plan.switch_wave(~mvd))));
+            testCase.verifyTrue(isfile(fullfile(run_dir, "waves_" + run_id + ".csv")));
+            testCase.verifyTrue(isfile(fullfile(run_dir, "switch_rules_" + run_id + ".csv")));
+            testCase.verifyTrue(any(contains(txt, "switch waves (mixed)")), strjoin(txt, newline));
+            testCase.verifyTrue(any(contains(txt, "wave check: 0 failing")), strjoin(txt, newline));
+            J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + run_id + ".json")));
+            testCase.verifyEqual(J.switch_waves.waves, max(plan.switch_wave));
+        end
+
+        function wavePhaseOrderSetting(testCase)
+            % Absent: false (mixed waves). true and false read; anything
+            % else stops with retune:cpsatSettings.
+            testCase.verifyFalse(testCase.c.switch_waves_phase_order);
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            T = readtable(f, TextType="string");
+            T = [T; table("switch_waves_phase_order", "true", VariableNames=["setting", "value"])];
+            writetable(T, f);
+            c = read_cpsat_settings_rev1([], f);
+            testCase.verifyTrue(c.switch_waves_phase_order);
+            T.value(end) = "maybe";
+            writetable(T, f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
         end
     end
 end
