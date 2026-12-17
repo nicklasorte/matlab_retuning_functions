@@ -1,7 +1,7 @@
-function [M, F] = cpsat_margin_rows_rev1(app, P, E, eval_file, soft_mhz, w_soft, nexrad_family)
+function M = cpsat_margin_rows_rev1(app, P, E, eval_file, soft_mhz, w_soft, nexrad_family)
 %cpsat_margin_rows_rev1  Best-effort margin pairs for the CP-SAT step 3.
 %
-%   [M, F] = cpsat_margin_rows_rev1(app, P, E, eval_file, soft_mhz, w_soft,
+%   M = cpsat_margin_rows_rev1(app, P, E, eval_file, soft_mhz, w_soft,
 %   nexrad_family) finds the record pairs that the hard rows let share a
 %   channel but that a stricter link budget flags: a pair (either
 %   direction) is a margin pair when
@@ -12,9 +12,11 @@ function [M, F] = cpsat_margin_rows_rev1(app, P, E, eval_file, soft_mhz, w_soft,
 %       calculated separation above 0 MHz or NaN (no separation in the
 %       search works). The calculated value, not the required one, since
 %       the required value is capped at today's separation.
-%   Pairs inside one radar (same radar_group), pairs with a record not in
-%   P (released or out of the problem), and pairs of two records that
-%   can't move (step 0) are left out; the last go to F.
+%   Pairs inside one radar (same radar_group) and pairs with a record not
+%   in P (released or out of the problem) are left out. Pairs whose records
+%   are at step 0 in P stay in: the waterfall and the stage A plan can make
+%   them movers later (red team 2026-12-17 RT-01); a pair whose records
+%   both stay is met or not by today's gap.
 %
 %   P  table: radar_id, family, radar_group, step, current_freq_mhz
 %   E  table: tx, rx, required_mhz
@@ -22,7 +24,6 @@ function [M, F] = cpsat_margin_rows_rev1(app, P, E, eval_file, soft_mhz, w_soft,
 %      ("B" when either record is of nexrad_family, else "A"),
 %      calc_mhz (the larger calculated separation of the two directions;
 %      NaN when either is unsolvable)
-%   F  table: a, b, gap_mhz (today's gap of the pairs that can't change)
 %
 %   Errors: retune:cpsatMargin (bad inputs).
 %
@@ -67,10 +68,6 @@ end
 ab = reshape(ab, [], 2);
 [~, pa] = ismember(ab(:, 1), ids);
 [~, pb] = ismember(ab(:, 2), ids);
-fixed = P.step(pa) == 0 & P.step(pb) == 0;
-F = table(ab(fixed, 1), ab(fixed, 2), abs(P.current_freq_mhz(pa(fixed)) - P.current_freq_mhz(pb(fixed))), ...
-    VariableNames=["a", "b", "gap_mhz"]);
-ab = ab(~fixed, :); pa = pa(~fixed); pb = pb(~fixed); cm = cm(~fixed);
 nex = string(P.family) == nexrad_family;
 stage = repmat("A", numel(pa), 1);
 stage(nex(pa) | nex(pb)) = "B";

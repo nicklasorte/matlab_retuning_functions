@@ -62,12 +62,12 @@ end
 [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga, c, opts.step1_phase, opts.step2_phase);
 [R, m] = cpsat_records_rev1(app, P, c);
 % Best-effort margin pairs (setting margin_mhz above 0).
-M = table(); Fm = table();
+M = table();
 if c.margin_mhz > 0
     if opts.margin_eval_file == ""
         error("retune:cpsatStep3", "margin_mhz is %g but no margin link budget list was given (case %s).", c.margin_mhz, c.margin_case);
     end
-    [M, Fm] = cpsat_margin_rows_rev1(app, P, E, opts.margin_eval_file, c.margin_mhz, c.margin_w, c.nexrad_family);
+    M = cpsat_margin_rows_rev1(app, P, E, opts.margin_eval_file, c.margin_mhz, c.margin_w, c.nexrad_family);
 end
 soft_of = @(T, lv) addvars(T(:, ["a", "b", "soft_mhz", "w_soft"]), lv * ones(height(T), 1), NewVariableNames="level");
 nc = c.baseline == "nexrad_clear_single_move";
@@ -142,8 +142,9 @@ if height(M) > 0
         pc.switch_seq = plan.step;    % steps in order, any order inside a step
     end
     M = check_margin_pairs_rev1(app, pc, M);
+    [~, ia] = ismember(M.a, pc.radar_id); [~, ib] = ismember(M.b, pc.radar_id);
+    both_stay = pc.moved(ia) == 0 & pc.moved(ib) == 0;
     writetable(M, fullfile(run_dir, "margin_" + run_id + ".csv"));
-    writetable(Fm, fullfile(run_dir, "margin_fixed_" + run_id + ".csv"));
 end
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
 writetable(E, fullfile(run_dir, "edges_" + run_id + ".csv"));
@@ -193,9 +194,9 @@ end
 if height(M) > 0
     summary = [summary
         sprintf("margin %g MHz (pairs at 0 MHz flagged by link budget case %s, rank %s): %d pairs (%d stage A, %d stage B); " + ...
-            "met at the end %d, met at the end and during the switch %d; pairs that can't change: %d (margin_fixed)", ...
+            "met at the end %d, met at the end and during the switch %d; pairs whose records both stay: %d (%d met)", ...
             c.margin_mhz, c.margin_case, c.margin_rank, height(M), nnz(M.stage == "A"), nnz(M.stage == "B"), ...
-            nnz(M.met_end), nnz(M.met), height(Fm))];
+            nnz(M.met_end), nnz(M.met), nnz(both_stay), nnz(both_stay & M.met))];
 end
 writelines(summary, fullfile(run_dir, "run_summary.txt"));
 if C.n_fail > 0
