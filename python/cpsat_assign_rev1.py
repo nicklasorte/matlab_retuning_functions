@@ -577,6 +577,10 @@ def main():
                     sys.exit(f'a bound from the looser problem contradicts this problem (goals {bstate["applied"]}): '
                              'the problems are not nested')
                 set_bounds_on(True)
+                if st2 != cp_model.INFEASIBLE:
+                    # infeasible only under the bounds; without them no answer in
+                    # the time left: report that status, never INFEASIBLE (red team RT-01)
+                    s, st = s2, st2
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE) and keep_on_fail:
                 return None, st
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
