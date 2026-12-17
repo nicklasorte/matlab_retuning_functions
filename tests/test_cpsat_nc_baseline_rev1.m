@@ -169,6 +169,59 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "core cleared: 2 of 2")));
         end
 
+        function flexGoalsInStageA(testCase)
+            % flex_goals cross_agency_then_waves (Nick, December 17, 2026):
+            % stage A gets two levels after every other goal: fewest rules
+            % across agencies (weight on each ATC mover, the radars whose
+            % new frequency stage A sets), then fewest waves (ATC movers).
+            % By hand: the stage A records carry L<k>_w_cross and
+            % L<k+1>_w_waves = 1 on the ATC movers (A1, B1; A2 is released)
+            % and xg_group = agency; stage A has two more levels than
+            % without; the plan still passes the check.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            g = testCase.gmf;
+            g.agency = ["FAA"; "FAA"; "Air Force"; "Commerce"; "Commerce"; "Commerce"];
+            writetable(g, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            L = readlines(fullfile(d, "cpsat_settings_rev1.csv"), EmptyLineRule="skip");
+            n_levels = zeros(1, 2);
+            for k = 1:2
+                f = fullfile(d, "f" + k + ".csv");
+                writelines([L; repmat("flex_goals,cross_agency_then_waves", k - 1, 1)], f);
+                run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                    settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", ...
+                    out_root=fullfile(d, "r" + k));
+                [~, rid] = fileparts(run_dir);
+                J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + rid + ".json")));
+                n_levels(k) = numel(J.stage_a.levels);
+                txt = readlines(fullfile(run_dir, "run_summary.txt"));
+                testCase.verifyTrue(any(contains(txt, "failing 0")));
+            end
+            testCase.verifyEqual(n_levels(2), n_levels(1) + 2);
+            Ra = readtable(fullfile(run_dir, "records_" + rid + "_stage_a.csv"), TextType="string");
+            v = string(Ra.Properties.VariableNames);
+            wc = v(endsWith(v, "_w_cross")); ww = v(endsWith(v, "_w_waves"));
+            testCase.verifyEqual(numel(wc), 1); testCase.verifyEqual(numel(ww), 1);
+            kc = str2double(extractBetween(wc, "L", "_")); kw = str2double(extractBetween(ww, "L", "_"));
+            testCase.verifyEqual(kw, kc + 1);
+            testCase.verifyEqual(sort(Ra.record_id(string(Ra.(wc)) == "1")), ["A1"; "B1"]);
+            testCase.verifyEqual(Ra.xg_group(Ra.record_id == "B1"), "Air Force");
+            testCase.verifyTrue(any(contains(txt, "flexibility goals: cross_agency_then_waves")));
+        end
+
+        function flexGoalsSetting(testCase)
+            % Absent: off. A bad value stops.
+            testCase.verifyEqual(testCase.c.flex_goals, "off");
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            L = readlines(f, EmptyLineRule="skip");
+            writelines([L; "flex_goals,sometimes"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+        end
+
         function marginInStageB(testCase)
             % Margin 1 MHz on: the stricter list flags B1-N2 and N2-N3
             % (no hard rows). Both have a NEXRAD end, so both go to stage B;

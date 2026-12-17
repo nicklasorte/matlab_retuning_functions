@@ -35,7 +35,11 @@ records.csv columns (one row per record):
   L<k>_w_short (weight per MHz the end frequency falls short of each
   threshold), L<k>_over_mhz with L<k>_w_over (weight per MHz above each
   threshold), L<k>_w_move (weight added when the record moves; negative
-  to discourage moving). The end frequency is the new frequency when the
+  to discourage moving), L<k>_w_cross (weight per switch rule whose later
+  radar is this record and whose earlier radar has a different xg_group,
+  for example the agency: fewest rules across agencies), L<k>_w_waves
+  (weight per switch wave over the radars that carry it: fewest waves).
+  The last two need mode "ordered". The end frequency is the new frequency when the
   record moves and its current frequency when it stays; a released
   record earns nothing. k is an integer of at least 3. A level whose solve
   finds no plan keeps the plan of the level above and stops the levels.
@@ -255,6 +259,7 @@ def main():
         f[i] = m.NewIntVarFromDomain(cp_model.Domain.FromValues(vals), f'f_{i}')
 
     spos = {}
+    flex_pairs = []             # (p, q, clr, extra): q's new frequency may sit within r of p's current one
     if mode == 'ordered':
         n_g = len(gmv)
         spos = {g: m.NewIntVar(0, max(n_g - 1, 0), f'pos_{g}') for g in gmv}
@@ -291,6 +296,7 @@ def main():
                     m.Add(f[q_] >= b).OnlyEnforceIf([clr, side])
                     m.Add(f[q_] <= a).OnlyEnforceIf([clr, side.Not()])
                     m.Add(spos[grp[q_]] >= spos[grp[p_]] + 1).OnlyEnforceIf([mv[p_], mv[q_], clr.Not()] + on(p_) + on(q_))
+                    flex_pairs.append((p_, q_, clr, []))
             if mode == 'phased' and step[x] != step[y]:
                 lo_, hi_ = (x, y) if step[x] < step[y] else (y, x)
                 # the lower step switches while the higher step is still on
@@ -392,6 +398,7 @@ def main():
 
     # Extra goal levels (L<k>_ columns and soft rows)
     lvl_terms = collections.defaultdict(list)
+
     for i in mover:
         mk = both([mv[i]] + on(i))
         sk = both([mv[i].Not()] + on(i))
@@ -466,6 +473,7 @@ def main():
                     m.Add(f[q_] >= hi_c).OnlyEnforceIf([clr, side])
                     m.Add(f[q_] <= lo_c).OnlyEnforceIf([clr, side.Not()])
                     m.Add(spos[grp[q_]] >= spos[grp[p_]] + 1).OnlyEnforceIf([u, mv[p_], mv[q_], clr.Not()] + ka + kb)
+                    flex_pairs.append((p_, q_, clr, [u]))    # a met margin pair orders too (red team RT-02)
         for p_, q_, Q, kq, kp in ((a, b, B, kb, ka), (b, a, A, ka, kb)):
             # q_ moves, p_ stays (or is fixed): q_'s new frequency clears p_'s current one
             if Q is None or (A is not None and B is not None and grp[a] == grp[b]):
@@ -481,6 +489,43 @@ def main():
             lits = [x for x in (A, B) if x is not None]
             lits += [x.Not() for x in ka + kb]
             m.AddBoolOr(lits if lits else [u.Not()]).OnlyEnforceIf(u)
+
+    # Flexibility levels (switch waves): L<k>_w_cross on the record whose new
+    # frequency makes a rule p -> q (q here) counts each rule whose two
+    # radars have different xg_group (agency); L<k>_w_waves counts the
+    # switch waves (largest switch position + 1) of the radars that carry
+    # it. Both need mode ordered (the position variables).
+    flex_cross = {k: {i: num(rec[i].get(f'L{k}_w_cross')) or 0 for i in rec} for k in level_ids}
+    flex_waves = {k: {i: num(rec[i].get(f'L{k}_w_waves')) or 0 for i in rec} for k in level_ids}
+    if any(w for k in level_ids for w in list(flex_cross[k].values()) + list(flex_waves[k].values())):
+        if mode != 'ordered':
+            sys.exit('flexibility levels (L<k>_w_cross, L<k>_w_waves) need mode ordered')
+        if any(w for k in level_ids for w in flex_cross[k].values()) and 'xg_group' not in R[0]:
+            sys.exit('L<k>_w_cross needs an xg_group column (for example the agency)')
+        xg = {i: str(rec[i].get('xg_group') or '') for i in rec}
+        for k in level_ids:
+            # one Boolean per ordered pair of radars (red team RT-01): a rule
+            # between two radars counts once, however many record pairs set it
+            gu, gw = {}, collections.defaultdict(float)
+            for (p_, q_, clr, extra) in flex_pairs:
+                w = flex_cross[k][q_]
+                if w and xg[p_] != xg[q_]:
+                    key = (grp[p_], grp[q_])
+                    if key not in gu:
+                        gu[key] = m.NewBoolVar(f'xrule_{key[0]}_{key[1]}')
+                    gw[key] = max(gw[key], w)
+                    m.AddBoolOr([mv[p_].Not(), mv[q_].Not(), clr, gu[key]] + [x.Not() for x in extra]).OnlyEnforceIf(on(p_) + on(q_))
+            for key, u in gu.items():
+                lvl_terms[k].append(-int(round(gw[key])) * u)
+            wg = collections.defaultdict(float)
+            for i in mover:
+                if flex_waves[k][i]:
+                    wg[grp[i]] = max(wg[grp[i]], flex_waves[k][i])
+            if wg:
+                W = m.NewIntVar(0, len(spos), f'waves_{k}')
+                for g in wg:
+                    m.Add(W >= spos[g] + 1).OnlyEnforceIf(gmv[g])
+                lvl_terms[k].append(-int(round(max(wg.values()))) * W)
 
     def order_from(sf, smv, smet=None):
         moved = [i for i in mover if smv[i]]

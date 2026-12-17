@@ -60,6 +60,17 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   frequency NEXRAD are pushed toward
 %     nc_keep_at_or_below_mhz       stage B: most NEXRAD at or below this first
 %     nc_stage_b_mode               stage B mode (phased, ordered, ...)
+%   Flexibility goals for the switch schedule (cpsat_assign_rev1 levels)
+%     flex_goals                    off (also when absent) or
+%                                   cross_agency_then_waves: after every
+%                                   other goal, fewest switch rules across
+%                                   agencies, then fewest switch waves
+%                                   (stage A for the two-stage baseline,
+%                                   on the ATC movers; mode ordered)
+%   Switch waves (switch_waves_rev1)
+%     switch_waves_phase_order      false (mixed waves; also when absent) or
+%                                   true: every lower-step radar switches
+%                                   before any higher-step radar
 %   Optional best-effort margin (cpsat_margin_rows_rev1)
 %     margin_mhz                    0 (off; also when absent) or the margin
 %                                   in MHz for pairs at 0 MHz that a
@@ -142,6 +153,21 @@ if any(strtrim(T.setting) == "gmf_cap")
 end
 if ~ismember(c.gmf_cap, ["record", "radar", "radar_kept"])
     error("retune:cpsatSettings", "gmf_cap must be record, radar, or radar_kept (got %s).", c.gmf_cap);
+end
+c.flex_goals = "off";
+if any(strtrim(T.setting) == "flex_goals")
+    c.flex_goals = get("flex_goals");
+end
+if ~ismember(c.flex_goals, ["off", "cross_agency_then_waves"])
+    error("retune:cpsatSettings", "flex_goals must be off or cross_agency_then_waves (got %s).", c.flex_goals);
+end
+c.switch_waves_phase_order = false;
+if any(strtrim(T.setting) == "switch_waves_phase_order")
+    v = lower(get("switch_waves_phase_order"));
+    if ~ismember(v, ["true", "false"])
+        error("retune:cpsatSettings", "switch_waves_phase_order must be true or false (got %s).", v);
+    end
+    c.switch_waves_phase_order = v == "true";
 end
 c.margin_mhz = 0; c.margin_case = ""; c.margin_w = 1; c.margin_rank = "last";
 if any(strtrim(T.setting) == "margin_mhz")

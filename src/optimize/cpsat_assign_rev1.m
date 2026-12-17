@@ -14,6 +14,8 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %            range, 1 MHz grid). Optional: w_move (weight when the record
 %            moves, default 1 for movers), bonus_at_or_above_mhz and
 %            w_bonus, penalty_below_mhz and w_penalty, hint_freq_mhz,
+%            xg_group (text, for example the agency: the cross-rule
+%            level's groups),
 %            must_move (1: the record's radar must move; an optional
 %            record also meets it by being released; default NaN or 0),
 %            w_keep (above 0 makes the record optional: the solver may
@@ -166,7 +168,11 @@ cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_h
     "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", "w_keep", ...
     "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz", "w2_over", "thr2_over_mhz"];
 lcols = string(R.Properties.VariableNames(~cellfun(@isempty, regexp(R.Properties.VariableNames, '^L\d+_', 'once'))));
-T = R(:, [cols lcols]);
+xcols = intersect("xg_group", string(R.Properties.VariableNames));    % text group for the cross-rule level
+T = R(:, [cols lcols xcols]);
+for v = xcols
+    T.(v) = string(T.(v)); T.(v)(ismissing(T.(v))) = "";
+end
 for v = cols(3:end)    % full precision; built-ins considered: writetable has no precision option
     T.(v) = compose("%.17g", double(T.(v)));
 end

@@ -262,6 +262,83 @@ def test_wrong_bound_with_no_time_left_is_not_infeasible():
     err, _ = run(R, E, mode='any', seconds=1, bounds=[(1, n - 1, n - 1)], fail=True)
     assert 'contradicts' in err or ('INFEASIBLE' not in err), err[-300:]
 
+
+# Flexibility levels (Nick, December 17, 2026): fewest rules across agencies,
+# then fewest switch waves. n (NOAA) moves 2850 -> 2990 (fixed); a (FAA)
+# must move from 2750 into its range; row a-n 10 MHz. a's new frequency
+# within 10 of n's current 2850 (2841..2859) makes the rule n -> a.
+def flex(a_lo, a_hi, n_agency='NOAA', **kw):
+    return [rec('n', 'N', 1, 2850, 2990, 2990, must_move=1, xg_group=n_agency),
+            rec('a', 'A', 1, 2750, a_lo, a_hi, must_move=1, xg_group='FAA', **kw)]
+
+
+def test_cross_rule_level_avoids_a_cross_agency_rule():
+    # a in 2840-2870 can clear (2840, or 2860 and up): level 3 is 0.
+    out, st = run(flex(2840, 2870, L3_w_cross='1'), [('a', 'n', 10)])
+    assert st['levels'][0]['objective'] == 0, st
+    assert abs(freq(out, 'a') - 2850) >= 10, out
+
+
+def test_cross_rule_level_counts_a_forced_rule():
+    # a in 2845-2855 can't clear: one rule n -> a across agencies: -1.
+    out, st = run(flex(2845, 2855, L3_w_cross='1'), [('a', 'n', 10)])
+    assert st['levels'][0]['objective'] == -1, st
+
+
+def test_cross_rule_level_ignores_same_agency():
+    # n is FAA too: the forced rule doesn't cross agencies, so level 3 has
+    # nothing to count and isn't solved (no level in the status).
+    out, st = run(flex(2845, 2855, n_agency='FAA', L3_w_cross='1'), [('a', 'n', 10)])
+    assert st['levels'] == [], st
+
+
+def test_waves_level_fewest_waves():
+    # Weight on both: W = number of waves. a can clear: 1 wave (-1).
+    # a forced into 2845-2855: n before a, 2 waves (-2).
+    R = flex(2840, 2870, L3_w_waves='1'); R[0]['L3_w_waves'] = '1'
+    out, st = run(R, [('a', 'n', 10)])
+    assert st['levels'][0]['objective'] == -1, st
+    R = flex(2845, 2855, L3_w_waves='1'); R[0]['L3_w_waves'] = '1'
+    out, st = run(R, [('a', 'n', 10)])
+    assert st['levels'][0]['objective'] == -2, st
+
+
+def test_flex_levels_need_ordered_mode():
+    err, _ = run(flex(2840, 2870, L3_w_waves='1'), [('a', 'n', 10)], mode='any', fail=True)
+    assert 'ordered' in err, err
+
+
+def test_cross_level_without_xg_group_stops():
+    # A cross-rule weight with no xg_group column would count nothing:
+    # the run stops instead.
+    R = flex(2845, 2855, L3_w_cross='1')
+    for r in R:
+        del r['xg_group']
+    err, _ = run(R, [('a', 'n', 10)], fail=True)
+    assert 'xg_group' in err, err
+
+
+def test_cross_level_counts_radars_not_records():
+    # Red team 2026-12-17 RT-01. Radar A has two records, both forced
+    # within 10 MHz of n's current 2850 (ranges 2845-2855, 2846-2856): one
+    # radar rule n -> A across agencies, so the level is -1 (not -2).
+    R = [rec('n', 'N', 1, 2850, 2990, 2990, must_move=1, xg_group='NOAA'),
+         rec('a1', 'A', 1, 2750, 2845, 2855, must_move=1, xg_group='FAA', L3_w_cross='1'),
+         rec('a2', 'A', 1, 2760, 2846, 2856, must_move=1, xg_group='FAA', L3_w_cross='1')]
+    out, st = run(R, [('a1', 'n', 10), ('a2', 'n', 10)])
+    assert st['levels'][0]['objective'] == -1, st
+
+
+def test_cross_level_counts_margin_rules():
+    # Red team RT-02. No hard row; a soft (margin) row a-n 10 MHz at level 3
+    # is met only with n switching first (a is forced within 10 of n's
+    # current), which is a rule across agencies: level 4 is -1.
+    R = flex(2845, 2855, L4_w_cross='1')
+    out, st = run(R, [], soft=[('a', 'n', 10, 1, 3)])
+    lv = {l['level']: l for l in st['levels']}
+    assert lv[3]['objective'] == 1, st
+    assert lv[4]['objective'] == -1, st
+
 if __name__ == '__main__':
     fails = 0
     for k, v in list(globals().items()):

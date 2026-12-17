@@ -50,6 +50,9 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %   lb_case, status, core_cleared, core_total, core_left, records_moved,
 %   nexrad_mean_mhz, nexrad_max_mhz, nexrad_above (NEXRAD above
 %   nexrad_top_mhz: nc_keep_at_or_below_mhz, else nexrad_soft_top_mhz),
+%   switch waves (waves, wave_sizes, free_radars, switch_rules,
+%   cross_agency_rules, forced_pairs, clusters, largest_cluster; from the
+%   run's status json),
 %   check_failing, margin_pairs, margin_met, cpsat_status, atc_below_<t>
 %   (every ATC record ending below t, any left in the core band included)
 %   for each guard band threshold of the first scenario, seconds,
@@ -264,7 +267,8 @@ if isfield(c, "nc_keep_at_or_below_mhz"), top = c.nc_keep_at_or_below_mhz; end
 r = table(s.scenario, s.group, s.label, s.lb_case, status, VariableNames=["scenario", "group", "label", "lb_case", "status"]);
 vals = struct(core_cleared=NaN, core_total=NaN, core_left="", records_moved=NaN, nexrad_mean_mhz=NaN, ...
     nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", ...
-    looser=s.looser, neighbor_note="", bounds_applied=NaN);
+    looser=s.looser, neighbor_note="", bounds_applied=NaN, waves=NaN, wave_sizes="", free_radars=NaN, ...
+    switch_rules=NaN, cross_agency_rules=NaN, forced_pairs=NaN, clusters=NaN, largest_cluster=NaN);
 atc_below = NaN(1, numel(thr));
 if run_dir ~= ""
     [~, rid] = fileparts(run_dir);
@@ -298,6 +302,13 @@ if run_dir ~= ""
         J = jsondecode(fileread(jf));
         if isfield(J, "neighbor_note"), vals.neighbor_note = string(J.neighbor_note); end
         if isfield(J, "bounds_applied"), vals.bounds_applied = numel(J.bounds_applied); end
+        if isfield(J, "switch_waves")
+            sw = J.switch_waves;
+            vals.waves = sw.waves; vals.wave_sizes = strjoin(string(sw.wave_sizes(:)'), " ");
+            vals.free_radars = sw.free_radars; vals.switch_rules = sw.rules;
+            vals.cross_agency_rules = sw.cross_agency_rules; vals.forced_pairs = sw.forced_pairs;
+            vals.clusters = sw.clusters; vals.largest_cluster = sw.largest_cluster;
+        end
     end
     mf = fullfile(run_dir, "margin_" + rid + ".csv");
     if isfile(mf)
