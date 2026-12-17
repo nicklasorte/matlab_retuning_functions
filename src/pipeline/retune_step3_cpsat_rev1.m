@@ -44,7 +44,12 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %   records of each solve are written before it, so a run that finds no
 %   plan can still be a neighbor.
 %
-%   Errors: retune:cpsatStep3 (the check finds a failing row),
+%   The plan also gets its switch waves (switch_waves_rev1, checked by
+%   check_switch_waves_rev1): plan columns switch_wave and switch_cluster,
+%   waves_<run>.csv (radars per wave, by family), switch_rules_<run>.csv,
+%   a summary line, and switch_waves in the status json.
+%
+%   Errors: retune:cpsatStep3 (the check or the wave check finds a failure),
 %   retune:cpsatImpliedInfeasible.
 %
 %   Built-ins: readtable, writetable, jsonencode, datetime.
@@ -191,10 +196,34 @@ if height(M) > 0
     both_stay = pc.moved(ia) == 0 & pc.moved(ib) == 0;
     writetable(M, fullfile(run_dir, "margin_" + run_id + ".csv"));
 end
+% Switch waves (Nick, December 17, 2026): the switch order as waves of
+% radars that retune in any order; the margin's met rows bind them too.
+Pw = plan;
+if ismember("agency", string(gmf.Properties.VariableNames))
+    [okg, kg] = ismember(string(Pw.radar_id), string(gmf.gmf_serial));
+    Pw.agency = strings(height(Pw), 1);
+    Pw.agency(okg) = string(gmf.agency(kg(okg)));
+end
+Mw = table();
+if height(M) > 0
+    Mw = M(:, ["a", "b", "soft_mhz", "met"]);
+end
+[Wv, Sv, Rv] = switch_waves_rev1(app, Pw, E, margin=Mw, phase_order=c.switch_waves_phase_order);
+Cw = check_switch_waves_rev1(app, Pw, E, Wv, margin=Mw);
+plan.switch_wave = Wv.switch_wave;
+plan.switch_cluster = Wv.switch_cluster;
+writetable(Rv, fullfile(run_dir, "switch_rules_" + run_id + ".csv"));
+fam = string(plan.family);
+wv_t = table((1:Sv.waves)', Sv.wave_sizes(:), VariableNames=["wave", "radars"]);
+for f = unique(fam(~ismissing(fam)))'
+    wv_t.(matlab.lang.makeValidName("records_" + lower(f))) = arrayfun(@(w) nnz(plan.switch_wave == w & fam == f), wv_t.wave);
+end
+writetable(wv_t, fullfile(run_dir, "waves_" + run_id + ".csv"));
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
 st = struct(status=S.status, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
     cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
-    neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used);
+    neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used, ...
+    switch_waves=Sv);
 if nc
     st.stage_a = struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
         bound2=Sa.bound2, levels=Sa.levels, mode=c.mode);
@@ -226,7 +255,12 @@ summary = ["run_id: " + run_id
         strjoin(plan.radar_id(left), ", "))
     sprintf("records moved: %d; released: %d; ATC in guard band: %d; NEXRAD above %g MHz: %d", ...
         nnz(moved), nnz(rel), guard, c.nexrad_soft_top_mhz, nex_top)
-    sprintf("check: all_pass %d, failing %d, smallest margin %g MHz", C.all_pass, C.n_fail, C.min_margin_mhz)];
+    sprintf("check: all_pass %d, failing %d, smallest margin %g MHz", C.all_pass, C.n_fail, C.min_margin_mhz)
+    sprintf("switch waves (%s): %d (%s radars); any time: %d of %d radars; rules %d (%d across agencies); " + ...
+        "forced pairs %d; clusters %d (largest %d); wave check: %d failing of %d pairs", ...
+        string(ifelse_phase(c.switch_waves_phase_order)), Sv.waves, strjoin(string(Sv.wave_sizes), ", "), ...
+        Sv.free_radars, Sv.radars_moving, Sv.rules, Sv.cross_agency_rules, Sv.forced_pairs, Sv.clusters, ...
+        Sv.largest_cluster, Cw.n_fail, Cw.n_checked)];
 if nc
     lim = nnz(m.nex & m.rmax > 0 & fin >= c.nc_clear_ref_mhz & fin - m.rmax < c.nc_clear_ref_mhz);
     prof = arrayfun(@(t) sprintf("%g: %d", t, nnz(m.atc & fin >= c.core_band_mhz(2) & fin < t & ~rel)), c.nc_guard_thresholds_mhz);
@@ -252,6 +286,14 @@ writelines(summary, fullfile(run_dir, "run_summary.txt"));
 if C.n_fail > 0
     error("retune:cpsatStep3", "The plan check found %d failing rows (%s).", C.n_fail, run_dir);
 end
+if Cw.n_fail > 0
+    error("retune:cpsatStep3", "The switch wave check found %d failing pairs (%s).", Cw.n_fail, run_dir);
+end
+end
+
+function t = ifelse_phase(on)
+% How the summary names the wave rule.
+if on, t = "lower steps first"; else, t = "mixed"; end
 end
 
 function k = top_level(R)

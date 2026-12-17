@@ -223,13 +223,11 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             % else stops with retune:cpsatSettings.
             testCase.verifyFalse(testCase.c.switch_waves_phase_order);
             f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
-            T = readtable(f, TextType="string");
-            T = [T; table("switch_waves_phase_order", "true", VariableNames=["setting", "value"])];
-            writetable(T, f);
+            L = readlines(f, EmptyLineRule="skip");
+            writelines([L; "switch_waves_phase_order,true"], f);
             c = read_cpsat_settings_rev1([], f);
             testCase.verifyTrue(c.switch_waves_phase_order);
-            T.value(end) = "maybe";
-            writetable(T, f);
+            writelines([L; "switch_waves_phase_order,maybe"], f);
             testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
         end
     end

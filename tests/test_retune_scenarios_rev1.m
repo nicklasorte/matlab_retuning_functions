@@ -184,6 +184,8 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
                 gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=out);
             S = readtable(sf, TextType="string");
             testCase.verifyEqual(S.scenario, ["S1"; "S2"; "S3"]);       % run order: looser first
+            testCase.verifyTrue(all(S.waves >= 1));    % switch waves reach the summary
+            testCase.verifyTrue(all(S.waves == cellfun(@(w) numel(split(string(w))), cellstr(string(S.wave_sizes)))));
             testCase.verifyEqual(S.core_cleared, [2; 2; 2]);
             testCase.verifyTrue(contains(S.neighbor_note(2), "nested"), S.neighbor_note(2));
             testCase.verifyGreaterThan(S.bounds_applied(2), 0);
