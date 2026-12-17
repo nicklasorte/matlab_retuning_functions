@@ -1,6 +1,6 @@
 name,url,ref,paths,purpose
-matlab_gmf_functions,https://github.com/nicklasorte/matlab_gmf_functions.git,88aedef,src;tests,"GMF reading, cleaning, and system naming (step 1); tests folder holds synthetic GMF records"
-matlab_retuning_linkbudget,https://github.com/nicklasorte/matlab_retuning_linkbudget.git,776be59,src,"Link budget code: step 1 radar table and site rules; step 2 loader, pair list, FDR type pairs, screen, path loss pieces, gain by type pair, required separation"
+matlab_gmf_functions,https://github.com/nicklasorte/matlab_gmf_functions.git,96304a9,src;tests,"GMF reading, cleaning, and system naming (step 1); tests folder holds synthetic GMF records"
+matlab_retuning_linkbudget,https://github.com/nicklasorte/matlab_retuning_linkbudget.git,c15249a,src,"Link budget code: step 1 radar table and site rules; step 2 loader, pair list, FDR type pairs, screen, path loss pieces, gain by type pair, required separation"
 matlab_itm,https://github.com/nicklasorte/matlab_itm.git,599d2d5,.,ITM v1.4 point-to-point and area modes; ITU-R P.452 N050 refractivity map
 FDR_itu_337,https://github.com/nicklasorte/FDR_itu_337.git,c28de28,src,ITU-R SM.337 frequency dependent rejection
 mutual_antenna_gain,https://github.com/nicklasorte/mutual_antenna_gain.git,f5aebed,.,"Mutual antenna gain: gain distribution tables, pair CDFs, radar antenna patterns"
