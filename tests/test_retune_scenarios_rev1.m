@@ -216,6 +216,22 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
                 neighbor_dir=fake), "retune:cpsatImpliedInfeasible");
         end
 
+        function idsSkipALooserToItsNearestChosenAncestor(testCase)
+            % Chain S1 <- S2 <- S3; ids S1 and S3. By hand: S2 isn't run, so
+            % S3 takes S1 (S2's own looser) as its neighbor; S1 has none.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,looser"; "S1,"; "S2,S1"; "S3,S2"], sc);
+            sf = retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ids=["S1", "S3"], ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o13"));
+            S = readtable(sf, TextType="string");
+            testCase.verifyEqual(S.scenario, ["S1"; "S3"]);
+            testCase.verifyEqual(fillmissing(S.looser, "constant", ""), [""; "S1"]);
+        end
+
         function looserMustExistWithoutCycles(testCase)
             f = testCase.files;
             sc = fullfile(testCase.tmp, "scen.csv");
