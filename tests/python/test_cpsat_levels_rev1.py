@@ -243,6 +243,25 @@ def test_infeasible_with_bounds_is_still_infeasible():
     assert 'no plan: INFEASIBLE' in err and 'contradicts' not in err, err
 
 
+
+def test_wrong_bound_with_no_time_left_is_not_infeasible():
+    # Red team 2026-12-17 RT-01. 200 movers with a planted plan meeting every
+    # row (feasible), 1 s, and a wrong goal 1 bound (n-1; every plan scores n).
+    # By hand: infeasible with the bound; the re-solve without it may not
+    # finish in the time left. The run must not report INFEASIBLE (scenarios
+    # would cache it and imply it to tighter ones): either "contradicts" or a
+    # no-plan status that isn't INFEASIBLE.
+    import random
+    rng = random.Random(7)
+    n = 200
+    R = [dict(record_id='r%d' % k, group='G%d' % k, step=1, current_freq_mhz=200, cand_lo_mhz=0, cand_hi_mhz=60,
+              w_move=1, must_move=1) for k in range(n)]
+    P = [rng.randint(0, 60) for _ in range(n)]
+    E = [('r%d' % a, 'r%d' % b, r) for a in range(n) for b in range(a + 1, n)
+         for r in [rng.choice([2, 3, 4, 5, 6])] if rng.random() < 0.3 and abs(P[a] - P[b]) >= r]
+    err, _ = run(R, E, mode='any', seconds=1, bounds=[(1, n - 1, n - 1)], fail=True)
+    assert 'contradicts' in err or ('INFEASIBLE' not in err), err[-300:]
+
 if __name__ == '__main__':
     fails = 0
     for k, v in list(globals().items()):
