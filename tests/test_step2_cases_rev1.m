@@ -211,6 +211,27 @@ classdef test_step2_cases_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(fileread(fullfile(out, "radar_systems_rev1.csv")), fileread(fullfile(src, "radar_systems_rev1.csv")));
         end
 
+        function screenCaseConfigLowersTheFloor(testCase)
+            % A screen case at -10 dB below a -6 dB floor: its config copy
+            % sets in_floor_db to -10 so the config loads; a criterion case
+            % keeps -6. By hand: screen -> "-10"; criterion -> "-6".
+            src = fullfile(testCase.folder, "cfg"); mkdir(src);
+            writelines(["tx_type,rx_type,mac_percentile_pct,in_db,in_kind,source,verify_flag"; ...
+                "ASR-9,WSR-88D,99,10,single-entry,s,v"], fullfile(src, "pair_inputs_rev1.csv"));
+            writelines(["setting,value,unit,source"; "itm_reliability_pct,20,percent,s"; "in_floor_db,-6,dB,s"], ...
+                fullfile(src, "run_settings_rev1.csv"));
+            c = table("m10", 20, 99, -10, "screen", VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db", "purpose"]);
+            out = fullfile(testCase.folder, "case_screen");
+            write_case_config_rev1([], src, out, c);
+            r = readtable(fullfile(out, "run_settings_rev1.csv"), TextType="string", Delimiter=",");
+            testCase.verifyEqual(string(r.value(r.setting == "in_floor_db")), "-10");
+            c.purpose = "criterion"; c.in_db = -6;
+            out = fullfile(testCase.folder, "case_crit");
+            write_case_config_rev1([], src, out, c);
+            r = readtable(fullfile(out, "run_settings_rev1.csv"), TextType="string", Delimiter=",");
+            testCase.verifyEqual(string(r.value(r.setting == "in_floor_db")), "-6");
+        end
+
         function blankInDbKeepsPairInputs(testCase)
             src = fullfile(testCase.folder, "cfg"); mkdir(src);
             writelines(["tx_type,rx_type,mac_percentile_pct,in_db,in_kind,source,verify_flag"; ...
