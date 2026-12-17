@@ -165,6 +165,65 @@ classdef test_switch_waves_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(W.switch_wave, [3; 2; 1]);
         end
 
+
+        function nothingMovingOrNoRows(testCase)
+            % Empty plan, plan with nothing moving, and no rows: no waves,
+            % no rules; every moving radar in wave 1 when there are no rows.
+            P = test_switch_waves_rev1.plan(strings(1, 0), zeros(1, 0), zeros(1, 0));
+            E0 = test_switch_waves_rev1.rows(strings(0, 1), strings(0, 1), zeros(0, 1));
+            [W, S] = switch_waves_rev1([], P, E0);
+            testCase.verifyEqual(height(W), 0);
+            testCase.verifyEqual([S.waves, S.rules, S.radars_moving], [0 0 0]);
+            P = test_switch_waves_rev1.plan(["a" "b"], [10 20], [10 20]);
+            [W, S] = switch_waves_rev1([], P, E0);
+            testCase.verifyTrue(all(isnan(W.switch_wave)));
+            testCase.verifyEqual(S.waves, 0);
+            P = test_switch_waves_rev1.plan(["a" "b"], [10 20], [20 10]);
+            [W, S] = switch_waves_rev1([], P, E0);
+            testCase.verifyEqual(W.switch_wave, [1; 1]);
+            testCase.verifyEqual(S.free_radars, 2);
+        end
+
+        function offGridFrequencies(testCase)
+            % a 10 -> 50.5, b 45 -> 90, r 5.5: a's new 50.5 is 5.5 from b's
+            % current 45, not less: no rule. r 5.6: b first.
+            P = test_switch_waves_rev1.plan(["a" "b"], [10 45], [50.5 90]);
+            W = switch_waves_rev1([], P, test_switch_waves_rev1.rows("a", "b", 5.5));
+            testCase.verifyEqual(W.switch_wave, [1; 1]);
+            W = switch_waves_rev1([], P, test_switch_waves_rev1.rows("a", "b", 5.6));
+            testCase.verifyEqual(W.switch_wave, [2; 1]);
+        end
+
+        function phaseOrderStopsOnABackwardRule(testCase)
+            % x (step 1) 10 -> 20, y (step 2) 20 -> 80, row 5: x's new sits
+            % on y's current, so y must go first: a step-2 radar before a
+            % step-1 radar. With phase_order: retune:switchWaves.
+            P = test_switch_waves_rev1.plan(["x" "y"], [10 20], [20 80], step=[1 2]);
+            testCase.verifyError(@() switch_waves_rev1([], P, test_switch_waves_rev1.rows("x", "y", 5), phase_order=true), ...
+                "retune:switchWaves");
+        end
+
+        function checkCatchesMissingSplitAndOutOfPhaseWaves(testCase)
+            % Red team 2026-12-17 RT-05. A moving record with a NaN wave, a
+            % wave of 0, records of one radar in two waves, and (with
+            % phase_order) a step-2 radar before a step-1 radar each fail.
+            [P, E] = test_switch_waves_rev1.diamond();
+            W = switch_waves_rev1([], P, E);
+            Wn = W; Wn.switch_wave(4) = NaN;
+            testCase.verifyGreaterThanOrEqual(check_switch_waves_rev1([], P, E, Wn).n_fail, 1);
+            Wz = W; Wz.switch_wave(:) = Wz.switch_wave - 1;
+            testCase.verifyGreaterThanOrEqual(check_switch_waves_rev1([], P, E, Wz).n_fail, 1);
+            P2 = test_switch_waves_rev1.plan(["r1" "r2" "z"], [10 50 300], [20 60 400], group=["g" "g" "z"]);
+            E2 = test_switch_waves_rev1.rows(strings(0, 1), strings(0, 1), zeros(0, 1));
+            W2 = switch_waves_rev1([], P2, E2); W2.switch_wave(2) = 2;
+            testCase.verifyEqual(check_switch_waves_rev1([], P2, E2, W2).n_fail, 1);
+            P3 = test_switch_waves_rev1.plan(["x" "y"], [100 500], [150 550], step=[1 2]);
+            E3 = test_switch_waves_rev1.rows("x", "y", 5);
+            W3 = switch_waves_rev1([], P3, E3); W3.switch_wave = [2; 1];
+            testCase.verifyEqual(check_switch_waves_rev1([], P3, E3, W3).n_fail, 0);
+            testCase.verifyEqual(check_switch_waves_rev1([], P3, E3, W3, phase_order=true).n_fail, 1);
+        end
+
         function checkPassesTheLayering(testCase)
             [P, E] = test_switch_waves_rev1.diamond();
             W = switch_waves_rev1([], P, E);
