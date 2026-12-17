@@ -68,7 +68,7 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
                 "S3,g,case c1,c1,,,,,test"
                 "S4,g,narrow NEXRAD band,,,,,2800-2850,test"], sc);
             f = testCase.files;
-            cases = table("c1", string(f.lb_c1), "", VariableNames=["case_id", "lb_file", "eval_file"]);
+            cases = table("c1", string(f.lb_c1), "", "criterion", VariableNames=["case_id", "lb_file", "eval_file", "purpose"]);
             out = fullfile(testCase.tmp, "out");
             run = @() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, case_files=cases, ...
                 gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=out);
@@ -130,6 +130,40 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, case_files=cases, ...
                 gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o5")), ...
                 "retune:scenarios");
+        end
+
+        function caseListNeedsPurpose(testCase)
+            % Red team 2026-12-17 RT-02: a scenario lb_case with a case list
+            % that has no purpose column stops (the screen-case guard can't
+            % run without it).
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,lb_case"; "S1,c1"], sc);
+            cases = table("c1", string(f.lb_c1), "", VariableNames=["case_id", "lb_file", "eval_file"]);
+            testCase.verifyError(@() retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, case_files=cases, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o6")), ...
+                "retune:scenarios");
+        end
+
+        function summaryCountsEveryAtcBelowEachEdge(testCase)
+            % Red team RT-03: atc_below_<t> counts every ATC record below t,
+            % including any left in 2700-2800 MHz. Checked on S1 of the
+            % fixture: recount from its plan.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario"; "S1"], sc);
+            sf = retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, gmf_file=f.gmf, ...
+                settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, "o7"));
+            S = readtable(sf, TextType="string");
+            [~, rid] = fileparts(S.run_dir);
+            P = readtable(fullfile(S.run_dir, "plan_" + rid + ".csv"), TextType="string");
+            mv = P.new_freq_mhz ~= P.current_freq_mhz & P.released == 0;
+            fin = P.current_freq_mhz; fin(mv) = P.new_freq_mhz(mv);
+            atc = P.family == "ATC" & P.released == 0;
+            testCase.verifyEqual(S.atc_below_2810, nnz(atc & fin < 2810));
         end
 
         function pipelineSettingRunScenarios(testCase)

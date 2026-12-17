@@ -24,12 +24,14 @@ classdef test_cpsat_margin_rev1 < matlab.unittest.TestCase
     methods (Test)
         function rowsPickPairsAtZeroThatTheStricterListFlags(testCase)
             % P: A1, A2 (one radar), B1 movers (ATC); N1 mover (NEXRAD);
-            % F1 (ATC) and F2 (NEXRAD) don't move. E: A1-B1 20 MHz (hard).
+            % F1 (ATC) and F2 (NEXRAD) at step 0 here. E: A1-B1 20 MHz.
             % Stricter list (calculated): A1-B1 30 (hard row: out),
             % A1-N1 5 and N1-A1 0 (margin, stage B, calc 5), B1-F1 NaN
-            % (margin, stage A, calc NaN), F1-F2 3 (both fixed: F, gap
-            % |2850 - 2990| = 140), A1-A2 4 (one radar: out), B1-N1 0
-            % and N1-B1 0 (not flagged).
+            % (margin, stage A, calc NaN), F1-F2 3 (margin, stage B,
+            % calc 3: step 0 in P doesn't mean the records can't move, since
+            % the waterfall and stage A make movers later; red team
+            % 2026-12-17 RT-01), A1-A2 4 (one radar: out), B1-N1 0 and
+            % N1-B1 0 (not flagged).
             P = table(["A1"; "A2"; "B1"; "N1"; "F1"; "F2"], ["ATC"; "ATC"; "ATC"; "NEXRAD"; "ATC"; "NEXRAD"], ...
                 [1; 1; 2; 3; 4; 5], [2; 2; 2; 1; 0; 0], [2710; 2750; 2780; 2760; 2850; 2990], ...
                 VariableNames=["radar_id", "family", "radar_group", "step", "current_freq_mhz"]);
@@ -37,15 +39,13 @@ classdef test_cpsat_margin_rev1 < matlab.unittest.TestCase
             f = fullfile(testCase.tmp, "ev.csv");
             writetable(table(["A1"; "A1"; "N1"; "B1"; "F1"; "A1"; "B1"; "N1"], ["B1"; "N1"; "A1"; "F1"; "F2"; "A2"; "N1"; "B1"], ...
                 [30; 5; 0; NaN; 3; 4; 0; 0], VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz"]), f);
-            [M, F] = cpsat_margin_rows_rev1([], P, E, f, 1, 1, "NEXRAD");
+            M = cpsat_margin_rows_rev1([], P, E, f, 1, 1, "NEXRAD");
             M = sortrows(M, "a");
-            testCase.verifyEqual(M.a, ["A1"; "B1"]);
-            testCase.verifyEqual(M.b, ["N1"; "F1"]);
-            testCase.verifyEqual(M.stage, ["B"; "A"]);
-            testCase.verifyEqual(M.calc_mhz, [5; NaN]);
-            testCase.verifyEqual(M.soft_mhz, [1; 1]);
-            testCase.verifyEqual([F.a F.b], ["F1" "F2"]);
-            testCase.verifyEqual(F.gap_mhz, 140);
+            testCase.verifyEqual(M.a, ["A1"; "B1"; "F1"]);
+            testCase.verifyEqual(M.b, ["N1"; "F1"; "F2"]);
+            testCase.verifyEqual(M.stage, ["B"; "A"; "B"]);
+            testCase.verifyEqual(M.calc_mhz, [5; NaN; 3]);
+            testCase.verifyEqual(M.soft_mhz, [1; 1; 1]);
         end
 
         function missingListStops(testCase)
