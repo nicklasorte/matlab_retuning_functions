@@ -41,6 +41,7 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %   nexrad_mean_mhz, nexrad_max_mhz, nexrad_above (NEXRAD above
 %   nexrad_top_mhz: nc_keep_at_or_below_mhz, else nexrad_soft_top_mhz),
 %   check_failing, margin_pairs, margin_met, cpsat_status, atc_below_<t>
+%   (every ATC record ending below t, any left in the core band included)
 %   for each guard band threshold of the first scenario, seconds,
 %   run_dir, source).
 %
@@ -53,7 +54,7 @@ arguments
     opts.scenarios_file (1, 1) string
     opts.cpsat_file (1, 1) string
     opts.lb_file (1, 1) string
-    opts.case_files table = table(strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["case_id", "lb_file", "eval_file"])
+    opts.case_files table = table(strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["case_id", "lb_file", "eval_file", "purpose"])
     opts.margin_eval_file (1, 1) string = ""
     opts.gmf_file (1, 1) string
     opts.states (1, :) string = string.empty
@@ -127,7 +128,10 @@ for k = 1:n
         if ~isscalar(j)
             error("retune:scenarios", "Scenario %s: link budget case %s isn't in the case list once.", id, lc);
         end
-        if ismember("purpose", string(opts.case_files.Properties.VariableNames)) && opts.case_files.purpose(j) == "screen"
+        if ~ismember("purpose", string(opts.case_files.Properties.VariableNames))
+            error("retune:scenarios", "Scenario %s: the case list needs a purpose column (criterion or screen).", id);
+        end
+        if opts.case_files.purpose(j) == "screen"
             error("retune:scenarios", "Scenario %s: case %s is a screen case (margin pairs only); it can't be planned against.", id, lc);
         end
         lbf = opts.case_files.lb_file(j);
@@ -234,7 +238,7 @@ if run_dir ~= ""
         vals.records_moved = nnz(mv);
         vals.nexrad_mean_mhz = mean(fin(nex)); vals.nexrad_max_mhz = max(fin(nex));
         vals.nexrad_above = nnz(nex & fin > top);
-        atc_below = arrayfun(@(t) nnz(atc & fin >= c.core_band_mhz(2) & fin < t), thr);
+        atc_below = arrayfun(@(t) nnz(atc & fin < t), thr);    % every ATC below the edge (red team RT-03)
     end
     tf = fullfile(run_dir, "run_summary.txt");
     if isfile(tf)

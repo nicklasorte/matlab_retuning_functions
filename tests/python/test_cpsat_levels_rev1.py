@@ -181,8 +181,7 @@ def test_soft_phased_same_step_needs_both_clear():
 
 def test_status_name_for_a_failed_level():
     # A level that finds no plan in its time (UNKNOWN) is reported by name;
-    # rev32 scenarios TWO_FREQ and KEEP_UPPER stopped on
-    # CpSolverStatus.Name, which ortools 9.15 doesn't have.
+    # CpSolverStatus.Name isn't in ortools 9.15.
     import importlib.util
     from ortools.sat.python import cp_model
     spec = importlib.util.spec_from_file_location('cps', SOLVER)
