@@ -215,12 +215,13 @@ def test_bounds_from_a_looser_problem_keep_the_answer():
     assert st['bounds_applied'] == [3, 4], st
 
 
-def test_bound_below_the_optimum_stops():
-    # Level 4's best is -10; an upper bound of -11 can't come from a looser
-    # problem. The solver finds the problem infeasible under the bound,
-    # feasible without it, and stops: the nesting check let a wrong bound
-    # through.
-    err, _ = run(LEVELS, [], bounds=[(3, 0, 0), (4, -11, -10)], fail=True)
+def test_bound_no_plan_can_meet_stops():
+    # Level 4 runs from -20 (a at 2830) to -10 (a at 2820) once level 3 holds
+    # a at 2820 or above. An upper bound of -1000 can't come from a looser
+    # problem: infeasible under the bound, feasible without it, so the run
+    # stops. (A wrong bound between -20 and -10 would cap the answer without
+    # an error; the MATLAB nesting check is what keeps such bounds out.)
+    err, _ = run(LEVELS, [], bounds=[(3, 0, 0), (4, -1000, -10)], fail=True)
     assert 'contradicts' in err, err
 
 
