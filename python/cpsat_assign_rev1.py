@@ -45,9 +45,13 @@ soft_rows.csv (optional): a, b, soft_mhz, w_soft, level. A soft pair is
   record's new frequency within soft_mhz of the other moved record's
   current frequency makes that record's radar switch first); in mode
   "any", a moved record's new frequency also clears the other mover's
-  current frequency. Each met pair earns w_soft at goal level `level`
-  (at least 3). A pair with a released record counts as met. Modes
-  "sequenced" and "phased" don't take soft rows.
+  current frequency, except a lower step's current frequency for a
+  higher-step record. Mode "phased" uses the "any" rule: steps switch in
+  order, and inside a step each new frequency clears the other mover's
+  current frequency (no order is planned for soft pairs, so a met pair
+  never adds a switch precedence). Each met pair earns w_soft at goal
+  level `level` (at least 3). A pair with a released record counts as
+  met. Mode "sequenced" doesn't take soft rows.
 rows.csv columns: a, b, required_mhz (one row per record pair; the larger
   value is used when a pair appears twice; finite and at least 0).
 
@@ -165,8 +169,8 @@ def main():
 
     soft = []
     if soft_f:
-        if mode not in ('any', 'ordered'):
-            sys.exit('soft rows need mode any or ordered')
+        if mode not in ('any', 'ordered', 'phased'):
+            sys.exit('soft rows need mode any, ordered, or phased')
         for e in csv.DictReader(open(soft_f)):
             a, b = e['a'], e['b']
             sm, ws, lv = num(e['soft_mhz']), num(e['w_soft']), num(e['level'])
@@ -429,7 +433,7 @@ def main():
                 # q_ moved while p_ hasn't switched: q_'s new frequency within
                 # sm of p_'s current one
                 lo_c, hi_c = clear_limits(cur[p_], sm)
-                if mode == 'any':
+                if mode in ('any', 'phased'):
                     if step[p_] < step[q_]:
                         continue    # p_'s step has finished (the hard rule's exception)
                     zz = m.NewBoolVar('')

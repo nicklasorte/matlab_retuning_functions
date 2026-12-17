@@ -146,6 +146,39 @@ def test_short_half_mhz_rounds_up():
         assert out['a']['moved'] == '0' and st['levels'][0]['objective'] == want, (c, st)
 
 
+def test_soft_phased_higher_step_skips_lower_current():
+    # Mode phased: y (step 1) switches before x (step 2). y moves 2850 ->
+    # 2800 (clears x's current 2700). x moves 2700 -> 2850, y's old channel,
+    # after y has switched: allowed. End gap 50 MHz: met, objective 1.
+    R = [rec('x', 'X', 2, 2700, 2850, 2850, w_move=1000, must_move=1),
+         rec('y', 'Y', 1, 2850, 2800, 2800, w_move=1000, must_move=1)]
+    out, st = run(R, [], mode='phased', soft=[('x', 'y', 1, 1, 3)])
+    assert out['x']['moved'] == '1' and out['y']['moved'] == '1', out
+    assert st['levels'][0]['objective'] == 1, st
+
+
+def test_soft_phased_lower_step_clears_higher_current():
+    # Mode phased: y (step 1) moves to 2800, x's current channel, while x
+    # (step 2) is still on it: not met during the switch, objective 0.
+    R = [rec('x', 'X', 2, 2800, 2850, 2850, w_move=1000, must_move=1),
+         rec('y', 'Y', 1, 2700, 2800, 2800, w_move=1000, must_move=1)]
+    out, st = run(R, [], mode='phased', soft=[('x', 'y', 1, 1, 3)])
+    assert out['x']['moved'] == '1' and out['y']['moved'] == '1', out
+    assert st['levels'][0]['objective'] == 0, st
+
+
+def test_soft_phased_same_step_needs_both_clear():
+    # Mode phased, both in step 1: x 2800 -> 2810 lands on y's current 2810
+    # and y 2810 -> 2830. Inside one step the soft rule asks each new
+    # frequency to clear the other's current (no order is planned for soft
+    # pairs), so the pair is not met: objective 0. The hard plan stands.
+    R = [rec('x', 'X', 1, 2800, 2810, 2810, w_move=1000, must_move=1),
+         rec('y', 'Y', 1, 2810, 2830, 2830, w_move=1000, must_move=1)]
+    out, st = run(R, [], mode='phased', soft=[('x', 'y', 1, 1, 3)])
+    assert out['x']['moved'] == '1' and out['y']['moved'] == '1', out
+    assert st['levels'][0]['objective'] == 0, st
+
+
 if __name__ == '__main__':
     fails = 0
     for k, v in list(globals().items()):

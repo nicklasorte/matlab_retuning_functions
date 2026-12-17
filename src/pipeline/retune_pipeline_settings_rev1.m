@@ -56,6 +56,10 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     near_agency_km          step 1 stops on two records of one family
 %                             from different agencies closer than this, km,
 %                             at least 0 (absent: 0, no check)
+%     run_scenarios           true or false: after the link budget, solve
+%                             every row of the inputs sheet scenarios with
+%                             CP-SAT (retune_scenarios_rev1; step3/
+%                             scenarios/) (absent: false)
 %
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
@@ -132,6 +136,14 @@ if any(T.setting == "step3_engine")
     if ~ismember(s.step3_engine, ["exact", "cpsat"])
         error("retune:pipelineSettings", "step3_engine must be exact or cpsat (got %s).", s.step3_engine);
     end
+end
+s.run_scenarios = false;
+if any(T.setting == "run_scenarios")
+    v = lower(strtrim(get("run_scenarios")));
+    if ~ismember(v, ["true", "false"])
+        error("retune:pipelineSettings", "run_scenarios must be true or false (got %s).", v);
+    end
+    s.run_scenarios = v == "true";
 end
 s.near_agency_km = 0;
 if any(T.setting == "near_agency_km")

@@ -39,7 +39,9 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   separation of the two records; also when
 %                                   absent) or radar (also cap at today's
 %                                   smallest separation between any records
-%                                   of the two radars)
+%                                   of the two radars), or radar_kept (as
+%                                   radar, skipping pairs of two retired
+%                                   records)
 %     baseline                      standard (the one solve above; also when
 %                                   the row is absent) or
 %                                   nexrad_clear_single_move: stage A plans
@@ -58,6 +60,21 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   frequency NEXRAD are pushed toward
 %     nc_keep_at_or_below_mhz       stage B: most NEXRAD at or below this first
 %     nc_stage_b_mode               stage B mode (phased, ordered, ...)
+%   Optional best-effort margin (cpsat_margin_rows_rev1)
+%     margin_mhz                    0 (off; also when absent) or the margin
+%                                   in MHz for pairs at 0 MHz that a
+%                                   stricter link budget flags
+%     margin_case                   required when margin_mhz > 0: the link
+%                                   budget case (link_budget_cases sheet)
+%                                   that flags the pairs
+%     margin_w                      weight per met pair (default 1)
+%     margin_rank                   last (default: after every other goal)
+%                                   or before_floor (nexrad_clear_single_move
+%                                   stage B: before pushing NEXRAD toward
+%                                   nc_floor_mhz)
+%     no_working_separation_mhz     separation for a row the link budget
+%                                   found unsolvable, used only by a scenario
+%                                   with its own ceiling (retune_scenarios_rev1)
 %
 %   Errors: retune:cpsatSettings (missing or bad value).
 %
@@ -123,8 +140,34 @@ c.gmf_cap = "record";
 if any(strtrim(T.setting) == "gmf_cap")
     c.gmf_cap = get("gmf_cap");
 end
-if ~ismember(c.gmf_cap, ["record", "radar"])
-    error("retune:cpsatSettings", "gmf_cap must be record or radar (got %s).", c.gmf_cap);
+if ~ismember(c.gmf_cap, ["record", "radar", "radar_kept"])
+    error("retune:cpsatSettings", "gmf_cap must be record, radar, or radar_kept (got %s).", c.gmf_cap);
+end
+c.margin_mhz = 0; c.margin_case = ""; c.margin_w = 1; c.margin_rank = "last";
+if any(strtrim(T.setting) == "margin_mhz")
+    c.margin_mhz = str2double(get("margin_mhz"));
+end
+if ~isfinite(c.margin_mhz) || c.margin_mhz < 0
+    error("retune:cpsatSettings", "margin_mhz must be a number at least 0.");
+end
+if c.margin_mhz > 0
+    c.margin_case = get("margin_case");
+    if any(strtrim(T.setting) == "margin_w")
+        c.margin_w = str2double(get("margin_w"));
+    end
+    if ~isfinite(c.margin_w) || c.margin_w <= 0
+        error("retune:cpsatSettings", "margin_w must be a number above 0.");
+    end
+    if any(strtrim(T.setting) == "margin_rank")
+        c.margin_rank = get("margin_rank");
+    end
+    if ~ismember(c.margin_rank, ["last", "before_floor"])
+        error("retune:cpsatSettings", "margin_rank must be last or before_floor (got %s).", c.margin_rank);
+    end
+end
+c.no_working_separation_mhz = NaN;
+if any(strtrim(T.setting) == "no_working_separation_mhz")
+    c.no_working_separation_mhz = str2double(get("no_working_separation_mhz"));
 end
 c.baseline = "standard";
 if any(strtrim(T.setting) == "baseline")

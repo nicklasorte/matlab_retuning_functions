@@ -20,6 +20,11 @@ function out = retune_pipeline_rev1(app, opts)
 %        stage 2g evaluates every case (I/N, mutual antenna gain
 %        percentile, ITM reliability) from one terrain run
 %        (retune_step2_cases_rev1; step2/cases/<case_id>/).
+%     2s. With pipeline setting run_scenarios = true, every row of the
+%        inputs sheet scenarios is solved with CP-SAT after the link budget
+%        (retune_scenarios_rev1; step3/scenarios/<scenario>/ and
+%        step3/scenarios/scenarios_summary.csv), on the baseline link
+%        budget or a stage 2g case. This runs even with stop_after_step = 2.
 %     3. Plans: step1_phase then step2_phase, solved together
 %        (retune_step3_staged_rev1; exact search, GA fallback). If radars
 %        stay stuck, the blockers that would free them
@@ -169,6 +174,12 @@ if ismember("gmf_height_overrides", sheetnames(opts.inputs_xlsx))
     unpack_workbook_rev1([], opts.inputs_xlsx, d0, "gmf_height_overrides", "gmf_height_overrides_rev1.csv");
     heights_csv = fullfile(d0, "gmf_height_overrides_rev1.csv");
 end
+% Optional sheet: scenarios (pipeline setting run_scenarios = true).
+scen_csv = "";
+if ismember("scenarios", sheetnames(opts.inputs_xlsx))
+    unpack_workbook_rev1([], opts.inputs_xlsx, d0, "scenarios", "scenarios_rev1.csv");
+    scen_csv = fullfile(d0, "scenarios_rev1.csv");
+end
 % Optional sheet: CP-SAT step 3 settings (pipeline setting step3_engine = cpsat).
 cpsat_csv = "";
 if ismember("cpsat_settings", sheetnames(opts.inputs_xlsx))
@@ -185,7 +196,15 @@ if ps.step3_engine == "cpsat"
     if cpsat_csv == ""
         error("retune:inputsWorkbook", "step3_engine is cpsat but the inputs workbook %s has no cpsat_settings sheet.", opts.inputs_xlsx);
     end
-    read_cpsat_settings_rev1([], cpsat_csv);    % stop now on a bad sheet, not after step 2
+    cps = read_cpsat_settings_rev1([], cpsat_csv);    % stop now on a bad sheet, not after step 2
+    if cps.margin_mhz > 0 && ~ismember(cps.margin_case, case_ids(cases_csv))
+        error("retune:inputsWorkbook", "margin_case %s isn't a case_id of the link_budget_cases sheet.", cps.margin_case);
+    end
+end
+if ps.run_scenarios
+    if scen_csv == "" || ps.step3_engine ~= "cpsat"
+        error("retune:inputsWorkbook", "run_scenarios needs step3_engine = cpsat and a scenarios sheet.");
+    end
 end
 % Check the step 3 settings now, so an inputs workbook older than this code
 % stops the run here, not after hours of path loss.
@@ -330,6 +349,31 @@ if cases_csv ~= ""
         fullfile(d2, "cases", "cases_summary.csv"));
 end
 
+% Case link budgets (stage 2g) by case_id, for scenarios and the margin.
+case_files = table(strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["case_id", "lb_file", "eval_file"]);
+if cases_csv ~= ""
+    ids_c = case_ids(cases_csv);
+    lbc = fullfile(d2, "cases", ids_c, "link_budget_" + tag + "_case_" + ids_c + "_" + variant + cap + ".csv");
+    case_files = table(ids_c, lbc, replace(lbc, ".csv", "_evaluated.csv"), VariableNames=case_files.Properties.VariableNames);
+end
+margin_eval = "";
+if ps.step3_engine == "cpsat" && cps.margin_mhz > 0
+    margin_eval = case_files.eval_file(case_files.case_id == cps.margin_case);
+end
+
+% Step 2s: every scenario of the scenarios sheet (setting run_scenarios).
+if ps.run_scenarios
+    d3s = fullfile(d3, "scenarios");
+    if ~isfolder(d3s), mkdir(d3s); end
+    vs = struct(scenarios_file=scen_csv, cpsat_file=cpsat_csv, lb_file=lb, case_files=case_files, ...
+        margin_eval_file=margin_eval, gmf_file=clean, states=states, settings_file=ga_settings, ...
+        step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3s, lb_label=rel(lb));
+    hs = in_hash(work, [lb; scen_csv; cpsat_csv; clean; ga_settings; case_files.lb_file; case_files.eval_file; pins; ...
+        code("retune_scenarios_rev1"); code("retune_step3_cpsat_rev1")], struct(states=states));
+    stage(app, work, "2s_scenarios", hs, d3s, opts.force, @() call_plain(@retune_scenarios_rev1, vs), ...
+        fullfile(d3s, "scenarios_summary.csv"));
+end
+
 if ps.stop_after_step == 2
     % Setting stop_after_step = 2: the link budget (and baseline) only.
     lines = ["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; stopped after step 2 (setting stop_after_step); pipeline code " + ...
@@ -348,7 +392,8 @@ if isempty(b_lo) || isempty(b_hi) || isnan(b_lo) || isnan(b_hi)
     error("retune:pipeline", "The GA settings have no band for phase %s.", ps.step1_phase);
 end
 h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
-    cpsat_csv(cpsat_csv ~= ""); code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], struct(states=states));
+    cpsat_csv(cpsat_csv ~= ""); margin_eval(margin_eval ~= ""); code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], ...
+    struct(states=states));
 m3 = fullfile(rev_dir, "stage_3_plans.csv");
 if ~opts.force && stage_up_to_date_rev1([], m3, h3)
     retune_say_rev1(app, "Step 3_plans: inputs unchanged, skipped");
@@ -358,7 +403,8 @@ elseif ps.step3_engine == "cpsat"
     t3 = tic;
     retune_say_rev1(app, "Step 3: CP-SAT plan");
     run_dir = retune_step3_cpsat_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
-        cpsat_file=cpsat_csv, step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3, lb_label=rel(lb));
+        cpsat_file=cpsat_csv, step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3, lb_label=rel(lb), ...
+        margin_eval_file=margin_eval);
     final = run_name(run_dir);
     outs = string(fullfile(run_dir, {dir(fullfile(run_dir, "*.csv")).name}))';
     stage_record_rev1([], m3, h3, rel(outs));
@@ -441,6 +487,29 @@ retune_say_rev1(app, "Done in " + took(toc(t_total)) + ". Final plan: " + rel(fd
 end
 
 % ---- local helpers ---------------------------------------------------------------
+
+function call_plain(fn, v)
+% Call a function with the struct fields as name-value arguments (headless).
+args = namedargs2cell(v);
+fn([], args{:});
+end
+
+function ids = case_ids(cases_csv)
+% case_id column of the link_budget_cases sheet ("" when there is none).
+ids = strings(0, 1);
+if cases_csv ~= ""
+    T = read_ga_settings_like(cases_csv);
+    ids = strtrim(T.case_id);
+end
+end
+
+function T = read_ga_settings_like(f)
+io = detectImportOptions(f, Delimiter=",", VariableNamingRule="preserve");
+io.VariableNamesLine = 1;
+io.DataLines = [2 Inf];
+io = setvartype(io, "string");
+T = readtable(f, io);
+end
 
 function call(fn, app, env, v) %#ok<INUSL> app only for progress lines
 % Call a step function with the struct fields as name-value arguments.

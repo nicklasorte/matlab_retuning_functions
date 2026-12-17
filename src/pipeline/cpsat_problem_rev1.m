@@ -23,10 +23,14 @@ function [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga_settings, c, step1_p
 %     row's requirement is the smaller of its link budget value and today's
 %     smallest separation between any records of the two radars, retired
 %     records included (rows within one radar keep their value).
+%     c.gmf_cap = "radar_kept": the same, but a record pair that is both
+%     retired doesn't count (red team 2026-12-16 RT-01 sensitivity case).
 %
 %   P  table: radar_id, radar_type, family, radar_group, step (1, 2, or 0
 %      for records that don't move), mover, current_freq_mhz
-%   E  table: tx, rx, required_mhz (one row per directed pair)
+%   E  table: tx, rx, required_mhz (one row per directed pair),
+%      required_lb_mhz (the link budget's value before the radar cap),
+%      radar_capped (true where the radar cap lowered the row)
 %   info  struct: n_nex_added, n_atc_added, n_retired, n_stay, n_radar_capped
 %
 %   Built-ins: unique, ismember, setdiff (per-radar pick rule; splitapply
@@ -55,26 +59,8 @@ add = step0 == 0 & nex & cur >= c.add_nexrad_band_mhz(1) & cur < c.add_nexrad_ba
 step0(add) = 1;
 info = struct(n_nex_added=nnz(add), n_atc_added=0, n_retired=0, n_stay=0, n_radar_capped=0);
 ids = string(R2.radar_id);
-if isfield(c, "gmf_cap") && c.gmf_cap == "radar"
-    % Today's smallest separation between the two radars, over all their
-    % records (built-ins: abs, min with "all" on implicit expansion; pdist2
-    % considered, but it needs the Statistics toolbox).
-    [~, it] = ismember(string(edges.tx), ids);
-    [~, ir] = ismember(string(edges.rx), ids);
-    req = double(edges.required_mhz);
-    capped = false(height(edges), 1);
-    for q = find(it > 0 & ir > 0)'
-        ga = grp(it(q)); gb = grp(ir(q));
-        if ga == gb, continue, end
-        d = min(abs(cur(grp == ga) - cur(grp == gb)'), [], "all");
-        if d < req(q)
-            req(q) = d;
-            capped(q) = true;
-        end
-    end
-    edges.required_mhz = req;
-    edges.radar_capped = capped;
-end
+grp0 = grp;    % radars before retired records get groups of their own
+retire = false(height(R2), 1);
 if c.move_all_atc
     adda = step0 == 0 & atc;
     step0(adda) = 2;
@@ -126,11 +112,37 @@ if c.single_freq_atc
         edges = edges(~(ismember(string(edges.tx), ids(retire)) | ismember(string(edges.rx), ids(retire))), :);
     end
 end
+edges.required_lb_mhz = double(edges.required_mhz);    % the link budget's value (red team RT-02)
+edges.radar_capped = false(height(edges), 1);
+if isfield(c, "gmf_cap") && ismember(c.gmf_cap, ["radar", "radar_kept"])
+    % Today's smallest separation between the two radars, over all their
+    % records (retired included); radar_kept skips record pairs that are
+    % both retired (red team 2026-12-16 RT-01). Built-ins: abs, min with
+    % "all" on implicit expansion; pdist2 considered, but it needs the
+    % Statistics toolbox.
+    [~, it] = ismember(string(edges.tx), ids);
+    [~, ir] = ismember(string(edges.rx), ids);
+    req = double(edges.required_mhz);
+    for q = find(it > 0 & ir > 0)'
+        ga = grp0(it(q)); gb = grp0(ir(q));
+        if ga == gb, continue, end
+        ia = find(grp0 == ga); ib = find(grp0 == gb);
+        d = abs(cur(ia) - cur(ib)');
+        if c.gmf_cap == "radar_kept"
+            d(retire(ia) & retire(ib)') = Inf;
+        end
+        d = min(d, [], "all");
+        if d < req(q)
+            req(q) = d;
+            edges.radar_capped(q) = true;
+        end
+    end
+    edges.required_mhz = req;
+end
 P = table(ids, string(R2.radar_type), fam, grp, step0, double(step0 > 0), cur, ...
     VariableNames=["radar_id", "radar_type", "family", "radar_group", "step", "mover", "current_freq_mhz"]);
 P = P(keep_rec, :);
-E = table(string(edges.tx), string(edges.rx), double(edges.required_mhz), VariableNames=["tx", "rx", "required_mhz"]);
-if ismember("radar_capped", string(edges.Properties.VariableNames))
-    info.n_radar_capped = nnz(edges.radar_capped);     % rows left in the problem
-end
+E = table(string(edges.tx), string(edges.rx), double(edges.required_mhz), edges.required_lb_mhz, edges.radar_capped, ...
+    VariableNames=["tx", "rx", "required_mhz", "required_lb_mhz", "radar_capped"]);
+info.n_radar_capped = nnz(E.radar_capped);     % rows left in the problem
 end

@@ -115,6 +115,48 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(info.n_radar_capped, 2);
         end
 
+        function radarKeptCapSkipsTwoRetiredRecords(testCase)
+            % Red team 2026-12-16 RT-01: gmf_cap = radar_kept takes today's
+            % smallest separation only over record pairs with at least one
+            % kept record. Radar A: A1 2710 (kept, lowest), A2 2750
+            % (retired). Radar C: C1 2720 (kept), C2 2752 (retired).
+            % A1-C1 needs 30. Today: A1-C1 10, A1-C2 42, A2-C1 30, A2-C2 2.
+            % radar: min over all = 2. radar_kept: A2-C2 skipped, min 10.
+            g = testCase.gmf([1 2], :);
+            g = [g; table(["C1"; "C2"], ["ATC"; "ATC"], ["ASR-9"; "ASR-9"], [5; 5], ["L5"; "L5"], [2720; 2752], ["XX"; "XX"], ...
+                VariableNames=g.Properties.VariableNames)];
+            lb = table(["A1"; "C1"], ["C1"; "A1"], [30; 30], VariableNames=["tx_gmf_serial", "rx_gmf_serial", "delta_f_required_mhz"]);
+            c2 = testCase.c; c2.gmf_cap = "radar";
+            [~, E] = cpsat_problem_rev1([], g, lb, testCase.ga, c2, "n1", "n2");
+            testCase.verifyEqual(E.required_mhz(E.tx == "A1" & E.rx == "C1"), 2);
+            c2.gmf_cap = "radar_kept";
+            [~, E] = cpsat_problem_rev1([], g, lb, testCase.ga, c2, "n1", "n2");
+            testCase.verifyEqual(E.required_mhz(E.tx == "A1" & E.rx == "C1"), 10);
+            testCase.verifyEqual(E.required_mhz(E.tx == "C1" & E.rx == "A1"), 10);
+        end
+
+        function edgesKeepTheLinkBudgetValue(testCase)
+            % Red team RT-02: the rows keep the link budget's value and a
+            % capped flag, so a capped row can be traced. A1-N1: 30 from the
+            % link budget, 10 after the radar cap; A1-B1 20, not capped.
+            c2 = testCase.c; c2.gmf_cap = "radar";
+            [~, E] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c2, "n1", "n2");
+            k = E.tx == "A1" & E.rx == "N1";
+            testCase.verifyEqual(E.required_lb_mhz(k), 30);
+            testCase.verifyEqual(E.radar_capped(k), true);
+            k = E.tx == "A1" & E.rx == "B1";
+            testCase.verifyEqual(E.required_lb_mhz(k), 20);
+            testCase.verifyEqual(E.radar_capped(k), false);
+        end
+
+        function settingsTakeRadarKept(testCase)
+            L = readlines(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"), EmptyLineRule="skip");
+            f = fullfile(testCase.tmp, "kept.csv");
+            writelines([L; "gmf_cap,radar_kept"], f);
+            c2 = read_cpsat_settings_rev1([], f);
+            testCase.verifyEqual(c2.gmf_cap, "radar_kept");
+        end
+
         function recordCapIsTheDefault(testCase)
             % Without gmf_cap (settings files before it): rows unchanged.
             [~, E] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
