@@ -34,7 +34,12 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %     mode                          any, sequenced, phased, or ordered
 %     seconds, workers, max_rounds  CP-SAT limits
 %
-%   Optional setting
+%   Optional settings
+%     gmf_cap                       record (the link budget's cap at today's
+%                                   separation of the two records; also when
+%                                   absent) or radar (also cap at today's
+%                                   smallest separation between any records
+%                                   of the two radars)
 %     baseline                      standard (the one solve above; also when
 %                                   the row is absent) or
 %                                   nexrad_clear_single_move: stage A plans
@@ -113,6 +118,13 @@ end
 c.mode = get("mode");
 if ~ismember(c.mode, ["any", "sequenced", "phased", "ordered"])
     error("retune:cpsatSettings", "mode must be any, sequenced, phased, or ordered (got %s).", c.mode);
+end
+c.gmf_cap = "record";
+if any(strtrim(T.setting) == "gmf_cap")
+    c.gmf_cap = get("gmf_cap");
+end
+if ~ismember(c.gmf_cap, ["record", "radar"])
+    error("retune:cpsatSettings", "gmf_cap must be record or radar (got %s).", c.gmf_cap);
 end
 c.baseline = "standard";
 if any(strtrim(T.setting) == "baseline")

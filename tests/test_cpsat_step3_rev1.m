@@ -100,6 +100,27 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(R.w_penalty, zeros(4, 1));
         end
 
+        function radarCapUsesTheSmallestTodaySeparation(testCase)
+            % gmf_cap = radar: a row's requirement is the smaller of the link
+            % budget value and today's smallest separation between any
+            % records of the two radars. A1-N1 needs 30; radar 1 has 2710
+            % and 2750 today, N1 2760: smallest 10 MHz, so A1-N1 needs 10.
+            % A1-B1 needs 20; today 2750 vs 2850 = 100, so 20 stays.
+            c2 = testCase.c; c2.gmf_cap = "radar";
+            [~, E, info] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c2, "n1", "n2");
+            r = @(a, b) E.required_mhz(E.tx == a & E.rx == b);
+            testCase.verifyEqual(r("A1", "N1"), 10);
+            testCase.verifyEqual(r("N1", "A1"), 10);
+            testCase.verifyEqual(r("A1", "B1"), 20);
+            testCase.verifyEqual(info.n_radar_capped, 2);
+        end
+
+        function recordCapIsTheDefault(testCase)
+            % Without gmf_cap (settings files before it): rows unchanged.
+            [~, E] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
+            testCase.verifyEqual(E.required_mhz(E.tx == "A1" & E.rx == "N1"), 30);
+        end
+
         function badWeightsStop(testCase)
             c2 = testCase.c; c2.w_bonus = 0;     % w_below total can't stay under one bonus
             c2.goal2 = "none";
