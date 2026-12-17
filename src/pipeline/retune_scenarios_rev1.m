@@ -89,13 +89,26 @@ if ~isempty(opts.ids)
     if ~isempty(miss)
         error("retune:scenarios", "Scenarios not in the sheet: %s", strjoin(miss, ", "));
     end
-    SC = SC(ismember(SC.scenario, opts.ids), :);
 end
 reserved = ["scenario", "group", "label", "source", "lb_case", "ceiling_mhz", "add_mhz", "looser"];
 for f = reserved(2:end)
     if ~ismember(f, v), SC.(f) = strings(height(SC), 1); end
 end
-SC.looser = strtrim(SC.looser);
+SC.looser = strtrim(fillmissing(SC.looser, "constant", ""));
+if ~isempty(opts.ids)
+    % A looser neighbor left out by ids: its nearest chosen ancestor instead.
+    keep = ismember(SC.scenario, opts.ids);
+    for k = find(keep)'
+        lz = SC.looser(k);
+        seen = strings(0, 1);
+        while lz ~= "" && ~keep(SC.scenario == lz) && ~ismember(lz, seen) && any(SC.scenario == lz)
+            seen(end + 1) = lz; %#ok<AGROW> short chain
+            lz = SC.looser(SC.scenario == lz);
+        end
+        SC.looser(k) = lz;
+    end
+    SC = SC(keep, :);
+end
 SC = order_by_looser(SC);
 base = read_text_table(opts.cpsat_file);
 base.setting = strtrim(base.setting);
