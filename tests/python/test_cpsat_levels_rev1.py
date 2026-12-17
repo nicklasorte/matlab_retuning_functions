@@ -317,6 +317,28 @@ def test_cross_level_without_xg_group_stops():
     err, _ = run(R, [('a', 'n', 10)], fail=True)
     assert 'xg_group' in err, err
 
+
+def test_cross_level_counts_radars_not_records():
+    # Red team 2026-12-17 RT-01. Radar A has two records, both forced
+    # within 10 MHz of n's current 2850 (ranges 2845-2855, 2846-2856): one
+    # radar rule n -> A across agencies, so the level is -1 (not -2).
+    R = [rec('n', 'N', 1, 2850, 2990, 2990, must_move=1, xg_group='NOAA'),
+         rec('a1', 'A', 1, 2750, 2845, 2855, must_move=1, xg_group='FAA', L3_w_cross='1'),
+         rec('a2', 'A', 1, 2760, 2846, 2856, must_move=1, xg_group='FAA', L3_w_cross='1')]
+    out, st = run(R, [('a1', 'n', 10), ('a2', 'n', 10)])
+    assert st['levels'][0]['objective'] == -1, st
+
+
+def test_cross_level_counts_margin_rules():
+    # Red team RT-02. No hard row; a soft (margin) row a-n 10 MHz at level 3
+    # is met only with n switching first (a is forced within 10 of n's
+    # current), which is a rule across agencies: level 4 is -1.
+    R = flex(2845, 2855, L4_w_cross='1')
+    out, st = run(R, [], soft=[('a', 'n', 10, 1, 3)])
+    lv = {l['level']: l for l in st['levels']}
+    assert lv[3]['objective'] == 1, st
+    assert lv[4]['objective'] == -1, st
+
 if __name__ == '__main__':
     fails = 0
     for k, v in list(globals().items()):
