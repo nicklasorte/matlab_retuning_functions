@@ -1,0 +1,181 @@
+classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
+    %TEST_CPSAT_NC_BASELINE_REV1 Step 3 baseline "nexrad_clear_single_move":
+    %   stage A (every NEXRAD clear of the ATC band, guard band profile)
+    %   sets the ATC frequencies; stage B moves each NEXRAD once, down
+    %   toward a floor, NEXRAD first. Made-up records and bands:
+    %     A1  ATC    site 1  2710 MHz  } one radar (A2 retires)
+    %     A2  ATC    site 1  2750 MHz  }
+    %     B1  ATC    site 2  2850 MHz
+    %     N1  NEXRAD site 3  2760 MHz
+    %     N2  NEXRAD site 4  2850 MHz
+    %     N3  NEXRAD site 5  2910 MHz  (fixed today; has an ATC row)
+    %   Rows: A1-N1 30, A1-B1 20, B1-N3 40 MHz (both directions).
+
+    properties
+        gmf
+        lb
+        ga
+        c
+        tmp
+    end
+
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "pipeline")));
+        end
+    end
+
+    methods (TestMethodSetup)
+        function make_inputs(testCase)
+            testCase.tmp = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            s = ["n1_move_family", "NEXRAD"; "n1_from_lo_mhz", "2700"; "n1_from_hi_mhz", "2800"; "n1_to_lo_mhz", "2800"; "n1_to_hi_mhz", "3000"
+                "n2_move_family", "ATC"; "n2_from_lo_mhz", "2700"; "n2_from_hi_mhz", "2800"; "n2_to_lo_mhz", "2800"; "n2_to_hi_mhz", "2900"
+                "n2_after", "n1"; "n1_search_order", "high_first"; "n2_search_order", "high_first"; "n1_optional_from_hi_mhz", "2800"
+                "n2_optional_from_hi_mhz", "2800"; "n1_avoid_below_mhz", "2800"; "n2_avoid_below_mhz", "2810"; "raster_mhz", "1"
+                "move_whole_radar", "true"; "pop_size", "8"; "max_pop_size", "32"; "max_iter", "100"; "max_num_no_change", "10"; "max_generations_factor", "3"];
+            testCase.ga = table(s(:, 1), s(:, 2), VariableNames=["setting", "value"]);
+            testCase.gmf = table(["A1"; "A2"; "B1"; "N1"; "N2"; "N3"], ["ATC"; "ATC"; "ATC"; "NEXRAD"; "NEXRAD"; "NEXRAD"], ...
+                ["ASR-9"; "ASR-9"; "ASR-9"; "WSR-88D"; "WSR-88D"; "WSR-88D"], [1; 1; 2; 3; 4; 5], ["L1"; "L1"; "L2"; "L3"; "L4"; "L5"], ...
+                [2710; 2750; 2850; 2760; 2850; 2910], repmat("XX", 6, 1), ...
+                VariableNames=["gmf_serial", "family", "radar_type", "site_id", "location_key", "gmf_freq_mhz", "state"]);
+            testCase.lb = table(["A1"; "N1"; "A1"; "B1"; "B1"; "N3"], ["N1"; "A1"; "B1"; "A1"; "N3"; "B1"], [30; 30; 20; 20; 40; 40], ...
+                VariableNames=["tx_gmf_serial", "rx_gmf_serial", "delta_f_required_mhz"]);
+            v = ["atc_family", "ATC"; "nexrad_family", "NEXRAD"; "single_freq_atc", "true"; "keep_rule", "lowest_in_band"
+                "keep_band_mhz", "2700-2800"; "release_first", "true"; "move_all_atc", "false"; "add_nexrad_band_mhz", "2800-2900"
+                "core_band_mhz", "2700-2800"; "waterfall", "true"; "waterfall_band_mhz", "2700-2900"; "atc_band_mhz", "2800-2900"
+                "nexrad_band_mhz", "2800-3000"; "avoid_below_mhz", "2810"; "bonus_at_mhz", "2900"; "w_core", "1000000"
+                "w_bonus", "1000"; "w_below", "1"; "hybrid", "false"; "w_core_hybrid", "1000000000"; "w_keep_hybrid", "200000"
+                "step_order", "none"; "must_move_optional", "false"; "goal2", "guard_nex_top"; "nexrad_soft_top_mhz", "3000"
+                "w2_atc_guard", "1000000000"; "w2_nexrad_above", "100000"; "w2_nexrad_mhz_above", "1"; "mode", "ordered"
+                "seconds", "20"; "workers", "1"; "max_rounds", "50"
+                "baseline", "nexrad_clear_single_move"; "nc_clear_ref_mhz", "2900"; "nc_nexrad_band_mhz", "2800-3100"
+                "nc_nexrad_soft_top_mhz", "3020"; "nc_guard_thresholds_mhz", "2810;2820;2830"
+                "nc_floor_mhz", "2900"; "nc_keep_at_or_below_mhz", "3000"; "nc_stage_b_mode", "phased"];
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            writetable(table(v(:, 1), v(:, 2), VariableNames=["setting", "value"]), f);
+            testCase.c = read_cpsat_settings_rev1([], f);
+        end
+    end
+
+    methods (Test)
+        function settingsReadTheBaseline(testCase)
+            % By hand: thresholds [2810 2820 2830], band [2800 3100].
+            testCase.verifyEqual(testCase.c.baseline, "nexrad_clear_single_move");
+            testCase.verifyEqual(testCase.c.nc_guard_thresholds_mhz, [2810 2820 2830]);
+            testCase.verifyEqual(testCase.c.nc_nexrad_band_mhz, [2800 3100]);
+            testCase.verifyEqual(testCase.c.nc_stage_b_mode, "phased");
+        end
+
+        function oldSettingsRunAsBefore(testCase)
+            % A file with no baseline row reads as "standard".
+            T = read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
+            T = T(~startsWith(T.setting, ["baseline", "nc_"]), :);
+            f = fullfile(testCase.tmp, "old.csv"); writetable(T, f);
+            testCase.verifyEqual(read_cpsat_settings_rev1([], f).baseline, "standard");
+        end
+
+        function baselineNeedsItsSettings(testCase)
+            T = read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
+            T = T(T.setting ~= "nc_floor_mhz", :);
+            f = fullfile(testCase.tmp, "bad.csv"); writetable(T, f);
+            % the message names the missing setting, so the error is for it
+            try
+                read_cpsat_settings_rev1([], f);
+                testCase.verifyFail("no error");
+            catch e
+                testCase.verifyEqual(string(e.identifier), "retune:cpsatSettings");
+                testCase.verifySubstring(e.message, "nc_floor_mhz");
+            end
+        end
+
+        function stageARecords(testCase)
+            % By hand: records A1 B1 N1 N2 N3 (A2 retired). r_max: N1 30
+            % (A1), N2 0, N3 40 (B1). N3 (fixed at 2910) becomes a step-1
+            % mover with no bonus. NEXRAD movers' band 2800-3100. Level 3:
+            % N1 below 2930, N3 below 2940 (count weight, then 1 per MHz
+            % short). Levels 4-6: ATC movers below 2810, 2820, 2830. Level
+            % 7: NEXRAD over 3020. Second-goal weights cleared.
+            [P, E] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
+            [R, m] = cpsat_records_rev1([], P, testCase.c);
+            [Ra, ma] = cpsat_nc_stage_a_rev1([], R, P, E, m, testCase.c);
+            testCase.verifyEqual(Ra.record_id, ["A1"; "B1"; "N1"; "N2"; "N3"]);
+            n3 = Ra.record_id == "N3";
+            testCase.verifyEqual(Ra.step(n3), 1);
+            testCase.verifyEqual(Ra.w_bonus(n3), 0);
+            testCase.verifyTrue(ma.mv(n3));
+            nx = Ra.record_id == ["N1" "N2" "N3"];
+            testCase.verifyEqual(Ra.cand_hi_mhz(any(nx, 2)), [3100; 3100; 3100]);
+            testCase.verifyEqual(Ra.L3_below_mhz(any(nx, 2)), ["2930"; ""; "2940"]);
+            testCase.verifyEqual(Ra.L3_short_mhz(any(nx, 2)), ["2930"; ""; "2940"]);
+            testCase.verifyEqual(Ra.L4_below_mhz, ["2810"; "2810"; ""; ""; ""]);
+            testCase.verifyEqual(Ra.L6_below_mhz, ["2830"; "2830"; ""; ""; ""]);
+            testCase.verifyEqual(Ra.L7_over_mhz, [""; ""; "3020"; "3020"; "3020"]);
+            testCase.verifyEqual(Ra.w2_below, zeros(5, 1));
+            % count weight beats every MHz short: 3 NEXRAD movers x 300 MHz + 1
+            testCase.verifyEqual(str2double(Ra.L3_w_below(Ra.record_id == "N1")), 901);
+        end
+
+        function stageBRecords(testCase)
+            % Stage A plan (made up): A1 to 2900, B1 to 2880, N1 3000, N2
+            % 2990, N3 3020. By hand: A1 cand 2900-2900 must move, B1
+            % 2880-2880 must move; NEXRAD 2900-3100, steps NEXRAD 1, ATC 2;
+            % level 3 below 3001 weight -1; level 4 over 2900 weight 1.
+            [P, E] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
+            [R, m] = cpsat_records_rev1([], P, testCase.c);
+            [Ra, ma] = cpsat_nc_stage_a_rev1([], R, P, E, m, testCase.c);
+            pa = table(Ra.record_id, [1; 1; 1; 1; 1], [2900; 2880; 3000; 2990; 3020], [2; 1; 3; 4; 5], zeros(5, 1), ...
+                VariableNames=["record_id", "moved", "new_freq_mhz", "switch_seq", "released"]);
+            Rb = cpsat_nc_stage_b_rev1([], Ra, pa, ma, testCase.c);
+            testCase.verifyEqual([Rb.cand_lo_mhz(1:2) Rb.cand_hi_mhz(1:2)], [2900 2900; 2880 2880]);
+            testCase.verifyEqual(Rb.must_move(1:2), [1; 1]);
+            testCase.verifyEqual(Rb.step, [2; 2; 1; 1; 1]);
+            testCase.verifyEqual([Rb.cand_lo_mhz(3:5) Rb.cand_hi_mhz(3:5)], repmat([2900 3100], 3, 1));
+            testCase.verifyEqual(Rb.L3_below_mhz(3:5), repmat("3001", 3, 1));
+            testCase.verifyEqual(Rb.L3_w_below(3:5), repmat("-1", 3, 1));
+            testCase.verifyEqual(Rb.L4_over_mhz(3:5), repmat("2900", 3, 1));
+            testCase.verifyFalse(any(startsWith(string(Rb.Properties.VariableNames), "L5_")));
+        end
+
+        function endToEnd(testCase)
+            % Both stages with CP-SAT. By hand: A1 and N1 (core) clear; the
+            % plan passes the check; ATC end where stage A put them; N1 ends
+            % at least 30 MHz above A1 and at or below 3000 MHz; every
+            % NEXRAD at or above 2900; N1 and N3 move once (one new frequency).
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=fullfile(d, "cpsat_settings_rev1.csv"), ...
+                step1_phase="n1", step2_phase="n2", out_root=d);
+            [~, run_id] = fileparts(run_dir);
+            plan = readtable(fullfile(run_dir, "plan_" + run_id + ".csv"), TextType="string");
+            pa = readtable(fullfile(run_dir, "plan_" + run_id + "_stage_a.csv"), TextType="string");
+            testCase.verifyEqual(nnz(plan.core == 1 & (plan.new_freq_mhz ~= plan.current_freq_mhz)), 2);
+            a = plan.family == "ATC";
+            testCase.verifyEqual(plan.new_freq_mhz(a), pa.new_freq_mhz(a));
+            n1 = plan.radar_id == "N1"; a1 = plan.radar_id == "A1";
+            testCase.verifyGreaterThanOrEqual(plan.new_freq_mhz(n1) - plan.new_freq_mhz(a1), 30);
+            testCase.verifyLessThanOrEqual(plan.new_freq_mhz(n1), 3000);
+            testCase.verifyTrue(all(plan.new_freq_mhz(plan.family == "NEXRAD") >= 2900));
+            txt = readlines(fullfile(run_dir, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "baseline: nexrad_clear_single_move")));
+            testCase.verifyTrue(any(contains(txt, "failing 0")));
+            testCase.verifyTrue(any(contains(txt, "core cleared: 2 of 2")));
+        end
+    end
+end
+
+function T = read_settings(f)
+% Every column as text, header on line 1 (readtable's header detection
+% drops a first row whose value is text).
+io = detectImportOptions(f, Delimiter=",");
+io.VariableNamesLine = 1; io.DataLines = [2 Inf];
+io = setvartype(io, "string");
+T = readtable(f, io);
+end
