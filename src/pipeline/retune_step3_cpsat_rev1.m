@@ -106,12 +106,17 @@ nb = neighbor_files(opts.neighbor_dir);
 solver = file_sha256_rev1(app, fullfile(fileparts(fileparts(fileparts(mfilename("fullpath")))), "python", ...
     "cpsat_assign_rev1.py"), normalize_eol=true);
 nb_note = strings(0, 1); bounds_used = zeros(0, 1);
+flex_lv = zeros(1, 0);
 Sa = [];
 if nc
     [Ra, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c);
     soft_a = table();
     if height(M) > 0
         soft_a = soft_of(M(M.stage == "A", :), top_level(Ra) + 1);
+    end
+    if c.flex_goals ~= "off"
+        % after every other stage A goal, the margin included (Nick, December 17, 2026)
+        [Ra, flex_lv] = add_flex_levels(Ra, gmf, m.atc & m.mv, top_level(Ra) + 1 + double(height(soft_a) > 0));
     end
     fa = fullfile(run_dir, "records_" + run_id + "_stage_a.csv");
     writetable(Ra, fa);
@@ -144,6 +149,12 @@ if height(M) > 0
         lv = 4;
     end
     soft_f = soft_of(Mf, lv);
+end
+if c.flex_goals ~= "off" && ~nc
+    if mode_final ~= "ordered"
+        error("retune:cpsatSettings", "flex_goals needs mode ordered (got %s).", mode_final);
+    end
+    [R, flex_lv] = add_flex_levels(R, gmf, m.atc & m.mv, top_level(R) + 1 + double(height(soft_f) > 0));
 end
 ff = fullfile(run_dir, "records_" + run_id + ".csv");
 writetable(R, ff);
@@ -277,6 +288,17 @@ if height(M) > 0
             c.margin_mhz, c.margin_case, c.margin_rank, height(M), nnz(M.stage == "A"), nnz(M.stage == "B"), ...
             nnz(M.met_end), nnz(M.met), nnz(both_stay), nnz(both_stay & M.met))];
 end
+if c.flex_goals ~= "off"
+    Sx = S; if nc, Sx = Sa; end
+    lv_txt = strings(0, 1);
+    for e = Sx.levels(:)'
+        if ismember(e.level, flex_lv)
+            lv_txt(end + 1) = sprintf("level %d %s %g", e.level, e.status, e.objective); %#ok<AGROW> two levels
+        end
+    end
+    summary = [summary
+        "flexibility goals: " + c.flex_goals + " (" + strjoin(lv_txt, "; ") + ")"];
+end
 if opts.neighbor_dir ~= ""
     summary = [summary
         "neighbor " + opts.neighbor_dir + ": " + strjoin(nb_note, "; ") + "; bounds used on goals: " + ...
@@ -405,4 +427,20 @@ if isfield(J, "levels") && ~isempty(J.levels)
 end
 bnd = table(g(:), up(:), ref(:), VariableNames=["goal", "upper", "ref"]);
 note = note + "; nested: bounds from the neighbor on goals " + strjoin(string(g), ", ");
+end
+
+function [R, lv] = add_flex_levels(R, gmf, on, k0)
+% Fewest switch rules across agencies (level k0), then fewest switch waves
+% (k0 + 1), weighted on the records whose new frequency this solve sets
+% (on). The agency is each record's xg_group.
+if ~ismember("agency", string(gmf.Properties.VariableNames))
+    error("retune:cpsatSettings", "flex_goals needs an agency column in the cleaned GMF.");
+end
+[ok, k] = ismember(string(R.record_id), string(gmf.gmf_serial));
+R.xg_group = strings(height(R), 1);
+R.xg_group(ok) = string(gmf.agency(k(ok)));
+lv = [k0, k0 + 1];
+c1 = "L" + k0 + "_w_cross"; c2 = "L" + (k0 + 1) + "_w_waves";
+R.(c1) = strings(height(R), 1); R.(c2) = strings(height(R), 1);
+R.(c1)(on) = "1"; R.(c2)(on) = "1";
 end

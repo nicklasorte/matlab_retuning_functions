@@ -409,6 +409,8 @@ def main():
     if any(w for k in level_ids for w in list(flex_cross[k].values()) + list(flex_waves[k].values())):
         if mode != 'ordered':
             sys.exit('flexibility levels (L<k>_w_cross, L<k>_w_waves) need mode ordered')
+        if any(w for k in level_ids for w in flex_cross[k].values()) and 'xg_group' not in R[0]:
+            sys.exit('L<k>_w_cross needs an xg_group column (for example the agency)')
         xg = {i: str(rec[i].get('xg_group') or '') for i in rec}
         for k in level_ids:
             for (p_, q_, clr) in flex_pairs:
