@@ -150,10 +150,9 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
         end
 
         function settingsTakeRadarKept(testCase)
-            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
-            T = readtable(f, TextType="string", Delimiter=",");
-            T = [T; table("gmf_cap", "radar_kept", VariableNames=["setting", "value"])];
-            writetable(T, f);
+            L = readlines(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"), EmptyLineRule="skip");
+            f = fullfile(testCase.tmp, "kept.csv");
+            writelines([L; "gmf_cap,radar_kept"], f);
             c2 = read_cpsat_settings_rev1([], f);
             testCase.verifyEqual(c2.gmf_cap, "radar_kept");
         end

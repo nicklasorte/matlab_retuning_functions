@@ -39,7 +39,9 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   separation of the two records; also when
 %                                   absent) or radar (also cap at today's
 %                                   smallest separation between any records
-%                                   of the two radars)
+%                                   of the two radars), or radar_kept (as
+%                                   radar, skipping pairs of two retired
+%                                   records)
 %     baseline                      standard (the one solve above; also when
 %                                   the row is absent) or
 %                                   nexrad_clear_single_move: stage A plans
@@ -123,8 +125,8 @@ c.gmf_cap = "record";
 if any(strtrim(T.setting) == "gmf_cap")
     c.gmf_cap = get("gmf_cap");
 end
-if ~ismember(c.gmf_cap, ["record", "radar"])
-    error("retune:cpsatSettings", "gmf_cap must be record or radar (got %s).", c.gmf_cap);
+if ~ismember(c.gmf_cap, ["record", "radar", "radar_kept"])
+    error("retune:cpsatSettings", "gmf_cap must be record, radar, or radar_kept (got %s).", c.gmf_cap);
 end
 c.baseline = "standard";
 if any(strtrim(T.setting) == "baseline")
