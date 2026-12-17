@@ -166,6 +166,42 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S.atc_below_2810, nnz(atc & fin < 2810));
         end
 
+        function looserNeighborRunsFirstAndBounds(testCase)
+            % S2 (case c1: A1-N1 needs 120 instead of 30, every other row the
+            % same) names S1 (base) as its looser neighbor and comes first in
+            % the sheet. By hand: S1 runs first; S2 is nested in S1, gets
+            % S1's bounds, and ends with the same goal values as S2 run with
+            % no neighbor (S3, same settings as S2). Both clear 2 of 2.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,lb_case,looser"; "S2,c1,S1"; "S1,,"; "S3,c1,"], sc);
+            cases = table("c1", string(f.lb_c1), "", "criterion", VariableNames=["case_id", "lb_file", "eval_file", "purpose"]);
+            out = fullfile(testCase.tmp, "o8");
+            sf = retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, case_files=cases, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=out);
+            S = readtable(sf, TextType="string");
+            testCase.verifyEqual(S.scenario, ["S1"; "S2"; "S3"]);       % run order: looser first
+            testCase.verifyEqual(S.core_cleared, [2; 2; 2]);
+            testCase.verifyTrue(contains(S.neighbor_note(2), "nested"), S.neighbor_note(2));
+            testCase.verifyGreaterThan(S.bounds_applied(2), 0);
+            a = goal_values(S.run_dir(2)); b = goal_values(S.run_dir(3));
+            testCase.verifyEqual(a, b);
+        end
+
+        function looserMustExistWithoutCycles(testCase)
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            run = @(o) retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, o));
+            writelines(["scenario,looser"; "S1,S9"], sc);
+            testCase.verifyError(@() run("o9"), "retune:scenarios");
+            writelines(["scenario,looser"; "S1,S2"; "S2,S1"], sc);
+            testCase.verifyError(@() run("o10"), "retune:scenarios");
+        end
+
         function pipelineSettingRunScenarios(testCase)
             % Absent: false; "true": true; other text stops.
             base = ["separation_ceiling_mhz", "100"; "optional_in_db", "NaN"; "optional_separation_mhz", "1"
@@ -184,4 +220,14 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_pipeline_settings_rev1([], f), "retune:pipelineSettings");
         end
     end
+end
+
+function v = goal_values(run_dir)
+% The first goal's value and every level's value from a run's status.
+[~, rid] = fileparts(run_dir);
+J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + rid + ".json")));
+v = J.objective;
+if isfield(J, "levels") && ~isempty(J.levels)
+    v = [v, [J.levels.objective]];
+end
 end
