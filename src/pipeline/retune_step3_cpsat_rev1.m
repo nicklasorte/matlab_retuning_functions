@@ -28,9 +28,24 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %
 %   Name-value arguments: lb_file, gmf_file, states (empty: all),
 %   settings_file (GA settings), cpsat_file (CP-SAT settings), step1_phase,
-%   step2_phase, out_root, label, lb_label.
+%   step2_phase, out_root, label, lb_label, margin_eval_file, lb_adjust,
+%   neighbor_dir.
 %
-%   Errors: retune:cpsatStep3 (the check finds a failing row).
+%   neighbor_dir ("" for none): the run folder of a finished or failed run
+%   (a scenario's looser neighbor). Its plans become solver hints (stage A
+%   from its stage A plan, the final solve from its final plan); hints
+%   change only how fast a plan is found. When the stage A problem (or,
+%   without stage A, the one solve) is nested in the neighbor's
+%   (cpsat_nesting_rev1: same records and goals, ranges inside, rows at
+%   least as large; same mode; no soft rows in either), the neighbor's
+%   proven goal bounds go to the solver; if the neighbor's same stage
+%   was proven infeasible, this run stops with
+%   retune:cpsatImpliedInfeasible without solving. The edges and the
+%   records of each solve are written before it, so a run that finds no
+%   plan can still be a neighbor.
+%
+%   Errors: retune:cpsatStep3 (the check finds a failing row),
+%   retune:cpsatImpliedInfeasible.
 %
 %   Built-ins: readtable, writetable, jsonencode, datetime.
 arguments
@@ -47,6 +62,7 @@ arguments
     opts.lb_label (1, 1) string = ""
     opts.margin_eval_file (1, 1) string = ""
     opts.lb_adjust struct = struct([])
+    opts.neighbor_dir (1, 1) string = ""
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
 gmf = readtable(opts.gmf_file, TextType="string", Delimiter=",");
@@ -79,6 +95,9 @@ if ~isfolder(run_dir), mkdir(run_dir); end
 t0 = tic;
 mode_final = c.mode;
 rows = renamevars(E, ["tx", "rx"], ["a", "b"]);
+writetable(E, fullfile(run_dir, "edges_" + run_id + ".csv"));    % before the solve (neighbor_dir)
+nb = neighbor_files(opts.neighbor_dir);
+nb_note = strings(0, 1); bounds_used = zeros(0, 1);
 Sa = [];
 if nc
     [Ra, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c);
@@ -86,13 +105,21 @@ if nc
     if height(M) > 0
         soft_a = soft_of(M(M.stage == "A", :), top_level(Ra) + 1);
     end
+    fa = fullfile(run_dir, "records_" + run_id + "_stage_a.csv");
+    writetable(Ra, fa);
+    writelines(jsonencode(struct(mode=c.mode, n_soft=height(soft_a))), fullfile(run_dir, "inputs_" + run_id + "_stage_a.json"));
+    [Ra, bnd, note] = use_neighbor(nb, "stage_a", Ra, fa, E, c.mode, height(soft_a));
+    nb_note(end + 1) = "stage A: " + note;
     Sa = cpsat_assign_rev1(app, Ra, rows, mode=c.mode, seconds=c.seconds, ...
-        max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a);
+        max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a, ...
+        bounds=bnd);
+    bounds_used = Sa.bounds_applied;
+    writelines(jsonencode(struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
+        bound2=Sa.bound2, levels=Sa.levels, mode=c.mode)), fullfile(run_dir, "cpsat_status_" + run_id + "_stage_a.json"));
     pa = P;
     pa.new_freq_mhz = Sa.plan.new_freq_mhz;
     pa.moved = Sa.plan.moved; pa.released = Sa.plan.released; pa.switch_seq = Sa.plan.switch_seq;
     writetable(pa, fullfile(run_dir, "plan_" + run_id + "_stage_a.csv"));
-    writetable(Ra, fullfile(run_dir, "records_" + run_id + "_stage_a.csv"));
     R = cpsat_nc_stage_b_rev1(app, Ra, Sa.plan, m, c);
     mode_final = c.nc_stage_b_mode;
 end
@@ -110,8 +137,23 @@ if height(M) > 0
     end
     soft_f = soft_of(Mf, lv);
 end
+ff = fullfile(run_dir, "records_" + run_id + ".csv");
+writetable(R, ff);
+writelines(jsonencode(struct(mode=mode_final, n_soft=height(soft_f))), fullfile(run_dir, "inputs_" + run_id + ".json"));
+if nc
+    [R, ~, note] = use_neighbor(nb, "final_hints_only", R, ff, E, mode_final, height(soft_f));    % stage B rests on stage A's plan
+else
+    [R, bnd, note] = use_neighbor(nb, "final", R, ff, E, mode_final, height(soft_f));
+end
+nb_note(end + 1) = "final: " + note;
+if nc
+    bnd = table();
+end
 S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=c.seconds, ...
-    max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f);
+    max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f, bounds=bnd);
+if ~nc
+    bounds_used = S.bounds_applied;
+end
 moved = S.plan.moved == 1;
 rel = S.plan.released == 1;
 fin = S.plan.new_freq_mhz;
@@ -147,12 +189,12 @@ if height(M) > 0
     writetable(M, fullfile(run_dir, "margin_" + run_id + ".csv"));
 end
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
-writetable(E, fullfile(run_dir, "edges_" + run_id + ".csv"));
-writetable(R, fullfile(run_dir, "records_" + run_id + ".csv"));
-st = struct(status=S.status, objective=S.objective, bound=S.bound, cuts=S.cuts, seconds=toc(t0), mode=mode_final, ...
-    baseline=c.baseline, levels=S.levels);
+st = struct(status=S.status, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
+    cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
+    neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used);
 if nc
-    st.stage_a = struct(status=Sa.status, objective=Sa.objective, levels=Sa.levels, mode=c.mode);
+    st.stage_a = struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
+        bound2=Sa.bound2, levels=Sa.levels, mode=c.mode);
 end
 writelines(jsonencode(st), fullfile(run_dir, "cpsat_status_" + run_id + ".json"));
 % Step files in the layout the summary and histogram read.
@@ -198,6 +240,11 @@ if height(M) > 0
             c.margin_mhz, c.margin_case, c.margin_rank, height(M), nnz(M.stage == "A"), nnz(M.stage == "B"), ...
             nnz(M.met_end), nnz(M.met), nnz(both_stay), nnz(both_stay & M.met))];
 end
+if opts.neighbor_dir ~= ""
+    summary = [summary
+        "neighbor " + opts.neighbor_dir + ": " + strjoin(nb_note, "; ") + "; bounds used on goals: " + ...
+            strjoin(string(bounds_used(:)'), ", ")];
+end
 writelines(summary, fullfile(run_dir, "run_summary.txt"));
 if C.n_fail > 0
     error("retune:cpsatStep3", "The plan check found %d failing rows (%s).", C.n_fail, run_dir);
@@ -213,4 +260,96 @@ k = 2;
 if ~isempty(t)
     k = max(cellfun(@(x) str2double(x{1}), t));
 end
+end
+
+function nb = neighbor_files(d)
+% The neighbor run's files (empty struct for no neighbor).
+nb = struct([]);
+if d == ""
+    return
+end
+if ~isfolder(d)
+    error("retune:cpsatStep3", "Neighbor run folder not found: %s", d);
+end
+[~, rid] = fileparts(d);
+f = @(n) fullfile(d, n);
+nb = struct(dir=d, rid=string(rid), edges=f("edges_" + rid + ".csv"), status=f("cpsat_status_" + rid + ".json"), ...
+    stage_a=struct(records=f("records_" + rid + "_stage_a.csv"), plan=f("plan_" + rid + "_stage_a.csv"), ...
+        inputs=f("inputs_" + rid + "_stage_a.json"), work=f(fullfile("work_stage_a", "status.json")), ...
+        status=f("cpsat_status_" + rid + "_stage_a.json")), ...
+    final=struct(records=f("records_" + rid + ".csv"), plan=f("plan_" + rid + ".csv"), ...
+        inputs=f("inputs_" + rid + ".json"), work=f(fullfile("work", "status.json")), ...
+        status=f("cpsat_status_" + rid + ".json")));
+end
+
+function [R, bnd, note] = use_neighbor(nb, stage, R, rfile, E, mode_x, n_soft)
+% Hints from the neighbor's plan for this stage; bounds or implied
+% infeasibility when the problems are nested (cpsat_nesting_rev1).
+bnd = table();
+note = "no neighbor";
+if isempty(nb)
+    return
+end
+key = stage;
+if stage == "final_hints_only", key = "final"; end
+s = nb.(key);
+note = "hints from the neighbor's plan";
+if isfile(s.plan)
+    P = readtable(s.plan, TextType="string", Delimiter=",");
+    if ~ismember("hint_freq_mhz", string(R.Properties.VariableNames))
+        R.hint_freq_mhz = NaN(height(R), 1);
+    end
+    [in, at] = ismember(string(R.record_id), string(P.radar_id));
+    R.hint_freq_mhz(in) = double(P.new_freq_mhz(at(in)));
+else
+    note = "no neighbor plan for hints";
+end
+if stage == "final_hints_only"
+    return
+end
+if ~isfile(s.records) || ~isfile(nb.edges) || ~isfile(s.inputs)
+    note = note + "; not nested (the neighbor's problem files are missing)";
+    return
+end
+in_y = jsondecode(fileread(s.inputs));
+if string(in_y.mode) ~= mode_x || in_y.n_soft > 0 || n_soft > 0
+    note = note + "; not nested (mode or soft rows differ)";
+    return
+end
+rd = @(f) readtable(f, setvartype(detectImportOptions(f, Delimiter=","), "string"));
+Ey = readtable(nb.edges, TextType="string", Delimiter=",");
+[ok, why] = cpsat_nesting_rev1(rd(rfile), E, rd(s.records), Ey);
+if ~ok
+    note = note + "; not nested (" + why + ")";
+    return
+end
+if ~isfile(s.status)
+    if isfile(s.work) && ~isfile(s.plan)
+        w = jsondecode(fileread(s.work));
+        if isfield(w, "status") && string(w.status) == "INFEASIBLE"
+            error("retune:cpsatImpliedInfeasible", "Nested in %s, whose problem has no plan (INFEASIBLE): no plan here either.", nb.dir);
+        end
+    end
+    note = note + "; nested, but the neighbor has no finished plan to bound this one";
+    return
+end
+J = jsondecode(fileread(s.status));
+if ~isfield(J, "bound")
+    note = note + "; nested, but the neighbor's status has no bounds";
+    return
+end
+g = 1; up = J.bound; ref = J.objective;
+if isfield(J, "objective2") && ~isempty(J.objective2) && isfinite(J.objective2)
+    g(end + 1) = 2; up(end + 1) = J.bound2; ref(end + 1) = J.objective2;
+end
+if isfield(J, "levels") && ~isempty(J.levels)
+    L = J.levels;
+    for q = 1:numel(L)
+        e = L(q); if iscell(L), e = L{q}; end
+        if ~ismember(string(e.status), ["OPTIMAL", "FEASIBLE"]) || isempty(e.bound), break, end
+        g(end + 1) = e.level; up(end + 1) = e.bound; ref(end + 1) = e.objective; %#ok<AGROW> few levels
+    end
+end
+bnd = table(g(:), up(:), ref(:), VariableNames=["goal", "upper", "ref"]);
+note = note + "; nested: bounds from the neighbor on goals " + strjoin(string(g), ", ");
 end

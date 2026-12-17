@@ -188,7 +188,32 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(contains(S.neighbor_note(2), "nested"), S.neighbor_note(2));
             testCase.verifyGreaterThan(S.bounds_applied(2), 0);
             a = goal_values(S.run_dir(2)); b = goal_values(S.run_dir(3));
-            testCase.verifyEqual(a, b);
+            testCase.verifyEqual(a, b, AbsTol=1e-3);    % json objectives carry float noise
+        end
+
+        function nestedInAnInfeasibleNeighborStops(testCase)
+            % A neighbor folder that holds this run's own problem files but
+            % no plan, with the solver status INFEASIBLE. By hand: nested
+            % (same problem), so the run stops with
+            % retune:cpsatImpliedInfeasible before solving.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            f = testCase.files;
+            args = {"lb_file", f.lb, "gmf_file", f.gmf, "settings_file", f.ga, "cpsat_file", f.cpsat, ...
+                "step1_phase", "n1", "step2_phase", "n2"};
+            d = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(testCase.tmp, "o11"));
+            [~, rid] = fileparts(d);
+            fake = fullfile(testCase.tmp, "fake", rid);
+            copyfile(d, fake);
+            delete(fullfile(fake, "plan_*.csv"));
+            delete(fullfile(fake, "cpsat_status_*.json"));
+            for w = ["work", "work_stage_a"]
+                if ~isfolder(fullfile(fake, w)), mkdir(fullfile(fake, w)); end
+                writelines('{"status": "INFEASIBLE"}', fullfile(fake, w, "status.json"));
+            end
+            testCase.verifyError(@() retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(testCase.tmp, "o12"), ...
+                neighbor_dir=fake), "retune:cpsatImpliedInfeasible");
         end
 
         function looserMustExistWithoutCycles(testCase)
