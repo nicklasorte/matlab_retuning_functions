@@ -70,17 +70,24 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
 
         function oldSettingsRunAsBefore(testCase)
             % A file with no baseline row reads as "standard".
-            T = readtable(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"), TextType="string");
+            T = read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
             T = T(~startsWith(T.setting, ["baseline", "nc_"]), :);
             f = fullfile(testCase.tmp, "old.csv"); writetable(T, f);
             testCase.verifyEqual(read_cpsat_settings_rev1([], f).baseline, "standard");
         end
 
         function baselineNeedsItsSettings(testCase)
-            T = readtable(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"), TextType="string");
+            T = read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
             T = T(T.setting ~= "nc_floor_mhz", :);
             f = fullfile(testCase.tmp, "bad.csv"); writetable(T, f);
-            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+            % the message names the missing setting, so the error is for it
+            try
+                read_cpsat_settings_rev1([], f);
+                testCase.verifyFail("no error");
+            catch e
+                testCase.verifyEqual(string(e.identifier), "retune:cpsatSettings");
+                testCase.verifySubstring(e.message, "nc_floor_mhz");
+            end
         end
 
         function stageARecords(testCase)
@@ -162,4 +169,13 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "core cleared: 2 of 2")));
         end
     end
+end
+
+function T = read_settings(f)
+% Every column as text, header on line 1 (readtable's header detection
+% drops a first row whose value is text).
+io = detectImportOptions(f, Delimiter=",");
+io.VariableNamesLine = 1; io.DataLines = [2 Inf];
+io = setvartype(io, "string");
+T = readtable(f, io);
 end

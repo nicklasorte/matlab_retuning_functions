@@ -21,7 +21,7 @@ arguments
     R table
     plan_a table
     m (1, 1) struct
-    c (1, 1) struct %#ok<INUSA> kept for the settings it reads below
+    c (1, 1) struct
 end
 [ok, k] = ismember(string(R.record_id), string(plan_a.record_id));
 if ~all(ok)
