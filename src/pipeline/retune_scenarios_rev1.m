@@ -174,7 +174,7 @@ for k = 1:n
     files = [sf; lbf; opts.gmf_file; opts.settings_file];
     if ef ~= "", files(end + 1) = ef; end %#ok<AGROW>
     h = strjoin([file_sha256_rev1(app, files, normalize_eol=true); compose("%.15g", cm); compose("%.15g", am); ...
-        strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase], "|");
+        strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase; "looser=" + s.looser], "|");    % hints can change ties
     job(k) = struct(id=id, settings_file=sf, lb_file=lbf, eval_file=ef, adj=adj, hash=h, c=c);
 end
 
