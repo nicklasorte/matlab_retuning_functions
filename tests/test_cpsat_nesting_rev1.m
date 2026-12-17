@@ -81,15 +81,18 @@ classdef test_cpsat_nesting_rev1 < matlab.unittest.TestCase
 
         function addedPenaltyIsNestedDroppedIsNot(testCase)
             % X adds a penalty on b (Y has none): nested. X drops a's
-            % penalty: not nested. A threshold with no weight counts for
-            % nothing: b's threshold alone may change.
+            % penalty: not nested. A term with weight 0 counts for nothing;
+            % a threshold with no weight at all is an input the solver
+            % rejects (lengths differ), so it isn't nested.
             [Ry, Ey] = base();
             Rx = Ry; Rx.L3_below_mhz(2) = "2850"; Rx.L3_w_below(2) = "2";
             testCase.verifyTrue(cpsat_nesting_rev1(Rx, Ey, Ry, Ey));
             Rx = Ry; Rx.L3_below_mhz(1) = ""; Rx.L3_w_below(1) = "";
             testCase.verifyFalse(cpsat_nesting_rev1(Rx, Ey, Ry, Ey));
-            Rx = Ry; Rx.L4_over_mhz(2) = "2950";
+            Rx = Ry; Rx.L4_over_mhz(2) = "2950"; Rx.L4_w_over(2) = "0";    % weight 0: no term
             testCase.verifyTrue(cpsat_nesting_rev1(Rx, Ey, Ry, Ey));
+            Rx = Ry; Rx.L4_over_mhz(2) = "2950";    % a threshold with no weight: the solver stops on it
+            testCase.verifyFalse(cpsat_nesting_rev1(Rx, Ey, Ry, Ey));
         end
 
         function negativeWeightsMustMatch(testCase)
