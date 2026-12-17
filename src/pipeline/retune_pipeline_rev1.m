@@ -350,11 +350,11 @@ if cases_csv ~= ""
 end
 
 % Case link budgets (stage 2g) by case_id, for scenarios and the margin.
-case_files = table(strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["case_id", "lb_file", "eval_file"]);
+case_files = table(strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["case_id", "lb_file", "eval_file", "purpose"]);
 if cases_csv ~= ""
-    ids_c = case_ids(cases_csv);
+    [ids_c, pur_c] = case_ids(cases_csv);
     lbc = fullfile(d2, "cases", ids_c, "link_budget_" + tag + "_case_" + ids_c + "_" + variant + cap + ".csv");
-    case_files = table(ids_c, lbc, replace(lbc, ".csv", "_evaluated.csv"), VariableNames=case_files.Properties.VariableNames);
+    case_files = table(ids_c, lbc, replace(lbc, ".csv", "_evaluated.csv"), pur_c, VariableNames=case_files.Properties.VariableNames);
 end
 margin_eval = "";
 if ps.step3_engine == "cpsat" && cps.margin_mhz > 0
@@ -494,12 +494,18 @@ args = namedargs2cell(v);
 fn([], args{:});
 end
 
-function ids = case_ids(cases_csv)
-% case_id column of the link_budget_cases sheet ("" when there is none).
-ids = strings(0, 1);
+function [ids, purpose] = case_ids(cases_csv)
+% case_id and purpose ("criterion" or "screen") columns of the
+% link_budget_cases sheet (none when there is no sheet).
+ids = strings(0, 1); purpose = strings(0, 1);
 if cases_csv ~= ""
     T = read_ga_settings_like(cases_csv);
     ids = strtrim(T.case_id);
+    purpose = repmat("criterion", numel(ids), 1);
+    if ismember("purpose", string(T.Properties.VariableNames))
+        p = lower(strtrim(fillmissing(T.purpose, "constant", "")));
+        purpose(p == "screen") = "screen";
+    end
 end
 end
 

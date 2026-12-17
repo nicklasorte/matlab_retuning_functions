@@ -6,14 +6,18 @@ function c = read_link_budget_cases_rev1(app, file, in_floor_db)
 %   mac_pct_nexrad_end (mutual antenna gain percentile for every pair with
 %   a WSR-88D end; ATC-to-ATC pairs keep the synchronized gain), in_db (one
 %   I/N criterion for every pair, dB; blank for the pair inputs' values),
-%   source. Every case is evaluated from one step 2 run
+%   source, and optionally purpose: "criterion" (blank or no column) or
+%   "screen". A screen case only finds best-effort margin pairs
+%   (cpsat_margin_rows_rev1) and is never planned against, so its I/N may
+%   go below in_floor_db. Every case is evaluated from one step 2 run
 %   (retune_step2_cases_rev1).
 %
 %   Errors: retune:linkBudgetCases (missing column; a case_id twice,
 %   letter case ignored, not made of letters, digits, _ and -, or a
 %   reserved Windows name; a reliability or percentile not strictly between
 %   0 and 100, or a reliability with no exact column name; an in_db that
-%   isn't a finite number or empty; an I/N below in_floor_db).
+%   isn't a finite number or empty; an I/N below in_floor_db in a case
+%   that isn't a screen case; a purpose other than criterion or screen).
 %
 %   Built-ins: detectImportOptions, setvartype, readtable, str2double.
 arguments
@@ -59,9 +63,21 @@ if any(~(mac > 0 & mac < 100))
     error("retune:linkBudgetCases", "mac_pct_nexrad_end must be above 0 and below 100.");
 end
 rel_column_names_rev1(unique(rel)');    % every reliability must have an exact column name (red team RT-05)
-if any(ind < in_floor_db)
-    error("retune:linkBudgetCases", "in_db below the %g dB floor in case(s) %s.", in_floor_db, strjoin(id(ind < in_floor_db), ", "));
+purpose = repmat("criterion", numel(id), 1);
+if ismember("purpose", string(T.Properties.VariableNames))
+    p = lower(strtrim(fillmissing(T.purpose, "constant", "")));
+    p(p == "") = "criterion";
+    if any(~ismember(p, ["criterion", "screen"]))
+        error("retune:linkBudgetCases", "purpose must be criterion, screen, or blank: case(s) %s.", ...
+            strjoin(id(~ismember(p, ["criterion", "screen"])), ", "));
+    end
+    purpose = p;
 end
-c = table(id, rel, mac, ind, fillmissing(T.source, "constant", ""), ...
-    VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db", "source"]);
+low = ind < in_floor_db & purpose ~= "screen";
+if any(low)
+    error("retune:linkBudgetCases", "in_db below the %g dB floor in case(s) %s (only a screen case may go below it).", ...
+        in_floor_db, strjoin(id(low), ", "));
+end
+c = table(id, rel, mac, ind, fillmissing(T.source, "constant", ""), purpose, ...
+    VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db", "source", "purpose"]);
 end
