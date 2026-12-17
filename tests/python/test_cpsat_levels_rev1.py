@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOLVER = os.path.join(HERE, '..', '..', 'python', 'cpsat_assign_rev1.py')
 
 
-def run(records, rows, mode='ordered', soft=None, seconds=20):
+def run(records, rows, mode='ordered', soft=None, seconds=20, bounds=None, fail=False):
     d = tempfile.mkdtemp()
     cols = sorted({k for r in records for k in r})
     rf, ef, of, sf = (os.path.join(d, n) for n in ('r.csv', 'e.csv', 'o.csv', 's.json'))
@@ -20,7 +20,17 @@ def run(records, rows, mode='ordered', soft=None, seconds=20):
         with open(pf, 'w', newline='') as fh:
             w = csv.writer(fh); w.writerow(['a', 'b', 'soft_mhz', 'w_soft', 'level']); w.writerows(soft)
         args.append(pf)
+    if bounds is not None:
+        if soft is None:
+            args.append('')
+        bf = os.path.join(d, 'b.csv')
+        with open(bf, 'w', newline='') as fh:
+            w = csv.writer(fh); w.writerow(['goal', 'upper', 'ref']); w.writerows(bounds)
+        args.append(bf)
     p = subprocess.run(args, capture_output=True, text=True)
+    if fail:
+        assert p.returncode != 0, 'expected a failure'
+        return p.stderr, None
     assert p.returncode == 0, p.stderr
     out = {r['record_id']: r for r in csv.DictReader(open(of))}
     return out, json.load(open(sf))
@@ -189,6 +199,47 @@ def test_status_name_for_a_failed_level():
     spec.loader.exec_module(mod)
     assert mod.status_name(cp_model.UNKNOWN) == 'UNKNOWN'
     assert mod.status_name(cp_model.OPTIMAL) == 'OPTIMAL'
+
+
+LEVELS = [rec('a', 'A', 1, 2750, 2800, 2830, must_move=1, L3_below_mhz='2820', L3_w_below='1',
+              L4_over_mhz='2810', L4_w_over='1')]
+
+
+def test_bounds_from_a_looser_problem_keep_the_answer():
+    # test_level_order's problem: levels 3 and 4 reach 0 and -10. Bounds
+    # equal to those values (from a looser problem) are valid: same
+    # answer, both applied.
+    out, st = run(LEVELS, [], bounds=[(3, 0, 0), (4, -10, -10)])
+    assert freq(out, 'a') == 2820, out
+    assert [l['objective'] for l in st['levels']] == [0, -10], st
+    assert st['bounds_applied'] == [3, 4], st
+
+
+def test_bound_below_the_optimum_stops():
+    # Level 4's best is -10; an upper bound of -11 can't come from a looser
+    # problem. The solver finds the problem infeasible under the bound,
+    # feasible without it, and stops: the nesting check let a wrong bound
+    # through.
+    err, _ = run(LEVELS, [], bounds=[(3, 0, 0), (4, -11, -10)], fail=True)
+    assert 'contradicts' in err, err
+
+
+def test_bounds_stop_when_a_goal_differs():
+    # Level 3 ends at 0, the looser problem's value was 5 (bound 5, valid),
+    # so the problems differ above level 4 and level 4's bound (-20, wrong
+    # for this problem) isn't applied: the run solves; only level 3 applied.
+    out, st = run(LEVELS, [], bounds=[(3, 5, 5), (4, -20, -20)])
+    assert [l['objective'] for l in st['levels']] == [0, -10], st
+    assert st['bounds_applied'] == [3], st
+
+
+def test_infeasible_with_bounds_is_still_infeasible():
+    # a must move into 2800-2830 but z at 2815 needs 100 MHz: no plan with
+    # or without the bound, so the run stops with "no plan: INFEASIBLE",
+    # not "contradicts".
+    R = LEVELS + [dict(record_id='z', group='Z', step=0, current_freq_mhz=2815, cand_lo_mhz='NaN', cand_hi_mhz='NaN', w_move=0)]
+    err, _ = run(R, [('a', 'z', 100)], bounds=[(3, 0, 0)], fail=True)
+    assert 'no plan: INFEASIBLE' in err and 'contradicts' not in err, err
 
 
 if __name__ == '__main__':
