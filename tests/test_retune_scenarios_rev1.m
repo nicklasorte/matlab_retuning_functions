@@ -214,6 +214,36 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             end
             testCase.verifyError(@() retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(testCase.tmp, "o12"), ...
                 neighbor_dir=fake), "retune:cpsatImpliedInfeasible");
+            % Red team RT-06: the stopped run records INFEASIBLE in its own
+            % work status, so a tighter run can imply from it in turn.
+            d12 = dir(fullfile(testCase.tmp, "o12", "*_cpsat_*"));
+            st = dir(fullfile(d12(end).folder, d12(end).name, "work*", "status.json"));
+            testCase.verifyNotEmpty(st);
+            J = jsondecode(fileread(fullfile(st(1).folder, st(1).name)));
+            testCase.verifyEqual(string(J.status), "INFEASIBLE");
+            % Red team RT-02: a neighbor solved by other solver code is not
+            % used for bounds or infeasibility: it solves (no error).
+            inp = dir(fullfile(fake, "inputs_*.json"));
+            for q = 1:numel(inp)
+                J = jsondecode(fileread(fullfile(inp(q).folder, inp(q).name)));
+                J.solver = "other";
+                writelines(jsonencode(J), fullfile(inp(q).folder, inp(q).name));
+            end
+            d13 = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(testCase.tmp, "o13"), neighbor_dir=fake);
+            testCase.verifyTrue(contains(join(readlines(fullfile(d13, "run_summary.txt"))), "solver code differs"));
+        end
+
+        function idsWithAnUnknownLooserStopCleanly(testCase)
+            % Red team RT-05: ids with a looser not in the sheet, or a cycle
+            % through skipped scenarios, stop with retune:scenarios.
+            f = testCase.files;
+            sc = fullfile(testCase.tmp, "scen.csv");
+            run = @(o) retune_scenarios_rev1([], scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ids="S1", ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, o));
+            writelines(["scenario,looser"; "S1,S9"], sc);
+            testCase.verifyError(@() run("o14"), "retune:scenarios");
+            writelines(["scenario,looser"; "S1,S2"; "S2,S3"; "S3,S2"], sc);
+            testCase.verifyError(@() run("o15"), "retune:scenarios");
         end
 
         function idsSkipALooserToItsNearestChosenAncestor(testCase)
