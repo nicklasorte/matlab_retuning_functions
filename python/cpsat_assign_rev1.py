@@ -46,8 +46,8 @@ bounds.csv (optional; "" for soft_rows.csv when there are none): goal, upper,
   at least its value). While every goal solved so far equals the looser
   problem's value (ref), the next goal's best value can't exceed the
   looser problem's proven bound (upper), so that bound is added as a
-  constraint under a solver assumption: it lets the solver prove a goal
-  best as soon as it reaches the bound. If a solve under the assumptions
+  constraint (switched on by a literal fixed to true): it lets the solver prove a goal
+  best as soon as it reaches the bound. If a solve with the bounds
   is infeasible, it is solved again without them: feasible then means a
   bound was wrong (the problems aren't nested) and the run stops
   ("contradicts"); infeasible means the problem has no plan. A wrong
@@ -536,10 +536,21 @@ def main():
             return
         lit = m.NewBoolVar(f'bound_{g}')
         m.Add(expr <= math.floor(bounds[g][0] + 1e-9)).OnlyEnforceIf(lit)
-        bstate['lits'].append(lit)
+        # lit is fixed by a constraint, not a solver assumption: assumptions
+        # turn off presolve and run on one thread (a nested stage A took
+        # over 7 minutes at 100% CPU against 2 minutes without bounds).
+        # The fixing constraint's domain is relaxed to [0, 1] to re-solve
+        # without the bounds.
+        bstate['lits'].append(len(m.Proto().constraints))
+        m.Add(lit == 1)
         bstate['applied'].append(g)
-        m.ClearAssumptions()
-        m.AddAssumptions(bstate['lits'])
+
+    def set_bounds_on(on):
+        for ix in bstate['lits']:
+            ct = m.Proto().constraints[ix].linear
+            if len(ct.vars) != 1 or len(ct.domain) != 2:
+                sys.exit('internal: a bound fixing constraint is not a one-variable linear constraint')
+            ct.domain[0] = 1 if on else 0    # domain [lo, hi]: [1, 1] on, [0, 1] off
 
     def after_goal(g, val):
         if g not in bounds or val is None or abs(val - bounds[g][1]) > 0.5:
@@ -556,8 +567,8 @@ def main():
             s.parameters.num_search_workers = workers
             st = s.Solve(m)
             if st == cp_model.INFEASIBLE and bstate['lits']:
-                # infeasible under the bound assumptions: solve again without them
-                m.ClearAssumptions()
+                # infeasible under the bounds: solve again without them
+                set_bounds_on(False)
                 s2 = cp_model.CpSolver()
                 s2.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
                 s2.parameters.num_search_workers = workers
@@ -565,7 +576,7 @@ def main():
                 if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                     sys.exit(f'a bound from the looser problem contradicts this problem (goals {bstate["applied"]}): '
                              'the problems are not nested')
-                m.AddAssumptions(bstate['lits'])
+                set_bounds_on(True)
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE) and keep_on_fail:
                 return None, st
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
