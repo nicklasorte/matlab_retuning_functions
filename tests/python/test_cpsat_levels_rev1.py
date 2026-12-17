@@ -307,6 +307,16 @@ def test_flex_levels_need_ordered_mode():
     err, _ = run(flex(2840, 2870, L3_w_waves='1'), [('a', 'n', 10)], mode='any', fail=True)
     assert 'ordered' in err, err
 
+
+def test_cross_level_without_xg_group_stops():
+    # A cross-rule weight with no xg_group column would count nothing:
+    # the run stops instead.
+    R = flex(2845, 2855, L3_w_cross='1')
+    for r in R:
+        del r['xg_group']
+    err, _ = run(R, [('a', 'n', 10)], fail=True)
+    assert 'xg_group' in err, err
+
 if __name__ == '__main__':
     fails = 0
     for k, v in list(globals().items()):
