@@ -97,6 +97,9 @@ mode_final = c.mode;
 rows = renamevars(E, ["tx", "rx"], ["a", "b"]);
 writetable(E, fullfile(run_dir, "edges_" + run_id + ".csv"));    % before the solve (neighbor_dir)
 nb = neighbor_files(opts.neighbor_dir);
+% solver code version: a neighbor solved by other code isn't used for bounds (red team RT-02)
+solver = file_sha256_rev1(app, fullfile(fileparts(fileparts(fileparts(mfilename("fullpath")))), "python", ...
+    "cpsat_assign_rev1.py"), normalize_eol=true);
 nb_note = strings(0, 1); bounds_used = zeros(0, 1);
 Sa = [];
 if nc
@@ -107,8 +110,8 @@ if nc
     end
     fa = fullfile(run_dir, "records_" + run_id + "_stage_a.csv");
     writetable(Ra, fa);
-    writelines(jsonencode(struct(mode=c.mode, n_soft=height(soft_a))), fullfile(run_dir, "inputs_" + run_id + "_stage_a.json"));
-    [Ra, bnd, note] = use_neighbor(nb, "stage_a", Ra, fa, E, c.mode, height(soft_a));
+    writelines(jsonencode(struct(mode=c.mode, n_soft=height(soft_a), solver=solver)), fullfile(run_dir, "inputs_" + run_id + "_stage_a.json"));
+    [Ra, bnd, note] = use_neighbor(nb, "stage_a", Ra, fa, E, c.mode, height(soft_a), solver);
     nb_note(end + 1) = "stage A: " + note;
     Sa = cpsat_assign_rev1(app, Ra, rows, mode=c.mode, seconds=c.seconds, ...
         max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a, ...
@@ -139,11 +142,11 @@ if height(M) > 0
 end
 ff = fullfile(run_dir, "records_" + run_id + ".csv");
 writetable(R, ff);
-writelines(jsonencode(struct(mode=mode_final, n_soft=height(soft_f))), fullfile(run_dir, "inputs_" + run_id + ".json"));
+writelines(jsonencode(struct(mode=mode_final, n_soft=height(soft_f), solver=solver)), fullfile(run_dir, "inputs_" + run_id + ".json"));
 if nc
-    [R, ~, note] = use_neighbor(nb, "final_hints_only", R, ff, E, mode_final, height(soft_f));    % stage B rests on stage A's plan
+    [R, ~, note] = use_neighbor(nb, "final_hints_only", R, ff, E, mode_final, height(soft_f), solver);    % stage B rests on stage A's plan
 else
-    [R, bnd, note] = use_neighbor(nb, "final", R, ff, E, mode_final, height(soft_f));
+    [R, bnd, note] = use_neighbor(nb, "final", R, ff, E, mode_final, height(soft_f), solver);
 end
 nb_note(end + 1) = "final: " + note;
 if nc
@@ -282,7 +285,7 @@ nb = struct(dir=d, rid=string(rid), edges=f("edges_" + rid + ".csv"), status=f("
         status=f("cpsat_status_" + rid + ".json")));
 end
 
-function [R, bnd, note] = use_neighbor(nb, stage, R, rfile, E, mode_x, n_soft)
+function [R, bnd, note] = use_neighbor(nb, stage, R, rfile, E, mode_x, n_soft, solver)
 % Hints from the neighbor's plan for this stage; bounds or implied
 % infeasibility when the problems are nested (cpsat_nesting_rev1).
 bnd = table();
@@ -312,6 +315,10 @@ if ~isfile(s.records) || ~isfile(nb.edges) || ~isfile(s.inputs)
     return
 end
 in_y = jsondecode(fileread(s.inputs));
+if ~isfield(in_y, "solver") || string(in_y.solver) ~= solver
+    note = note + "; not nested (the neighbor's solver code differs)";
+    return
+end
 if string(in_y.mode) ~= mode_x || in_y.n_soft > 0 || n_soft > 0
     note = note + "; not nested (mode or soft rows differ)";
     return
@@ -327,6 +334,10 @@ if ~isfile(s.status)
     if isfile(s.work) && ~isfile(s.plan)
         w = jsondecode(fileread(s.work));
         if isfield(w, "status") && string(w.status) == "INFEASIBLE"
+            % record it for the next tighter run (red team RT-06)
+            if key == "stage_a", wd = fullfile(fileparts(rfile), "work_stage_a"); else, wd = fullfile(fileparts(rfile), "work"); end
+            if ~isfolder(wd), mkdir(wd); end
+            writelines(jsonencode(struct(status="INFEASIBLE", implied_by=nb.dir)), fullfile(wd, "status.json"));
             error("retune:cpsatImpliedInfeasible", "Nested in %s, whose problem has no plan (INFEASIBLE): no plan here either.", nb.dir);
         end
     end

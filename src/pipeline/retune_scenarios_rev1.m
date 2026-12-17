@@ -101,10 +101,13 @@ if ~isempty(opts.ids)
     for k = find(keep)'
         lz = SC.looser(k);
         seen = strings(0, 1);
-        while lz ~= "" && ~keep(SC.scenario == lz) && ~ismember(lz, seen) && any(SC.scenario == lz)
+        while lz ~= "" && any(SC.scenario == lz) && ~keep(SC.scenario == lz)
+            if ismember(lz, seen)
+                error("retune:scenarios", "The looser neighbors form a cycle: %s", strjoin([seen(:); lz], ", "));
+            end
             seen(end + 1) = lz; %#ok<AGROW> short chain
             lz = SC.looser(SC.scenario == lz);
-        end
+        end    % a name not in the sheet stays; order_by_looser reports it
         SC.looser(k) = lz;
     end
     SC = SC(keep, :);
