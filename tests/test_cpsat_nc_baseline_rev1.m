@@ -169,6 +169,52 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "core cleared: 2 of 2")));
         end
 
+        function hybridStageBFixesKeepWeightOnStayers(testCase)
+            % Two-frequency run (hybrid, Nick, December 18, 2026). B2 is a
+            % second frequency of radar B1 (site 2, 2870 MHz). By hand: in
+            % stage A B2 is optional (w_keep above 0); the stage A plan keeps
+            % it where it is (moved 0, released 0), so stage B fixes it
+            % (step 0) and its keep weight must be 0, or the solver rejects
+            % an optional record that can't move. A1 moves to 2900 and
+            % keeps step 2 and its keep weight of 0.
+            [c2, gmf2] = testCase.two_freq_inputs();
+            [P, E] = cpsat_problem_rev1([], gmf2, testCase.lb, testCase.ga, c2, "n1", "n2");
+            [R, m] = cpsat_records_rev1([], P, c2);
+            [Ra, ma] = cpsat_nc_stage_a_rev1([], R, P, E, m, c2);
+            ib2 = find(Ra.record_id == "B2");
+            testCase.verifyGreaterThan(Ra.w_keep(ib2), 0);
+            moved = double(ismember(Ra.record_id, ["A1" "N1" "N2" "N3"]));
+            newf = Ra.current_freq_mhz; newf(Ra.record_id == "A1") = 2900;
+            pa = table(Ra.record_id, moved, newf, (1:height(Ra))', zeros(height(Ra), 1), ...
+                VariableNames=["record_id", "moved", "new_freq_mhz", "switch_seq", "released"]);
+            Rb = cpsat_nc_stage_b_rev1([], Ra, pa, ma, c2);
+            testCase.verifyEqual(Rb.step(Rb.record_id == "B2"), 0);
+            testCase.verifyEqual(Rb.w_keep(Rb.record_id == "B2"), 0);
+            testCase.verifyEqual(Rb.w_keep(Rb.step == 0), zeros(nnz(Rb.step == 0), 1));
+        end
+
+        function hybridEndToEnd(testCase)
+            % Both stages with the hybrid goal and two records for radar B1
+            % (B1 2850, B2 2870 MHz, no row between them). By hand: the run
+            % finishes with no failing rows, and B2, which nothing limits,
+            % keeps its frequency (released 0).
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            [~, gmf2, set2] = testCase.two_freq_inputs();
+            d = testCase.tmp;
+            writetable(gmf2, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=set2, step1_phase="n1", step2_phase="n2", out_root=d);
+            [~, run_id] = fileparts(run_dir);
+            plan = readtable(fullfile(run_dir, "plan_" + run_id + ".csv"), TextType="string");
+            testCase.verifyEqual(plan.released(plan.radar_id == "B2"), 0);
+            txt = readlines(fullfile(run_dir, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "failing 0")));
+        end
+
         function flexGoalsInStageA(testCase)
             % flex_goals cross_agency_then_waves (Nick, December 17, 2026):
             % stage A gets two levels after every other goal: fewest rules
@@ -263,6 +309,23 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             end
         end
     end
+
+    methods (Access = private)
+        function [c2, gmf2, f] = two_freq_inputs(testCase)
+            % The baseline inputs with B2 (a second frequency of radar B1)
+            % and the hybrid settings: two frequencies kept where possible.
+            gmf2 = [testCase.gmf; table("B2", "ATC", "ASR-9", 2, "L2", 2870, "XX", ...
+                VariableNames=testCase.gmf.Properties.VariableNames)];
+            T = read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
+            for kv = ["hybrid" "true"; "single_freq_atc" "false"; "release_first" "false"]'
+                T.value(T.setting == kv(1)) = kv(2);
+            end
+            f = fullfile(testCase.tmp, "cpsat_settings_two_freq.csv");
+            writetable(T, f);
+            c2 = read_cpsat_settings_rev1([], f);
+        end
+    end
+
 end
 
 function T = read_settings(f)
@@ -272,4 +335,5 @@ io = detectImportOptions(f, Delimiter=",");
 io.VariableNamesLine = 1; io.DataLines = [2 Inf];
 io = setvartype(io, "string");
 T = readtable(f, io);
+
 end

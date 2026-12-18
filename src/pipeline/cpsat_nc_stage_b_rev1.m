@@ -11,7 +11,9 @@ function R = cpsat_nc_stage_b_rev1(app, R, plan_a, m, c)
 %   NEXRAD switches before any ATC record (NEXRAD step 1, ATC step 2).
 %   Goal levels: 3 most NEXRAD at or below c.nc_keep_at_or_below_mhz,
 %   4 fewest NEXRAD MHz above c.nc_floor_mhz. The first goal's weights are
-%   kept, so the core records cleared in stage A stay cleared.
+%   kept, so the core records cleared in stage A stay cleared. A record that
+%   stage A kept in place is fixed in stage B and loses its keep weight
+%   (hybrid runs: an optional record must be able to move).
 %
 %   Errors: retune:cpsatNc (plan_a doesn't cover the records).
 %
@@ -38,6 +40,12 @@ R.must_move(mvd) = 1;
 stay = atc & R.step > 0 & ~mvd & pa.released == 0;
 R.step(stay) = 0;
 R.step(atc & R.step > 0) = 2;
+% A fixed record can't be optional: a second ATC frequency that stage A
+% kept in place has step 0 now, so it keeps no weight (hybrid runs, Nick,
+% December 18, 2026). Built-ins: logical indexing.
+if ismember("w_keep", string(R.Properties.VariableNames))
+    R.w_keep(R.step == 0) = 0;
+end
 mvn = nex & R.step > 0;
 R.step(mvn) = 1;
 R.cand_lo_mhz(mvn) = c.nc_floor_mhz;
