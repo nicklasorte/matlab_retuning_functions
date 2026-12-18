@@ -274,13 +274,14 @@ classdef test_step2_cases_rev1 < matlab.unittest.TestCase
             c = table("calc", 20, 99, NaN, "false", VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db", "cap_at_gmf_separation"]);
             out = fullfile(testCase.folder, "c1");
             write_case_config_rev1([], src, out, c);
-            r = readtable(fullfile(out, "run_settings_rev1.csv"), TextType="string", Delimiter=",");
-            testCase.verifyEqual(string(r.value(r.setting == "cap_at_gmf_separation")), "false");
+            o = setvartype(detectImportOptions(fullfile(out, "run_settings_rev1.csv"), Delimiter=","), "string");   % text, not guessed types
+            r = readtable(fullfile(out, "run_settings_rev1.csv"), o);
+            testCase.verifyEqual(r.value(r.setting == "cap_at_gmf_separation"), "false");
             c.cap_at_gmf_separation = "";
             out = fullfile(testCase.folder, "c2");
             write_case_config_rev1([], src, out, c);
-            r = readtable(fullfile(out, "run_settings_rev1.csv"), TextType="string", Delimiter=",");
-            testCase.verifyEqual(string(r.value(r.setting == "cap_at_gmf_separation")), "true");
+            r = readtable(fullfile(out, "run_settings_rev1.csv"), o);
+            testCase.verifyEqual(r.value(r.setting == "cap_at_gmf_separation"), "true");
             writelines(["setting,value,unit,source"; "itm_reliability_pct,20,percent,s"], fullfile(src, "run_settings_rev1.csv"));
             c.cap_at_gmf_separation = "false";
             testCase.verifyError(@() write_case_config_rev1([], src, fullfile(testCase.folder, "c3"), c), "retune:linkBudgetCases");

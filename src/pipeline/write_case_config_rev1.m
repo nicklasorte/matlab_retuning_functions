@@ -11,7 +11,8 @@ function write_case_config_rev1(app, config_dir, out_dir, c)
 %                            read_link_budget_cases_rev1) with c.in_db below
 %                            in_floor_db, in_floor_db = c.in_db, so its
 %                            config loads (a screen case is never planned
-%                            against)
+%                            against); cap_at_gmf_separation
+%                            (c.cap_at_gmf_separation, when not blank)
 %   c is one row of read_link_budget_cases_rev1. Other values are copied as
 %   text, unchanged.
 %
@@ -59,6 +60,15 @@ if ismember("purpose", string(c.Properties.VariableNames)) && c.purpose == "scre
     if isscalar(kf) && c.in_db < str2double(r.value(kf))
         r.value(kf) = compose("%.15g", c.in_db);
     end
+end
+if ismember("cap_at_gmf_separation", string(c.Properties.VariableNames)) && strlength(c.cap_at_gmf_separation) > 0
+    % Nick, December 18, 2026: a case that uses only the calculated
+    % separation sets the link budget's GMF cap off.
+    kc = find(r.setting == "cap_at_gmf_separation");
+    if numel(kc) ~= 1
+        error("retune:linkBudgetCases", "Case %s sets cap_at_gmf_separation, but run_settings doesn't have it once.", c.case_id);
+    end
+    r.value(kc) = c.cap_at_gmf_separation;
 end
 writetable(r, rf);
 end
