@@ -244,49 +244,6 @@ classdef test_step2_cases_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(p.in_db, [10; 6]);
         end
 
-        function caseReadsGmfCapColumn(testCase)
-            % Optional column cap_at_gmf_separation (Nick, December 18,
-            % 2026: a scenario that uses only the calculated separation,
-            % run with the baseline every time). By hand: "false" and
-            % "true" read as given; blank, or no column, reads "" (keep the
-            % run setting); any other word stops.
-            f = fullfile(testCase.folder, "cases.csv");
-            h = "case_id,itm_reliability_pct,mac_pct_nexrad_end,in_db,source,cap_at_gmf_separation";
-            writelines([h; "base,20,99,,a,"; "calc,20,99,,b,false"; "capped,20,99,,c,TRUE"], f);
-            c = read_link_budget_cases_rev1([], f, -6);
-            testCase.verifyEqual(c.cap_at_gmf_separation, [""; "false"; "true"]);
-            writelines([h; "calc,20,99,,b,no"], f);
-            testCase.verifyError(@() read_link_budget_cases_rev1([], f, -6), "retune:linkBudgetCases");
-            writelines(["case_id,itm_reliability_pct,mac_pct_nexrad_end,in_db,source"; "base,20,99,,a"], f);
-            testCase.verifyEqual(read_link_budget_cases_rev1([], f, -6).cap_at_gmf_separation, "");
-        end
-
-        function caseConfigSetsGmfCap(testCase)
-            % A case with cap_at_gmf_separation "false" writes false into
-            % run_settings; "" keeps the copied value ("true"). By hand:
-            % "false" then "true". A case that sets it when run_settings has
-            % no such row stops.
-            src = fullfile(testCase.folder, "cfg"); mkdir(src);
-            writelines(["tx_type,rx_type,mac_percentile_pct,in_db,in_kind,source,verify_flag"; ...
-                "ASR-9,WSR-88D,99,10,single-entry,s,v"], fullfile(src, "pair_inputs_rev1.csv"));
-            writelines(["setting,value,unit,source"; "itm_reliability_pct,20,percent,s"; "cap_at_gmf_separation,true,,s"], ...
-                fullfile(src, "run_settings_rev1.csv"));
-            c = table("calc", 20, 99, NaN, "false", VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db", "cap_at_gmf_separation"]);
-            out = fullfile(testCase.folder, "c1");
-            write_case_config_rev1([], src, out, c);
-            o = setvartype(detectImportOptions(fullfile(out, "run_settings_rev1.csv"), Delimiter=","), "string");   % text, not guessed types
-            r = readtable(fullfile(out, "run_settings_rev1.csv"), o);
-            testCase.verifyEqual(r.value(r.setting == "cap_at_gmf_separation"), "false");
-            c.cap_at_gmf_separation = "";
-            out = fullfile(testCase.folder, "c2");
-            write_case_config_rev1([], src, out, c);
-            r = readtable(fullfile(out, "run_settings_rev1.csv"), o);
-            testCase.verifyEqual(r.value(r.setting == "cap_at_gmf_separation"), "true");
-            writelines(["setting,value,unit,source"; "itm_reliability_pct,20,percent,s"], fullfile(src, "run_settings_rev1.csv"));
-            c.cap_at_gmf_separation = "false";
-            testCase.verifyError(@() write_case_config_rev1([], src, fullfile(testCase.folder, "c3"), c), "retune:linkBudgetCases");
-        end
-
         function caseConfigKeepsReliabilityPrecision(testCase)
             % Red team RT-11 (re-review): the reliability written to
             % run_settings keeps 15 digits; 12.345678901 is not rounded.

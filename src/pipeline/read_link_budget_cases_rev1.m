@@ -78,17 +78,6 @@ if any(low)
     error("retune:linkBudgetCases", "in_db below the %g dB floor in case(s) %s (only a screen case may go below it).", ...
         in_floor_db, strjoin(id(low), ", "));
 end
-% Optional column cap_at_gmf_separation (Nick, December 18, 2026: a case
-% that uses only the calculated separation): true or false sets the link
-% budget run setting for that case; blank keeps the run setting.
-cap = repmat("", numel(id), 1);
-if ismember("cap_at_gmf_separation", string(T.Properties.VariableNames))
-    cap = lower(strtrim(fillmissing(T.cap_at_gmf_separation, "constant", "")));
-    if any(~ismember(cap, ["", "true", "false"]))
-        error("retune:linkBudgetCases", "cap_at_gmf_separation must be true, false, or blank: case(s) %s.", ...
-            strjoin(id(~ismember(cap, ["", "true", "false"])), ", "));
-    end
-end
-c = table(id, rel, mac, ind, fillmissing(T.source, "constant", ""), purpose, cap, ...
-    VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db", "source", "purpose", "cap_at_gmf_separation"]);
+c = table(id, rel, mac, ind, fillmissing(T.source, "constant", ""), purpose, ...
+    VariableNames=["case_id", "itm_reliability_pct", "mac_pct_nexrad_end", "in_db", "source", "purpose"]);
 end
