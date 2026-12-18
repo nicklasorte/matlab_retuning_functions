@@ -79,7 +79,21 @@ gmf = readtable(opts.gmf_file, TextType="string", Delimiter=",");
 if ~isempty(opts.states)
     gmf = gmf(ismember(gmf.state, opts.states), :);
 end
-lb = readtable(opts.lb_file, TextType="string", Delimiter=",");
+if c.separation == "calculated"
+    % The calculated separation only, at most the ceiling, with no GMF cap
+    % (Nick, December 18, 2026); rows from the link budget's evaluated
+    % pairs file beside opts.lb_file.
+    if c.gmf_cap ~= "record"
+        error("retune:cpsatStep3", "separation calculated takes no GMF cap; set gmf_cap to record (got %s).", c.gmf_cap);
+    end
+    ef = extractBefore(opts.lb_file, strlength(opts.lb_file) - 3) + "_evaluated.csv";
+    if ~isfile(ef) && isfile(ef + ".gz")
+        ef = ef + ".gz";
+    end
+    lb = calculated_separation_rows_rev1(app, ef, c.calculated_ceiling_mhz);
+else
+    lb = readtable(opts.lb_file, TextType="string", Delimiter=",");
+end
 lb = lb(ismember(string(lb.tx_gmf_serial), string(gmf.gmf_serial)) & ismember(string(lb.rx_gmf_serial), string(gmf.gmf_serial)), :);
 ga = read_ga_settings_rev1(app, opts.settings_file);
 if ~isempty(opts.lb_adjust)

@@ -342,7 +342,7 @@ function k = known_optional_settings()
 % CP-SAT settings a scenario may set that the baseline sheet may lack.
 k = ["gmf_cap"; "baseline"; "margin_mhz"; "margin_case"; "margin_w"; "margin_rank"; "no_working_separation_mhz"
     "nc_clear_ref_mhz"; "nc_nexrad_band_mhz"; "nc_nexrad_soft_top_mhz"; "nc_guard_thresholds_mhz"; "nc_floor_mhz"
-    "nc_keep_at_or_below_mhz"; "nc_stage_b_mode"];
+    "nc_keep_at_or_below_mhz"; "nc_stage_b_mode"; "separation"; "calculated_ceiling_mhz"];
 end
 
 function T = read_text_table(f)
