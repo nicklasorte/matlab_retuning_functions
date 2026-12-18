@@ -444,6 +444,9 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             writetable([T; table(["gmf_cap"; "gmf_cap_from_mhz"], ["radar"; "100"], VariableNames=["setting", "value"])], g);
             cs = read_cpsat_settings_rev1([], g);
             testCase.verifyEqual(cs.gmf_cap_from_mhz, 100);
+            % none (a scenario's way back to every row) reads NaN, also with gmf_cap record.
+            writetable([T; table(["gmf_cap"; "gmf_cap_from_mhz"], ["record"; "none"], VariableNames=["setting", "value"])], g);
+            testCase.verifyTrue(isnan(read_cpsat_settings_rev1([], g).gmf_cap_from_mhz));
             for bad = {["gmf_cap"; "radar"; "gmf_cap_from_mhz"; "0"], ["gmf_cap"; "radar"; "gmf_cap_from_mhz"; "-5"], ...
                     ["gmf_cap"; "radar"; "gmf_cap_from_mhz"; "high"], ["gmf_cap"; "record"; "gmf_cap_from_mhz"; "100"]}
                 b = reshape(bad{1}, 2, []).';

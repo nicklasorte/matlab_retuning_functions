@@ -25,6 +25,8 @@ function [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga_settings, c, step1_p
 %     records included (rows within one radar keep their value).
 %     c.gmf_cap = "radar_kept": the same, but a record pair that is both
 %     retired doesn't count (red team 2026-12-16 RT-01 sensitivity case).
+%     With c.gmf_cap_from_mhz, only rows needing at least that many MHz
+%     are capped (Nick, December 18, 2026: the 100 MHz pairs only).
 %
 %   P  table: radar_id, radar_type, family, radar_group, step (1, 2, or 0
 %      for records that don't move), mover, current_freq_mhz,
@@ -126,7 +128,11 @@ if isfield(c, "gmf_cap") && ismember(c.gmf_cap, ["radar", "radar_kept"])
     [~, it] = ismember(string(edges.tx), ids);
     [~, ir] = ismember(string(edges.rx), ids);
     req = double(edges.required_mhz);
-    for q = find(it > 0 & ir > 0)'
+    from = -Inf;
+    if isfield(c, "gmf_cap_from_mhz") && isfinite(c.gmf_cap_from_mhz)
+        from = c.gmf_cap_from_mhz;
+    end
+    for q = find(it > 0 & ir > 0 & req >= from)'
         ga = grp0(it(q)); gb = grp0(ir(q));
         if ga == gb, continue, end
         ia = find(grp0 == ga); ib = find(grp0 == gb);
