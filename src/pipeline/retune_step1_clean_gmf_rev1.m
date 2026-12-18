@@ -41,6 +41,8 @@ arguments
     opts.max_ant_height_m (1, 1) double = Inf
     opts.merge_half_mhz_pairs (1, 1) logical = false
     opts.near_agency_km (1, 1) double = 0
+    opts.merge_pair_mhz (1, 1) double = 0
+    opts.merge_pair_types (1, :) string = string.empty
 end
 
 args = {"exclusion_csv", opts.exclusion_csv, "shared_locations_csv", opts.shared_csv};
@@ -55,6 +57,9 @@ if opts.merge_half_mhz_pairs
 end
 if opts.near_agency_km > 0
     args = [args, {"near_agency_km", opts.near_agency_km}];
+end
+if opts.merge_pair_mhz > 0
+    args = [args, {"merge_pair_mhz", opts.merge_pair_mhz, "merge_pair_types", opts.merge_pair_types}];
 end
 [radars, sites, out_csv] = run_inventory_rev1(app, opts.gmf_xlsx, opts.equip_map, opts.out_folder, ...
     "run_id", opts.run_id, "allowed_root", env.allowed_root, args{:});

@@ -147,6 +147,16 @@ end
 % stays (Nick, December 17, 2026: "add both gmf assignment numbers to the
 % row for the atc, even though we drop one assignment"). Built-ins:
 % unique, sort, strjoin, compose.
+% Partners that step 1 merged into a record (merged_serials, when the
+% table has it) follow their record.
+merged = strings(height(R2), 1);
+if ismember("merged_serials", string(gmf.Properties.VariableNames))
+    m = string(gmf.merged_serials(k));
+    m(ismissing(m)) = "";
+    merged = m;
+end
+with_merged = ids;
+with_merged(merged ~= "") = ids(merged ~= "") + ";" + merged(merged ~= "");
 radar_serials = strings(height(R2), 1);
 released_serials = strings(height(R2), 1);
 released_freq = strings(height(R2), 1);
@@ -154,7 +164,7 @@ for gg = unique(grp0)'
     r = find(grp0 == gg);
     [~, o] = sort(cur(r));
     r = r(o);
-    radar_serials(r) = strjoin(ids(r), ";");
+    radar_serials(r) = strjoin(with_merged(r), ";");
     rr = r(retire(r));
     if ~isempty(rr)
         released_serials(r(~retire(r))) = strjoin(ids(rr), ";");
