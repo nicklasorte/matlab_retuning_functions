@@ -55,6 +55,18 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
         end
     end
 
+    methods (Static)
+        function T = read_settings(f)
+            % Every row as text, header on line 1 (readtable's own header
+            % detection drops a first row whose value is text).
+            io = detectImportOptions(f, Delimiter=",");
+            io.VariableNamesLine = 1;
+            io.DataLines = [2 Inf];
+            io = setvartype(io, "string");
+            T = readtable(f, io);
+        end
+    end
+
     methods (Test)
         function problemKeepsTheLowerRecord(testCase)
             % Single frequency, lowest in 2700-2800, released first: A2
@@ -226,13 +238,13 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(isnan(testCase.c.baseline_workers));
             testCase.verifyEqual(testCase.c.baseline_seed, -1);
             f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
-            T = readtable(f, TextType="string", Delimiter=",");
+            T = test_cpsat_step3_rev1.read_settings(f);
             T2 = [T; table(["baseline_workers"; "baseline_seed"], ["1"; "11"], VariableNames=["setting", "value"])];
             g = fullfile(testCase.tmp, "seed.csv");
             writetable(T2, g);
-            c = read_cpsat_settings_rev1([], g);
-            testCase.verifyEqual(c.baseline_workers, 1);
-            testCase.verifyEqual(c.baseline_seed, 11);
+            cs = read_cpsat_settings_rev1([], g);
+            testCase.verifyEqual(cs.baseline_workers, 1);
+            testCase.verifyEqual(cs.baseline_seed, 11);
             for bad = {["baseline_workers"; "0"], ["baseline_workers"; "1.5"], ["baseline_seed"; "-2"]}
                 T3 = [T; table(bad{1}(1), bad{1}(2), VariableNames=["setting", "value"])];
                 writetable(T3, g);
@@ -253,7 +265,7 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             writetable(testCase.gmf, fullfile(d, "clean.csv"));
             writetable(testCase.lb, fullfile(d, "lb.csv"));
             writetable(testCase.ga, fullfile(d, "ga.csv"));
-            T = readtable(fullfile(d, "cpsat_settings_rev1.csv"), TextType="string", Delimiter=",");
+            T = test_cpsat_step3_rev1.read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
             T = [T; table(["baseline_workers"; "baseline_seed"], ["1"; "11"], VariableNames=["setting", "value"])];
             cf = fullfile(d, "cpsat_seed.csv");
             writetable(T, cf);

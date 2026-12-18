@@ -1,7 +1,7 @@
 """Frequency assignment with OR-Tools CP-SAT, called by cpsat_assign_rev1.m.
 
 Usage: python3 cpsat_assign_rev1.py records.csv rows.csv out.csv status.json
-       mode seconds workers max_rounds [soft_rows.csv] [bounds.csv]
+       mode seconds workers max_rounds [soft_rows.csv] [bounds.csv] [--seed=N]
 
 records.csv columns (one row per record):
   record_id, group (records of one radar switch together), step (0 never
@@ -135,6 +135,15 @@ def num(x):
 
 
 def main():
+    # --seed=N anywhere: fixed search seed (with one worker the solve repeats)
+    seed = -1
+    argv = []
+    for a in sys.argv:
+        if a.startswith('--seed='):
+            seed = int(a.split('=', 1)[1])
+        else:
+            argv.append(a)
+    sys.argv = argv
     rec_f, rows_f, out_f, status_f, mode = sys.argv[1:6]
     seconds, workers, max_rounds = float(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8])
     soft_f = sys.argv[9] if len(sys.argv) > 9 else ''
@@ -610,6 +619,8 @@ def main():
             s = cp_model.CpSolver()
             s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
             s.parameters.num_search_workers = workers
+            if seed >= 0:
+                s.parameters.random_seed = seed
             st = s.Solve(m)
             if st == cp_model.INFEASIBLE and bstate['lits']:
                 # infeasible under the bounds: solve again without them
@@ -617,6 +628,8 @@ def main():
                 s2 = cp_model.CpSolver()
                 s2.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
                 s2.parameters.num_search_workers = workers
+                if seed >= 0:
+                    s2.parameters.random_seed = seed
                 st2 = s2.Solve(m)
                 if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                     sys.exit(f'a bound from the looser problem contradicts this problem (goals {bstate["applied"]}): '
@@ -740,7 +753,8 @@ def main():
                'objective': obj1_val, 'bound': obj1_bound,
                'objective2': obj2_val, 'bound2': obj2_bound, 'levels': level_out,
                'soft_met': sum(state.get('met', [])), 'soft_pairs': len(soft), 'bounds_applied': bstate['applied'],
-               'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
+               'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode,
+               'workers': workers, 'seed': seed}, open(status_f, 'w'))
 
 
 def status_name(st):
