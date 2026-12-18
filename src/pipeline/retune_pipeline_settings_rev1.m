@@ -66,6 +66,9 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     near_agency_km          step 1 stops on two records of one family
 %                             from different agencies closer than this, km,
 %                             at least 0 (absent: 0, no check)
+%     near_all_agencies       true or false: the near_agency_km check also
+%                             pairs records of one agency at different
+%                             sites (absent: false)
 %     run_scenarios           true or false: after the link budget, solve
 %                             every row of the inputs sheet scenarios with
 %                             CP-SAT (retune_scenarios_rev1; step3/
@@ -183,6 +186,14 @@ if any(T.setting == "near_agency_km")
     if ~(s.near_agency_km >= 0)
         error("retune:pipelineSettings", "near_agency_km must be a number at least 0 (got %s).", get("near_agency_km"));
     end
+end
+s.near_all_agencies = false;
+if any(T.setting == "near_all_agencies")
+    v = lower(get("near_all_agencies"));
+    if ~ismember(v, ["true", "false"])
+        error("retune:pipelineSettings", "near_all_agencies must be true or false (got %s).", v);
+    end
+    s.near_all_agencies = v == "true";
 end
 s.baseline_bands = "";
 s.baseline_criteria = "";
