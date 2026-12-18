@@ -81,6 +81,60 @@ def test_no_dtime_unchanged():
     assert st['dtime'] == 0, st
 
 
+def test_each_level_gets_its_own_budget():
+    # Red team RT-04 (M1): with a tiny budget (0.05) every extra level stops
+    # at the work limit and spends about the whole budget, not what an
+    # earlier level left over. By hand: each level's work is at least 0.04.
+    R, rows = instance()
+    _, st = run(R, rows, ['--seed=3', '--dtime=0.05'], 300)
+    assert len(st['levels']) >= 2, st['levels']
+    # with its own 0.05 each level finds a plan (both FEASIBLE with seed 3);
+    # a level left with what the one before didn't spend finds none
+    assert all(lv['status'] in ('OPTIMAL', 'FEASIBLE') for lv in st['levels']), st['levels']
+    for lv in st['levels']:
+        if lv['stopped_by'] != 'optimal':
+            assert lv['work'] >= 0.04, lv
+            # its own work only, not the goals before it (goal 1 alone
+            # spends more than 0.05 on this laydown)
+            assert lv['work'] <= 0.05 + 0.01, lv
+            assert lv['stopped_by'] == 'work_limit', lv
+    assert st['wall_capped'] is False, st
+
+
+def test_wall_stop_named_per_level():
+    # RT-04 (M2 to M4): a 3 s wall cap with a work budget no level can
+    # reach (1000). By hand: every level that isn't optimal says
+    # wall_limit, spent less work than the budget, and wall_capped is true.
+    R, rows = instance()
+    _, st = run(R, rows, ['--seed=3', '--dtime=1000'], 3)
+    early = [lv for lv in st['levels'] if lv['stopped_by'] != 'optimal']
+    assert early, st['levels']
+    for lv in early:
+        assert lv['stopped_by'] == 'wall_limit', lv
+        assert lv['work'] < 1000, lv
+    assert st['wall_capped'] is True, st
+
+
+def test_no_plan_status_names_the_limit():
+    # RT-06: when the first goal finds no plan, the status file still says
+    # which limit applied. A 140-record laydown with a budget of 0.001 finds
+    # no plan (a 1 s wall limit gave UNKNOWN on it); by hand: the run fails,
+    # and status.json has dtime 0.001 and wall_capped false.
+    R, rows = instance(140, 9)
+    d = tempfile.mkdtemp()
+    rf, ef, of, sf = (os.path.join(d, n) for n in ('r.csv', 'e.csv', 'o.csv', 's.json'))
+    cols = sorted({k for r in R for k in r})
+    with open(rf, 'w', newline='') as fh:
+        w = csv.DictWriter(fh, cols, restval='NaN'); w.writeheader(); w.writerows(R)
+    with open(ef, 'w', newline='') as fh:
+        w = csv.writer(fh); w.writerow(['a', 'b', 'required_mhz']); w.writerows(rows)
+    p = subprocess.run([sys.executable, SOLVER, rf, ef, of, sf, 'ordered', '300', '1', '50', '--seed=3', '--dtime=0.001'],
+                       capture_output=True, text=True)
+    assert p.returncode != 0, 'expected no plan'
+    st = json.load(open(sf))
+    assert st['dtime'] == 0.001 and st['wall_capped'] is False, st
+
+
 if __name__ == '__main__':
     bad = 0
     for name, fn in list(globals().items()):
