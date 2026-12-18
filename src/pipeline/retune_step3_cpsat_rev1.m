@@ -26,6 +26,10 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %   nc_floor_mhz, NEXRAD first. The plan is stage B's; stage A's is written
 %   as plan_<run>_stage_a.csv.
 %
+%   baseline=true (the pipeline's baseline step 3 only) solves with the
+%   cpsat settings baseline_workers and baseline_seed, so the plan
+%   repeats; scenarios leave it false.
+%
 %   Name-value arguments: lb_file, gmf_file, states (empty: all),
 %   settings_file (GA settings), cpsat_file (CP-SAT settings), step1_phase,
 %   step2_phase, out_root, label, lb_label, margin_eval_file, lb_adjust,
@@ -68,6 +72,7 @@ arguments
     opts.margin_eval_file (1, 1) string = ""
     opts.lb_adjust struct = struct([])
     opts.neighbor_dir (1, 1) string = ""
+    opts.baseline (1, 1) logical = false
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
 gmf = readtable(opts.gmf_file, TextType="string", Delimiter=",");
@@ -98,6 +103,16 @@ run_id = string(datetime("now", Format="yyyyMMdd_HHmm")) + "_cpsat_" + tag + opt
 run_dir = fullfile(opts.out_root, run_id);
 if ~isfolder(run_dir), mkdir(run_dir); end
 t0 = tic;
+% The pipeline's baseline run takes baseline_workers and baseline_seed;
+% every other call (scenarios) keeps workers and no seed.
+n_workers = c.workers;
+seed = -1;
+if opts.baseline
+    if isfinite(c.baseline_workers)
+        n_workers = c.baseline_workers;
+    end
+    seed = c.baseline_seed;
+end
 mode_final = c.mode;
 rows = renamevars(E, ["tx", "rx"], ["a", "b"]);
 writetable(E, fullfile(run_dir, "edges_" + run_id + ".csv"));    % before the solve (neighbor_dir)
@@ -127,7 +142,7 @@ if nc
     [Ra, bnd, note] = use_neighbor(nb, "stage_a", Ra, fa, E, c.mode, height(soft_a), solver);
     nb_note(end + 1) = "stage A: " + note;
     Sa = cpsat_assign_rev1(app, Ra, rows, mode=c.mode, seconds=c.seconds, ...
-        max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a, ...
+        max_rounds=c.max_rounds, workers=n_workers, seed=seed, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a, ...
         bounds=bnd);
     bounds_used = Sa.bounds_applied;
     writelines(jsonencode(struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
@@ -173,7 +188,7 @@ if nc
     bnd = table();
 end
 S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=c.seconds, ...
-    max_rounds=c.max_rounds, workers=c.workers, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f, bounds=bnd);
+    max_rounds=c.max_rounds, workers=n_workers, seed=seed, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f, bounds=bnd);
 if ~nc
     bounds_used = S.bounds_applied;
 end
@@ -239,7 +254,7 @@ writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
 st = struct(status=S.status, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
     cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
     neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used, ...
-    switch_waves=Sv);
+    switch_waves=Sv, workers=n_workers, seed=seed);
 if nc
     st.stage_a = struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
         bound2=Sa.bound2, levels=Sa.levels, mode=c.mode);
@@ -267,6 +282,7 @@ summary = ["run_id: " + run_id
     sprintf("gmf_cap %s: %d rows lowered to today's separation between the two radars (edges: required_lb_mhz, radar_capped)", ...
         c.gmf_cap, info.n_radar_capped)
     sprintf("status: %s in %.0f s, %d cycle cuts", S.status, toc(t0), S.cuts)
+    solver_line(n_workers, seed)
     sprintf("core cleared: %d of %d (moved or released); core left: %s", nnz(m.core & (moved | rel)), nnz(m.core), ...
         strjoin(plan.radar_id(left), ", "))
     sprintf("records moved: %d; released: %d; ATC in guard band: %d; NEXRAD above %g MHz: %d", ...
@@ -448,4 +464,17 @@ lv = [k0, k0 + 1];
 c1 = "L" + k0 + "_w_cross"; c2 = "L" + (k0 + 1) + "_w_waves";
 R.(c1) = strings(height(R), 1); R.(c2) = strings(height(R), 1);
 R.(c1)(on) = "1"; R.(c2)(on) = "1";
+end
+
+function t = solver_line(n_workers, seed)
+% Summary line naming the solver workers and seed.
+w = sprintf("%d worker", n_workers);
+if n_workers ~= 1
+    w = w + "s";
+end
+if seed >= 0
+    t = sprintf("solver: %s, seed %d", w, seed);
+else
+    t = sprintf("solver: %s, no seed", w);
+end
 end

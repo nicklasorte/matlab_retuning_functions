@@ -46,6 +46,7 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   position per radar, so one solve, no cycle cuts).
 %
 %   Name-value options: mode ("sequenced"), seconds (60), workers (2),
+%   seed (-1: none; 0 or more fixes the search, so one worker repeats),
 %   max_rounds (100, cycle cuts in sequenced mode), python ("" for
 %   pyenv().Executable), script ("" for the file beside this repo's
 %   src folder), work_folder ("" for a new temporary folder), soft_rows
@@ -79,6 +80,7 @@ arguments
     opts.seconds (1, 1) double {mustBePositive} = 60
     opts.workers (1, 1) double {mustBeInteger, mustBePositive} = 2
     opts.max_rounds (1, 1) double {mustBeInteger, mustBePositive} = 100
+    opts.seed (1, 1) double {mustBeInteger, mustBeGreaterThanOrEqual(opts.seed, -1)} = -1
     opts.python (1, 1) string = ""
     opts.script (1, 1) string = ""
     opts.work_folder (1, 1) string = ""
@@ -212,6 +214,9 @@ if height(opts.bounds) > 0
 end
 cmd = sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s %g %d %d%s%s 2>&1', py_exe, script, fr, fe, fo, fs, opts.mode, ...
     opts.seconds, opts.workers, opts.max_rounds, soft_arg, bound_arg);
+if opts.seed >= 0
+    cmd = strrep(cmd, ' 2>&1', sprintf(' --seed=%d 2>&1', opts.seed));
+end
 [st, out] = system(cmd);
 if st ~= 0
     if contains(out, "No module named 'ortools'")
@@ -252,5 +257,5 @@ if isfield(info, "soft_met"), sm = info.soft_met; end
 if isfield(info, "soft_pairs"), sp = info.soft_pairs; end
 S = struct(plan=plan, status=string(info.status), status_first=st1, objective=info.objective, bound=info.bound, ...
     objective2=o2, bound2=b2, cuts=info.cuts, seconds=info.seconds, mode=string(info.mode), levels=lv, ...
-    soft_met=sm, soft_pairs=sp, bounds_applied=ba);
+    soft_met=sm, soft_pairs=sp, bounds_applied=ba, workers=opts.workers, seed=opts.seed);
 end

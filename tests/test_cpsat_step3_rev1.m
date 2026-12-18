@@ -55,6 +55,18 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
         end
     end
 
+    methods (Static)
+        function T = read_settings(f)
+            % Every row as text, header on line 1 (readtable's own header
+            % detection drops a first row whose value is text).
+            io = detectImportOptions(f, Delimiter=",");
+            io.VariableNamesLine = 1;
+            io.DataLines = [2 Inf];
+            io = setvartype(io, "string");
+            T = readtable(f, io);
+        end
+    end
+
     methods (Test)
         function problemKeepsTheLowerRecord(testCase)
             % Single frequency, lowest in 2700-2800, released first: A2
@@ -216,6 +228,59 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             c2.goal2 = "none";
             [P, ~] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c2, "n1", "n2");
             testCase.verifyError(@() cpsat_records_rev1([], P, c2), "retune:cpsatRecords");
+        end
+
+        function baselineSeedSettings(testCase)
+            % Optional rows baseline_workers and baseline_seed (Nick,
+            % December 17, 2026, 22:19). Absent: NaN and -1 (the baseline
+            % uses workers and no seed). Present: read as numbers; workers
+            % must be a whole number at least 1 and the seed at least 0.
+            testCase.verifyTrue(isnan(testCase.c.baseline_workers));
+            testCase.verifyEqual(testCase.c.baseline_seed, -1);
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            T = test_cpsat_step3_rev1.read_settings(f);
+            T2 = [T; table(["baseline_workers"; "baseline_seed"], ["1"; "11"], VariableNames=["setting", "value"])];
+            g = fullfile(testCase.tmp, "seed.csv");
+            writetable(T2, g);
+            cs = read_cpsat_settings_rev1([], g);
+            testCase.verifyEqual(cs.baseline_workers, 1);
+            testCase.verifyEqual(cs.baseline_seed, 11);
+            for bad = {["baseline_workers"; "0"], ["baseline_workers"; "1.5"], ["baseline_seed"; "-2"]}
+                T3 = [T; table(bad{1}(1), bad{1}(2), VariableNames=["setting", "value"])];
+                writetable(T3, g);
+                testCase.verifyError(@() read_cpsat_settings_rev1([], g), "retune:cpsatSettings", strjoin(bad{1}, "="));
+            end
+        end
+
+        function baselineRunIsSeededScenariosAreNot(testCase)
+            % Only the pipeline's baseline step 3 (baseline=true) takes
+            % baseline_workers and baseline_seed; a scenario run (default
+            % baseline=false) keeps workers and no seed. By hand: the
+            % status json records workers 1, seed 11 for the baseline and
+            % workers 2, seed -1 otherwise.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            T = test_cpsat_step3_rev1.read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            T = [T; table(["baseline_workers"; "baseline_seed"], ["1"; "11"], VariableNames=["setting", "value"])];
+            cf = fullfile(d, "cpsat_seed.csv");
+            writetable(T, cf);
+            args = {"lb_file", fullfile(d, "lb.csv"), "gmf_file", fullfile(d, "clean.csv"), ...
+                "settings_file", fullfile(d, "ga.csv"), "cpsat_file", cf, "step1_phase", "n1", "step2_phase", "n2"};
+            mkdir(fullfile(d, "b")); mkdir(fullfile(d, "s"));
+            rb = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "b"), baseline=true);
+            rs = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "s"));
+            [~, ib] = fileparts(rb); [~, is] = fileparts(rs);
+            Jb = jsondecode(fileread(fullfile(rb, "cpsat_status_" + ib + ".json")));
+            Js = jsondecode(fileread(fullfile(rs, "cpsat_status_" + is + ".json")));
+            testCase.verifyEqual([Jb.workers Jb.seed], [1 11]);
+            testCase.verifyEqual([Js.workers Js.seed], [2 -1]);
+            txt = readlines(fullfile(rb, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "solver: 1 worker, seed 11")), strjoin(txt, newline));
         end
 
         function settingsAreRequired(testCase)

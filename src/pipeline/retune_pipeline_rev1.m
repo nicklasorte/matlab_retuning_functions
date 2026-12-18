@@ -408,7 +408,7 @@ elseif ps.step3_engine == "cpsat"
     retune_say_rev1(app, "Step 3: CP-SAT plan");
     run_dir = retune_step3_cpsat_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
         cpsat_file=cpsat_csv, step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3, lb_label=rel(lb), ...
-        margin_eval_file=margin_eval);
+        margin_eval_file=margin_eval, baseline=true);
     final = run_name(run_dir);
     outs = string(fullfile(run_dir, {dir(fullfile(run_dir, "*.csv")).name}))';
     stage_record_rev1([], m3, h3, rel(outs));

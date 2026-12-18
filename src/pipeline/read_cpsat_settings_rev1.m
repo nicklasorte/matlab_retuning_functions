@@ -71,6 +71,11 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %     switch_waves_phase_order      false (mixed waves; also when absent) or
 %                                   true: every lower-step radar switches
 %                                   before any higher-step radar
+%   Baseline solver (only the pipeline's baseline step 3; scenarios ignore it)
+%     baseline_workers              CP-SAT workers for the baseline (absent:
+%                                   workers)
+%     baseline_seed                 search seed for the baseline (absent: no
+%                                   seed); with one worker the plan repeats
 %   Optional best-effort margin (cpsat_margin_rows_rev1)
 %     margin_mhz                    0 (off; also when absent) or the margin
 %                                   in MHz for pairs at 0 MHz that a
@@ -168,6 +173,23 @@ if any(strtrim(T.setting) == "switch_waves_phase_order")
         error("retune:cpsatSettings", "switch_waves_phase_order must be true or false (got %s).", v);
     end
     c.switch_waves_phase_order = v == "true";
+end
+% Baseline solver (Nick, December 17, 2026, 22:19: "let's have the
+% baseline be seeded with a single. But just the baseline run and not all
+% the other scenarios"): read here, applied only when the pipeline's
+% baseline step 3 asks (retune_step3_cpsat_rev1 baseline=true).
+c.baseline_workers = NaN; c.baseline_seed = -1;
+if any(strtrim(T.setting) == "baseline_workers")
+    c.baseline_workers = str2double(get("baseline_workers"));
+    if ~isfinite(c.baseline_workers) || c.baseline_workers < 1 || c.baseline_workers ~= round(c.baseline_workers)
+        error("retune:cpsatSettings", "baseline_workers must be a whole number at least 1 (got %s).", get("baseline_workers"));
+    end
+end
+if any(strtrim(T.setting) == "baseline_seed")
+    c.baseline_seed = str2double(get("baseline_seed"));
+    if ~isfinite(c.baseline_seed) || c.baseline_seed < 0 || c.baseline_seed ~= round(c.baseline_seed)
+        error("retune:cpsatSettings", "baseline_seed must be a whole number at least 0 (got %s).", get("baseline_seed"));
+    end
 end
 c.margin_mhz = 0; c.margin_case = ""; c.margin_w = 1; c.margin_rank = "last";
 if any(strtrim(T.setting) == "margin_mhz")
