@@ -42,6 +42,10 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   of the two radars), or radar_kept (as
 %                                   radar, skipping pairs of two retired
 %                                   records)
+%     two_freq_agencies             agency codes (first word of the record id)
+%                                   separated by ";", or none (absent: none):
+%                                   their ATC radars keep every record under
+%                                   single_freq_atc
 %     gmf_cap_from_mhz              with gmf_cap radar or radar_kept, cap only
 %                                   rows that need at least this many MHz
 %                                   (absent or none: every row)
@@ -174,6 +178,17 @@ if any(strtrim(T.setting) == "gmf_cap_from_mhz") && lower(strtrim(get("gmf_cap_f
     if c.gmf_cap == "record"
         error("retune:cpsatSettings", "gmf_cap_from_mhz needs gmf_cap radar or radar_kept.");
     end
+end
+% Agencies whose ATC radars keep every record (two frequencies) while the
+% rest keep one (Nick, December 18, 2026: two frequencies for the FAA
+% radars only). The agency is the first word of the record id.
+c.two_freq_agencies = strings(0, 1);
+if any(strtrim(T.setting) == "two_freq_agencies") && lower(strtrim(get("two_freq_agencies"))) ~= "none"
+    a = strtrim(split(get("two_freq_agencies"), ";"));
+    if any(a == "" | contains(a, " "))
+        error("retune:cpsatSettings", "two_freq_agencies must be agency codes separated by "";"", or none (got %s).", get("two_freq_agencies"));
+    end
+    c.two_freq_agencies = a(:);
 end
 c.flex_goals = "off";
 if any(strtrim(T.setting) == "flex_goals")

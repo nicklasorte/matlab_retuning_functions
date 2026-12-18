@@ -68,6 +68,42 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function twoFreqAgenciesSettings(testCase)
+            % Optional row two_freq_agencies (Nick, December 18, 2026: two
+            % frequencies for the FAA radars only). By hand: absent or none
+            % gives no agency; "FAA;AF" gives two prefixes in order.
+            testCase.verifyEqual(testCase.c.two_freq_agencies, strings(0, 1));
+            T = testCase.read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
+            g = fullfile(testCase.tmp, "agencies.csv");
+            writetable([T; table("two_freq_agencies", "FAA;AF", VariableNames=["setting", "value"])], g);
+            testCase.verifyEqual(read_cpsat_settings_rev1([], g).two_freq_agencies, ["FAA"; "AF"]);
+            writetable([T; table("two_freq_agencies", "none", VariableNames=["setting", "value"])], g);
+            testCase.verifyEqual(read_cpsat_settings_rev1([], g).two_freq_agencies, strings(0, 1));
+        end
+
+        function problemKeepsBothRecordsOfTheNamedAgency(testCase)
+            % Single frequency for everyone but the named agency. Records:
+            % FAA 1 (2710) and FAA 2 (2750) are one radar; AF 3 (2720) and
+            % AF 4 (2760) are another; N1 is NEXRAD. By hand with
+            % two_freq_agencies = FAA and release_first: AF 4 leaves (one
+            % retired record), FAA 2 stays in the problem next to FAA 1, so
+            % the record ids are FAA 1, FAA 2, AF 3, N1.
+            gmf = table(["FAA 1"; "FAA 2"; "AF 3"; "AF 4"; "N1"], ["ATC"; "ATC"; "ATC"; "ATC"; "NEXRAD"], ...
+                ["ASR-9"; "ASR-9"; "GPN-30"; "GPN-30"; "WSR-88D"], [1; 1; 2; 2; 3], ["L1"; "L1"; "L2"; "L2"; "L3"], ...
+                [2710; 2750; 2720; 2760; 2760], repmat("XX", 5, 1), ...
+                VariableNames=["gmf_serial", "family", "radar_type", "site_id", "location_key", "gmf_freq_mhz", "state"]);
+            lb = table(["FAA 1"; "N1"; "AF 3"; "N1"], ["N1"; "FAA 1"; "N1"; "AF 3"], [30; 30; 20; 20], ...
+                VariableNames=["tx_gmf_serial", "rx_gmf_serial", "delta_f_required_mhz"]);
+            c2 = testCase.c; c2.two_freq_agencies = "FAA";
+            [P, ~, info] = cpsat_problem_rev1([], gmf, lb, testCase.ga, c2, "n1", "n2");
+            testCase.verifyEqual(sort(P.radar_id), sort(["FAA 1"; "FAA 2"; "AF 3"; "N1"]));
+            testCase.verifyEqual(info.n_retired, 1);
+            c2.two_freq_agencies = strings(0, 1);
+            [P0, ~, info0] = cpsat_problem_rev1([], gmf, lb, testCase.ga, c2, "n1", "n2");
+            testCase.verifyEqual(sort(P0.radar_id), sort(["FAA 1"; "AF 3"; "N1"]));
+            testCase.verifyEqual(info0.n_retired, 2);
+        end
+
         function problemKeepsTheLowerRecord(testCase)
             % Single frequency, lowest in 2700-2800, released first: A2
             % (2750) leaves with its rows; A1 (2710) moves in step 2. N1

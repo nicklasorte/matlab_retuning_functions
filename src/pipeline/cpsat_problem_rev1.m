@@ -15,7 +15,8 @@ function [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga_settings, c, step1_p
 %     keep_rule lowest_in_band keeps the lowest record in c.keep_band_mhz,
 %     or the lowest record when none is there; keep_existing keeps the
 %     highest record at or above the band's top and holds it in place. The
-%     other records retire: with c.release_first they leave the problem
+%     other records retire (radars of c.two_freq_agencies keep every
+%     record): with c.release_first they leave the problem
 %     (they bind nothing); otherwise they stay fixed on their frequency in
 %     a group of their own until their radar switches.
 %
@@ -80,6 +81,15 @@ if c.single_freq_atc
         g_list = unique(g(atc))';            % every ATC radar drops to one record
     else
         g_list = unique(g(atc & step0 > 0))';   % moving ATC radars only
+    end
+    if isfield(c, "two_freq_agencies") && ~isempty(c.two_freq_agencies)
+        % Radars of these agencies keep every record (Nick, December 18,
+        % 2026). Built-ins: startsWith on the id prefix.
+        two = false(height(R2), 1);
+        for a = c.two_freq_agencies(:)'
+            two = two | startsWith(ids, a + " ");
+        end
+        g_list = setdiff(g_list, unique(g(two)), "stable");
     end
     for gg = g_list
         r = find(g == gg);
