@@ -19,7 +19,8 @@ function L = retune_test_laydown_rev1(testCase, folder)
 %   path loss settings the step 2 code reads), equip_map, exclusion_csv,
 %   shared_csv (empty lists), deps (name, ref, commit of each sibling),
 %   env (the env struct the step 2 functions take; outputs allowed under
-%   folder), grid (gain-table grid settings), gain_types, gain_models,
+%   folder; ext_root is folder too, so no stage is pointed at the sibling
+%   clones, which are only read through the path), grid (gain-table grid settings), gain_types, gain_models,
 %   sync_types.
 
 arguments
@@ -88,7 +89,7 @@ L.exclusion_csv = fullfile(folder, "exclusions.csv");
 writelines("gmf_serial,reason,source", L.exclusion_csv);
 L.shared_csv = fullfile(folder, "shared.csv");
 writelines("location_key,simultaneous,reason,source", L.shared_csv);
-L.env = struct(ext_root=root, deps=L.deps, use_pool=false, allowed_root=folder, code_commit="abcdef1");
+L.env = struct(ext_root=folder, deps=L.deps, use_pool=false, allowed_root=folder, code_commit="abcdef1");
 L.grid = struct(nexrad_pattern="roc_spec", el_step_deg=0.5, el_round_deg=0.5, el_pad_deg=0.2);
 L.gain_types = ["ASR-9"; "ASR-11"; "WSR-88D"];
 L.gain_models = ["asr9"; "asr11"; "nexrad"];

@@ -35,20 +35,42 @@ classdef test_retune_pipeline_rev1 < matlab.unittest.TestCase
             testCase.write_workbook("inputs_full.xlsx", ["stop_after_step", "3"]);
             testCase.write_workbook("inputs_cpsat.xlsx", ["step3_engine", "cpsat"]);
             L_ = testCase.L;
+            % Dependency folders for setup: stand-ins in the temporary
+            % folder, each with only a .git/HEAD at the sibling clone's
+            % commit, so retune_setup_rev1 finds every repo at its pin and
+            % never opens, moves, clones, or removes a real clone (the
+            % code itself is on the path from retune_test_laydown_rev1).
+            % Every folder this test writes is under testCase.work.
+            ext = fullfile(testCase.work, "ext");
             d = fullfile(testCase.work, "in", "deps.csv");
-            p = containers.Map(["matlab_gmf_functions", "matlab_retuning_linkbudget", "matlab_itm", "FDR_itu_337", ...
-                "mutual_antenna_gain"], ["src;tests", "src", ".", "src", "."]);
             lines = "name,url,ref,paths,purpose";
             for k = 1:height(L_.deps)
+                head = retune_head_commit_rev1(fullfile(L_.root, L_.deps.name(k)));
+                testCase.fatalAssertEqual(extractBefore(head, 8), L_.deps.ref(k));
+                g = fullfile(ext, L_.deps.name(k), ".git");
+                mkdir(g);
+                writelines(head, fullfile(g, "HEAD"));
                 lines(end+1, 1) = L_.deps.name(k) + ",https://example.invalid/" + L_.deps.name(k) + ".git," + ...
-                    L_.deps.ref(k) + "," + p(L_.deps.name(k)) + ",made up"; %#ok<AGROW> five rows
+                    L_.deps.ref(k) + ",.,made up"; %#ok<AGROW> five rows
             end
             writelines(lines, d);
             testCase.args = {"gmf_xlsx", L_.gmf_xlsx, "inputs_xlsx", fullfile(testCase.work, "in", "inputs_stop2.xlsx"), ...
                 "rev", 1, "states", "all", "work_root", testCase.work, "deps_csv", d, "use_pool", false, ...
-                "code_folder", L_.root, "cache_dir", fullfile(testCase.work, "cache")};
+                "code_folder", ext, "cache_dir", fullfile(testCase.work, "cache")};
+            test_retune_pipeline_rev1.assert_under(testCase, testCase.work, [ext, fullfile(testCase.work, "cache")]);
             a = testCase.args;
             [testCase.log_a, testCase.out_a] = evalc_pipeline(a);
+        end
+    end
+
+    methods (Static)
+        function assert_under(testCase, root, folders)
+            % Guard: every folder the pipeline may create, move, or remove
+            % is inside the test's temporary folder.
+            root = string(root) + filesep;
+            for f = string(folders)
+                testCase.fatalAssertTrue(startsWith(f + filesep, root), f + " is outside " + root);
+            end
         end
     end
 
@@ -97,6 +119,8 @@ classdef test_retune_pipeline_rev1 < matlab.unittest.TestCase
                     a{2*i} = varargin{k + 1};
                 end
             end
+            o = struct(a{:});
+            test_retune_pipeline_rev1.assert_under(testCase, testCase.work, [o.work_root, o.code_folder, o.cache_dir]);
         end
     end
 

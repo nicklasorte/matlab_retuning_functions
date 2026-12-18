@@ -37,6 +37,7 @@ classdef test_retune_setup_rev1 < matlab.unittest.TestCase
             % the path, and no git call (the folder isn't a real repo, so
             % gitrepo would fail).
             ext = fullfile(testCase.root, "ext");
+            testCase.fatalAssertTrue(startsWith(ext, testCase.root + filesep));    % guard: setup works only inside the temporary folder
             a = fullfile(ext, "fake_a");
             mkdir(fullfile(a, ".git")); mkdir(fullfile(a, "src")); mkdir(fullfile(a, "tests"));
             writelines("abc1234" + join(repmat("0", 1, 33), ""), fullfile(a, ".git", "HEAD"));
@@ -52,6 +53,7 @@ classdef test_retune_setup_rev1 < matlab.unittest.TestCase
             % A real repo with commits c1 then c2 (HEAD c2); pin c1. By hand:
             % it moves to branch pin_<c1>, and the commit column is c1.
             ext = fullfile(testCase.root, "ext");
+            testCase.fatalAssertTrue(startsWith(ext, testCase.root + filesep));    % guard: setup works only inside the temporary folder
             [c1, c2] = test_retune_setup_rev1.two_commit_repo(fullfile(ext, "repo_b"));
             testCase.assertNotEqual(c1, c2);
             ref = extractBefore(c1, 8);
@@ -66,6 +68,7 @@ classdef test_retune_setup_rev1 < matlab.unittest.TestCase
         function uncommittedChangesStop(testCase)
             % Same repo, with an uncommitted edit: it can't move.
             ext = fullfile(testCase.root, "ext");
+            testCase.fatalAssertTrue(startsWith(ext, testCase.root + filesep));    % guard: setup works only inside the temporary folder
             folder = fullfile(ext, "repo_c");
             c1 = test_retune_setup_rev1.two_commit_repo(folder);
             writelines("edited", fullfile(folder, "f.txt"));
