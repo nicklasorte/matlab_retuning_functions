@@ -42,7 +42,13 @@ function out_csv = retune_step2_pathloss_rev1(app, env, opts)
 %   pair table then has a path loss column per reliability,
 %   pathloss_db_r<value> (r20 for 20 percent, r0_5 for 0.5), and
 %   pathloss_db is the run setting's reliability, which must be one of
-%   them. Not with pathloss_lookup or tf_itm_dll (one reliability).
+%   them. Not with tf_itm_dll (one reliability). With pathloss_lookup, the
+%   file must hold a column for every reliability.
+%
+%   extra_reliabilities: more ITM reliabilities to compute for every path
+%   without widening the screen (the merged stage 2a passes every
+%   reliability of the cases sheet, so the path cache key doesn't depend on
+%   which cases run; Nick, December 17, 2026, 23:07).
 %
 %   env: ext_root (dependency folders), deps (pinned commits),
 %   use_pool (parfor over pieces).
@@ -64,6 +70,7 @@ arguments
     opts.tf_itm_dll (1, 1) logical = false
     opts.seadlib_dir (1, 1) string = "C:\USGS"
     opts.screen_cases table = table()
+    opts.extra_reliabilities (1, :) double = []
 end
 
 run_id = opts.run_id;
@@ -85,17 +92,21 @@ cfg = load_link_budget_config_rev1(app, opts.config_dir);
 s = cfg.settings;
 deps = env.deps;
 
-% Reliabilities: the run setting, plus every case's when cases are given.
+% Reliabilities: the run setting, every case's when cases are given, and
+% extra_reliabilities (the merged stage passes every reliability of the
+% cases sheet, so the cache key stays the same whichever cases run).
 rels = s.itm_reliability_pct;
 cases = opts.screen_cases;
-if ~isempty(cases)
+multi = ~isempty(cases) || ~isempty(opts.extra_reliabilities);
+if multi
     if opts.tf_itm_dll
         error("retune:linkBudgetCases", "The SEADLib DLL engine takes one reliability; link budget cases need matlab_itm.");
     end
-    if opts.pathloss_lookup ~= ""
-        error("retune:linkBudgetCases", "A path loss lookup file has one reliability; it can't serve link budget cases.");
+    rels = unique([rels; opts.extra_reliabilities(:)]);
+    if ~isempty(cases)
+        rels = unique([rels; cases.itm_reliability_pct(:)]);
     end
-    rels = unique([rels; cases.itm_reliability_pct(:)])';
+    rels = rels(:)';
 end
 
 % ---- Screen and categories ----------------------------------------------
@@ -154,7 +165,7 @@ if opts.pathloss_lookup == ""
     info = run_rx_pieces_rev1(app, pieces, sig, opts.cache_dir, parallel=use_pool, compute_fn=compute_fn);
     pl = collect_rx_pieces_pathloss_rev1(app, pieces, map, sig, opts.cache_dir);
 else
-    pl = pathloss_lookup_rev1(app, opts.pathloss_lookup, screen, map);
+    pl = pathloss_lookup_rev1(app, opts.pathloss_lookup, screen, map, rels=rels);
     info = struct(n_computed=0, n_cached=height(pl));
 end
 
@@ -166,7 +177,7 @@ screen.dropped_check = false(height(screen), 1);
 k_base = find(rels == s.itm_reliability_pct, 1);
 screen.pathloss_db(pl.screen_row) = pl.pathloss_db(:, k_base);
 rel_cols = strings(1, 0);
-if numel(rels) > 1
+if multi
     rel_cols = rel_column_names_rev1(rels);
     for k = 1:numel(rels)
         screen.(rel_cols(k)) = NaN(height(screen), 1);

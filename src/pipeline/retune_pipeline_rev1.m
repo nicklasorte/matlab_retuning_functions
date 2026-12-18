@@ -17,9 +17,12 @@ function out = retune_pipeline_rev1(app, opts)
 %        the separation ceiling (retune_step2_link_budget_rev1). A second
 %        link budget at optional_in_db finds the pairs that get the
 %        optional separation. With an inputs sheet link_budget_cases,
-%        stage 2g evaluates every case (I/N, mutual antenna gain
-%        percentile, ITM reliability) from one terrain run
-%        (retune_step2_cases_rev1; step2/cases/<case_id>/).
+%        stage 2g evaluates the cases (I/N, mutual antenna gain
+%        percentile, ITM reliability) that pipeline setting run_cases
+%        picks (all, needed by the scenarios and the margin, or none)
+%        from stage 2a's terrain run: 2a screens the union of those cases
+%        and runs ITM with every reliability of the sheet, so 2g reads no
+%        terrain (retune_step2_cases_rev1; step2/cases/<case_id>/).
 %     2s. With pipeline setting run_scenarios = true, every row of the
 %        inputs sheet scenarios is solved with CP-SAT after the link budget
 %        (retune_scenarios_rev1; step3/scenarios/<scenario>/ and
@@ -206,6 +209,33 @@ if ps.run_scenarios
         error("retune:inputsWorkbook", "run_scenarios needs step3_engine = cpsat and a scenarios sheet.");
     end
 end
+% Link budget cases this run computes (Nick, December 17, 2026, 23:07: run
+% them only when asked; stage 2a and 2g share one terrain run).
+need_ids = strings(0, 1);
+cases_tbl = table();
+all_rels = zeros(1, 0);
+if cases_csv ~= ""
+    all_ids = case_ids(cases_csv);
+    lb_named = strings(0, 1);
+    if ps.run_scenarios
+        Tsc = read_ga_settings_like(scen_csv);
+        if ismember("lb_case", string(Tsc.Properties.VariableNames))
+            lb_named = fillmissing(Tsc.lb_case, "constant", "");
+        end
+    end
+    m_case = "";
+    if ps.step3_engine == "cpsat" && (cps.margin_mhz > 0 || scenarios_use_margin(scen_csv, ps.run_scenarios))
+        m_case = cps.margin_case;
+    end
+    need_ids = needed_case_ids_rev1([], ps.run_cases, all_ids, lb_named, m_case);
+    Tcases = read_ga_settings_like(cases_csv);
+    all_rels = unique(str2double(Tcases.itm_reliability_pct))';
+    if ~isempty(need_ids)
+        cases_tbl = Tcases(ismember(strtrim(Tcases.case_id), need_ids), :);
+        cases_tbl = table(str2double(cases_tbl.in_db), str2double(cases_tbl.itm_reliability_pct), ...
+            VariableNames=["in_db", "itm_reliability_pct"]);
+    end
+end
 % Check the step 3 settings now, so an inputs workbook older than this code
 % stops the run here, not after hours of path loss.
 missing = ga_settings_missing_rev1(read_ga_settings_rev1([], ga_settings), [ps.step1_phase, ps.step2_phase]);
@@ -282,6 +312,14 @@ v = struct(radar_csv=clean, config_dir=cfg_dir, states=pieces_states, dropped_ma
 if engine.tf_itm_dll
     v.tf_itm_dll = true;                 % in the hash only when on, so matlab_itm runs keep their hash
 end
+if cases_csv ~= "" && ~engine.tf_itm_dll
+    % Merged stage: every reliability of the cases sheet for every path, and
+    % the union screen of the cases this run computes.
+    v.extra_reliabilities = all_rels;
+    if ~isempty(cases_tbl)
+        v.screen_cases = cases_tbl;
+    end
+end
 h = in_hash(work, [clean; cfg_files; pins; code("retune_step2_pathloss_rev1")], v);
 if engine.tf_itm_dll
     v.seadlib_dir = engine.seadlib_dir;  % where the DLL and terrain are, like cache_dir, isn't hashed
@@ -340,14 +378,17 @@ end
 
 % Step 2g: every link budget case from one terrain run (optional sheet
 % link_budget_cases). Each case's link budget is in step2/cases/<case_id>/.
-if cases_csv ~= ""
+if ~isempty(need_ids)
     vc = merge(struct(radar_csv=clean, config_dir=cfg_dir, cases_csv=cases_csv, states=pieces_states, ...
         dropped_margin_db=ps.dropped_margin_db, cache_dir=fullfile(cache, "pieces"), mag_cache_dir=fullfile(cache, "mag"), ...
         out_folder=d2, run_id=tag, gain_types=ps.gain_types, gain_models=ps.gain_models, sync_types=ps.sync_radar_types, ...
         sync_off_axis_deg=ps.sync_off_axis_deg, sync_variant=variant, sync_check_type=ps.sync_check_type, ...
         sync_check_dbi=ps.sync_check_dbi, separation_ceiling_mhz=ps.separation_ceiling_mhz, in_kind=ps.lb_in_kind, ...
-        notes=ps.lb_notes), grid);
-    hc = in_hash(work, [clean; cfg_files; cases_csv; pins; code("retune_step2_cases_rev1"); code("retune_step2_pathloss_rev1"); ...
+        notes=ps.lb_notes, case_ids=need_ids), grid);
+    if ~engine.tf_itm_dll
+        vc.pathloss_csv = pl;        % stage 2a's union table: no second terrain run
+    end
+    hc = in_hash(work, [clean; cfg_files; cases_csv; pl; pins; code("retune_step2_cases_rev1"); code("retune_step2_pathloss_rev1"); ...
         code("retune_step2_gain_rev1"); code("retune_step2_sync_gain_rev1"); code("retune_step2_link_budget_rev1")], vc);
     stage(app, work, "2g_cases", hc, d2, opts.force, @() call(@retune_step2_cases_rev1, app, env, vc), ...
         fullfile(d2, "cases", "cases_summary.csv"));
@@ -355,8 +396,10 @@ end
 
 % Case link budgets (stage 2g) by case_id, for scenarios and the margin.
 case_files = table(strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["case_id", "lb_file", "eval_file", "purpose"]);
-if cases_csv ~= ""
+if ~isempty(need_ids)
     [ids_c, pur_c] = case_ids(cases_csv);
+    pur_c = pur_c(ismember(ids_c, need_ids));
+    ids_c = ids_c(ismember(ids_c, need_ids));
     lbc = fullfile(d2, "cases", ids_c, "link_budget_" + tag + "_case_" + ids_c + "_" + variant + cap + ".csv");
     case_files = table(ids_c, lbc, replace(lbc, ".csv", "_evaluated.csv"), pur_c, VariableNames=case_files.Properties.VariableNames);
 end
@@ -693,4 +736,18 @@ if ~isfolder(f)
 end
 s = dir(f);
 f = s(1).folder;
+end
+
+function tf = scenarios_use_margin(scen_csv, run_scenarios)
+% True when a scenario row sets margin_mhz above 0 (it then needs the
+% margin case).
+tf = false;
+if ~run_scenarios || scen_csv == ""
+    return
+end
+T = read_ga_settings_like(scen_csv);
+if ismember("margin_mhz", string(T.Properties.VariableNames))
+    m = str2double(T.margin_mhz);
+    tf = any(m > 0);
+end
 end

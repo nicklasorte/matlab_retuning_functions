@@ -36,6 +36,11 @@ function summary_csv = retune_step2_cases_rev1(app, env, opts)
 %   covers cases_summary.csv only, so a rerun repeats every case (red team
 %   RT-09).
 %
+%   pathloss_csv: stage 2a's pair table when 2a ran the union screen with
+%   every reliability (the merged stage); then this stage reads it and
+%   runs no terrain. Empty (default): its own path loss run, as before.
+%   case_ids: run only these cases (default: every case of the sheet).
+%
 %   Writes cases/cases_summary.csv: case_id, the case values, and the path
 %   of each case's link budget file. Returns that file.
 %
@@ -69,23 +74,39 @@ arguments
     opts.separation_ceiling_mhz (1, 1) double
     opts.in_kind (1, 1) string
     opts.notes (1, 1) string
+    opts.pathloss_csv (1, 1) string = ""
+    opts.case_ids (:, 1) string = string(missing)
 end
 cfg = load_link_budget_config_rev1(app, opts.config_dir);
 floor_db = -Inf;
 if isfield(cfg.settings, "in_floor_db"), floor_db = cfg.settings.in_floor_db; end
 cases = read_link_budget_cases_rev1(app, opts.cases_csv, floor_db);
+if ~(isscalar(opts.case_ids) && ismissing(opts.case_ids))
+    bad = setdiff(opts.case_ids, cases.case_id);
+    if ~isempty(bad)
+        error("retune:linkBudgetCases", "case_ids not in %s: %s", opts.cases_csv, strjoin(bad, ", "));
+    end
+    cases = cases(ismember(cases.case_id, opts.case_ids), :);
+end
 dc = fullfile(opts.out_folder, "cases");
 if ~isfolder(dc), mkdir(dc); end
 
-% ---- 1. One path loss run for every case ------------------------------------
-retune_step2_pathloss_rev1(app, env, radar_csv=opts.radar_csv, config_dir=opts.config_dir, states=opts.states, ...
-    dropped_margin_db=opts.dropped_margin_db, cache_dir=opts.cache_dir, out_folder=dc, run_id=opts.run_id + "_cases", ...
-    screen_cases=cases(:, ["in_db", "itm_reliability_pct"]));
+% ---- 1. One path loss table for every case ----------------------------------
 sfx_states = "";
 if ~isempty(opts.states)
     sfx_states = "_partial_" + retune_states_tag_rev1(opts.states);
 end
-pl_all = read_split_csv_rev1(app, fullfile(dc, "step2_pathloss_" + opts.run_id + "_cases" + sfx_states + ".csv"));
+if opts.pathloss_csv ~= ""
+    % Merged stage (Nick, December 17, 2026, 23:07): stage 2a already ran
+    % the union screen with every reliability; no second terrain run.
+    pl_all = read_split_csv_rev1(app, opts.pathloss_csv);
+    fprintf("Cases use the stage 2a path loss table (%d pairs): %s\n", height(pl_all), opts.pathloss_csv);
+else
+    retune_step2_pathloss_rev1(app, env, radar_csv=opts.radar_csv, config_dir=opts.config_dir, states=opts.states, ...
+        dropped_margin_db=opts.dropped_margin_db, cache_dir=opts.cache_dir, out_folder=dc, run_id=opts.run_id + "_cases", ...
+        screen_cases=cases(:, ["in_db", "itm_reliability_pct"]));
+    pl_all = read_split_csv_rev1(app, fullfile(dc, "step2_pathloss_" + opts.run_id + "_cases" + sfx_states + ".csv"));
+end
 
 % Radar table as the stages read it, for each case's screen hash.
 radars = readtable(opts.radar_csv, TextType="string", Delimiter=",");
@@ -99,7 +120,7 @@ cap = "";
 if isfinite(opts.separation_ceiling_mhz), cap = "_cap" + opts.separation_ceiling_mhz; end
 
 base_hash = screen_hash_rev1(radars, cfg, env.deps);    % what the path loss stage stamped
-stale = stale_case_folders_rev1(dc, cases.case_id);
+stale = stale_case_folders_rev1(dc, cases.case_id);   % with case_ids, unrun cases' folders show here too
 if ~isempty(stale)
     warning("retune:staleCaseFolder", "Case folders from removed cases (not read, not in cases_summary.csv): %s", strjoin(stale, ", "));
 end

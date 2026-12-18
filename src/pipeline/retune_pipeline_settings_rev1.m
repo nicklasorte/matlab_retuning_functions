@@ -50,6 +50,11 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     merge_half_mhz_pairs    true or false: step 1 counts records filed at
 %                             f-0.5 and f+0.5 MHz at one site as one
 %                             channel at f (absent: false)
+%     run_cases               all (absent: every case of the link_budget_cases
+%                             sheet), needed (the cases the scenarios and
+%                             the margin name), or none; stage 2a runs the
+%                             union screen of those cases with every
+%                             reliability of the sheet, and 2g reuses it
 %     merge_pair_mhz          above 0: step 1 counts two records of a radar
 %                             type in merge_pair_types at one site filed
 %                             this many MHz apart as one channel, the lower
@@ -134,6 +139,13 @@ if any(T.setting == "merge_half_mhz_pairs")
         error("retune:pipelineSettings", "merge_half_mhz_pairs must be true or false (got %s).", get("merge_half_mhz_pairs"));
     end
     s.merge_half_mhz_pairs = v == "true";
+end
+s.run_cases = "all";
+if any(T.setting == "run_cases")
+    s.run_cases = lower(strtrim(get("run_cases")));
+    if ~ismember(s.run_cases, ["all", "needed", "none"])
+        error("retune:pipelineSettings", "run_cases must be all, needed, or none (got %s).", get("run_cases"));
+    end
 end
 s.merge_pair_mhz = 0;
 s.merge_pair_types = string.empty(1, 0);
