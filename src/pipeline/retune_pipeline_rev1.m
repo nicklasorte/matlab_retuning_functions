@@ -312,13 +312,13 @@ v = struct(radar_csv=clean, config_dir=cfg_dir, states=pieces_states, dropped_ma
 if engine.tf_itm_dll
     v.tf_itm_dll = true;                 % in the hash only when on, so matlab_itm runs keep their hash
 end
-if cases_csv ~= "" && ~engine.tf_itm_dll
-    % Merged stage: every reliability of the cases sheet for every path, and
-    % the union screen of the cases this run computes.
+if ~isempty(cases_tbl) && ~engine.tf_itm_dll
+    % Merged stage, only when this run computes a case: every reliability
+    % of the cases sheet for every path (one cache key whichever cases
+    % run) and the union screen of those cases. With no case to run, 2a
+    % stays the baseline screen at one reliability and keeps its cache.
     v.extra_reliabilities = all_rels;
-    if ~isempty(cases_tbl)
-        v.screen_cases = cases_tbl;
-    end
+    v.screen_cases = cases_tbl;
 end
 h = in_hash(work, [clean; cfg_files; pins; code("retune_step2_pathloss_rev1")], v);
 if engine.tf_itm_dll
