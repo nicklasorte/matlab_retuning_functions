@@ -27,7 +27,10 @@ function [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga_settings, c, step1_p
 %     retired doesn't count (red team 2026-12-16 RT-01 sensitivity case).
 %
 %   P  table: radar_id, radar_type, family, radar_group, step (1, 2, or 0
-%      for records that don't move), mover, current_freq_mhz
+%      for records that don't move), mover, current_freq_mhz,
+%      radar_serials (every GMF record of the radar, ";" in frequency
+%      order), released_serials and released_freq_mhz (the radar's
+%      retired records, on each of its records that doesn't retire)
 %   E  table: tx, rx, required_mhz (one row per directed pair),
 %      required_lb_mhz (the link budget's value before the radar cap),
 %      radar_capped (true where the radar cap lowered the row)
@@ -139,8 +142,29 @@ if isfield(c, "gmf_cap") && ismember(c.gmf_cap, ["radar", "radar_kept"])
     end
     edges.required_mhz = req;
 end
+% Every GMF record of the record's radar (grp0, before retiring), in
+% frequency order, and the radar's retired records on each record that
+% stays (Nick, December 17, 2026: "add both gmf assignment numbers to the
+% row for the atc, even though we drop one assignment"). Built-ins:
+% unique, sort, strjoin, compose.
+radar_serials = strings(height(R2), 1);
+released_serials = strings(height(R2), 1);
+released_freq = strings(height(R2), 1);
+for gg = unique(grp0)'
+    r = find(grp0 == gg);
+    [~, o] = sort(cur(r));
+    r = r(o);
+    radar_serials(r) = strjoin(ids(r), ";");
+    rr = r(retire(r));
+    if ~isempty(rr)
+        released_serials(r(~retire(r))) = strjoin(ids(rr), ";");
+        released_freq(r(~retire(r))) = strjoin(compose("%g", cur(rr)), ";");
+    end
+end
 P = table(ids, string(R2.radar_type), fam, grp, step0, double(step0 > 0), cur, ...
-    VariableNames=["radar_id", "radar_type", "family", "radar_group", "step", "mover", "current_freq_mhz"]);
+    radar_serials, released_serials, released_freq, ...
+    VariableNames=["radar_id", "radar_type", "family", "radar_group", "step", "mover", "current_freq_mhz", ...
+    "radar_serials", "released_serials", "released_freq_mhz"]);
 P = P(keep_rec, :);
 E = table(string(edges.tx), string(edges.rx), double(edges.required_mhz), edges.required_lb_mhz, edges.radar_capped, ...
     VariableNames=["tx", "rx", "required_mhz", "required_lb_mhz", "radar_capped"]);
