@@ -191,6 +191,18 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
                 "retune:pipelineSettings");
         end
 
+        function nearAllAgenciesSetting(testCase)
+            % Optional row near_all_agencies (absent: false); true or
+            % false (Nick, December 18, 2026, 14:15: "Apply the 1 km rule
+            % to all radars").
+            s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));
+            testCase.verifyFalse(s.near_all_agencies);
+            s = retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "near_all_agencies", "true"]));
+            testCase.verifyTrue(s.near_all_agencies);
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "near_all_agencies", "yes"])), ...
+                "retune:pipelineSettings");
+        end
+
         function nearAgencySetting(testCase)
             % Optional row near_agency_km (absent: 0, no check); a number
             % at least 0 (red team RT-07, December 16, 2026).
