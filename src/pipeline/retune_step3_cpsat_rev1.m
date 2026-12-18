@@ -93,8 +93,8 @@ if c.separation == "calculated"
     % The calculated separation only, at most the ceiling, with no GMF cap
     % (Nick, December 18, 2026); rows from the link budget's evaluated
     % pairs file beside opts.lb_file.
-    if c.gmf_cap ~= "record"
-        error("retune:cpsatStep3", "separation calculated takes no GMF cap; set gmf_cap to record (got %s).", c.gmf_cap);
+    if c.gmf_cap ~= "record" && ~isfinite(c.gmf_cap_from_mhz)
+        error("retune:cpsatStep3", "separation calculated takes a GMF cap only on rows from gmf_cap_from_mhz; set gmf_cap to record or set gmf_cap_from_mhz (got %s).", c.gmf_cap);
     end
     ef = extractBefore(opts.lb_file, strlength(opts.lb_file) - 3) + "_evaluated.csv";
     if ~isfile(ef) && isfile(ef + ".gz")
@@ -310,8 +310,8 @@ summary = ["run_id: " + run_id
     "engine: CP-SAT, mode " + c.mode + "; link budget: " + opts.lb_label
     sprintf("records: %d (%d moving, %d core); retired before the plan: %d; NEXRAD added in step 1: %d", ...
         height(P), nnz(m.mv), nnz(m.core), info.n_retired, info.n_nex_added)
-    sprintf("gmf_cap %s: %d rows lowered to today's separation between the two radars (edges: required_lb_mhz, radar_capped)", ...
-        c.gmf_cap, info.n_radar_capped)
+    sprintf("separation %s; gmf_cap %s%s: %d rows lowered to today's separation between the two radars (edges: required_lb_mhz, radar_capped)", ...
+        c.separation, c.gmf_cap, from_text(c), info.n_radar_capped)
     sprintf("status: %s in %.0f s, %d cycle cuts", S.status, toc(t0), S.cuts)
     solver_line(n_workers, seed, dtime, st.wall_capped)
     sprintf("core cleared: %d of %d (moved or released); core left: %s", nnz(m.core & (moved | rel)), nnz(m.core), ...
@@ -513,5 +513,13 @@ if dtime > 0
     if wall_capped
         t = t + " (a level stopped at the wall cap: the plan may not repeat)";
     end
+end
+end
+
+function t = from_text(c)
+% " on rows from X MHz" when the GMF cap applies only from a threshold.
+t = "";
+if isfield(c, "gmf_cap_from_mhz") && isfinite(c.gmf_cap_from_mhz)
+    t = sprintf(" on rows from %g MHz", c.gmf_cap_from_mhz);
 end
 end

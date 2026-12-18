@@ -42,6 +42,9 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   of the two radars), or radar_kept (as
 %                                   radar, skipping pairs of two retired
 %                                   records)
+%     gmf_cap_from_mhz              with gmf_cap radar or radar_kept, cap only
+%                                   rows that need at least this many MHz
+%                                   (absent or none: every row)
 %     baseline                      standard (the one solve above; also when
 %                                   the row is absent) or
 %                                   nexrad_clear_single_move: stage A plans
@@ -158,6 +161,19 @@ if any(strtrim(T.setting) == "gmf_cap")
 end
 if ~ismember(c.gmf_cap, ["record", "radar", "radar_kept"])
     error("retune:cpsatSettings", "gmf_cap must be record, radar, or radar_kept (got %s).", c.gmf_cap);
+end
+% Cap only the rows at or above a separation (Nick, December 18, 2026,
+% 14:16: "Calculated separation, but cap only the 100 MHz pairs at
+% today's separation").
+c.gmf_cap_from_mhz = NaN;
+if any(strtrim(T.setting) == "gmf_cap_from_mhz") && lower(strtrim(get("gmf_cap_from_mhz"))) ~= "none"
+    c.gmf_cap_from_mhz = str2double(get("gmf_cap_from_mhz"));
+    if ~(isfinite(c.gmf_cap_from_mhz) && c.gmf_cap_from_mhz > 0)
+        error("retune:cpsatSettings", "gmf_cap_from_mhz must be a number above 0 MHz (got %s).", get("gmf_cap_from_mhz"));
+    end
+    if c.gmf_cap == "record"
+        error("retune:cpsatSettings", "gmf_cap_from_mhz needs gmf_cap radar or radar_kept.");
+    end
 end
 c.flex_goals = "off";
 if any(strtrim(T.setting) == "flex_goals")

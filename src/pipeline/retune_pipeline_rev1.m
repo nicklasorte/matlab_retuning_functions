@@ -284,6 +284,9 @@ end
 if ps.near_agency_km > 0
     v1.near_agency_km = ps.near_agency_km;
 end
+if ps.near_all_agencies
+    v1.near_all_agencies = true;
+end
 if ps.merge_pair_mhz > 0
     v1.merge_pair_mhz = ps.merge_pair_mhz;
     v1.merge_pair_types = ps.merge_pair_types;

@@ -432,6 +432,79 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "cd2")), "retune:cpsatStep3");
         end
 
+        function gmfCapFromSettings(testCase)
+            % Optional row gmf_cap_from_mhz (Nick, December 18, 2026, 14:16:
+            % "Calculated separation, but cap only the 100 MHz pairs at
+            % today's separation"). By hand: absent -> NaN (cap every row);
+            % 100 with gmf_cap radar reads 100; 0, -5, a word, or any value
+            % with gmf_cap record stops.
+            testCase.verifyTrue(isnan(testCase.c.gmf_cap_from_mhz));
+            T = test_cpsat_step3_rev1.read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
+            g = fullfile(testCase.tmp, "from.csv");
+            writetable([T; table(["gmf_cap"; "gmf_cap_from_mhz"], ["radar"; "100"], VariableNames=["setting", "value"])], g);
+            cs = read_cpsat_settings_rev1([], g);
+            testCase.verifyEqual(cs.gmf_cap_from_mhz, 100);
+            % none (a scenario's way back to every row) reads NaN, also with gmf_cap record.
+            writetable([T; table(["gmf_cap"; "gmf_cap_from_mhz"], ["record"; "none"], VariableNames=["setting", "value"])], g);
+            testCase.verifyTrue(isnan(read_cpsat_settings_rev1([], g).gmf_cap_from_mhz));
+            for bad = {["gmf_cap"; "radar"; "gmf_cap_from_mhz"; "0"], ["gmf_cap"; "radar"; "gmf_cap_from_mhz"; "-5"], ...
+                    ["gmf_cap"; "radar"; "gmf_cap_from_mhz"; "high"], ["gmf_cap"; "record"; "gmf_cap_from_mhz"; "100"]}
+                b = reshape(bad{1}, 2, []).';
+                writetable([T; table(b(:, 1), b(:, 2), VariableNames=["setting", "value"])], g);
+                testCase.verifyError(@() read_cpsat_settings_rev1([], g), "retune:cpsatSettings", strjoin(bad{1}, "="));
+            end
+        end
+
+        function radarCapOnlyFromThreshold(testCase)
+            % gmf_cap radar with gmf_cap_from_mhz: only rows needing at least
+            % that much take today's radar separation. A1-N1 needs 30 and
+            % today's smallest radar separation is 10. By hand: from 31 ->
+            % A1-N1 stays 30, nothing capped; from 30 -> A1-N1 is 10, two
+            % rows capped (both directions); A1-B1 (20) is 20 either way.
+            c2 = testCase.c; c2.gmf_cap = "radar"; c2.gmf_cap_from_mhz = 31;
+            [~, E, info] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c2, "n1", "n2");
+            r = @(a, b) E.required_mhz(E.tx == a & E.rx == b);
+            testCase.verifyEqual(r("A1", "N1"), 30);
+            testCase.verifyEqual(info.n_radar_capped, 0);
+            c2.gmf_cap_from_mhz = 30;
+            [~, E, info] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c2, "n1", "n2");
+            r = @(a, b) E.required_mhz(E.tx == a & E.rx == b);
+            testCase.verifyEqual(r("A1", "N1"), 10);
+            testCase.verifyEqual(r("N1", "A1"), 10);
+            testCase.verifyEqual(r("A1", "B1"), 20);
+            testCase.verifyEqual(info.n_radar_capped, 2);
+        end
+
+        function calculatedWithCapFromRuns(testCase)
+            % separation calculated with gmf_cap radar and gmf_cap_from_mhz
+            % 100 runs (the hybrid): A1->N1 (calculated 30, today 10 by
+            % radar) stays 30 because 30 < 100; A1->B1 (calculated 150 ->
+            % 100, today's radar separation 100) stays 100. By hand: edges
+            % A1->N1 30, A1->B1 100.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            E = table(["A1"; "N1"; "A1"; "B1"; "A2"], ["N1"; "A1"; "B1"; "A1"; "N1"], [30; 30; 150; 20; 50], [30; 30; 20; 20; 50], ...
+                VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz", "delta_f_required_mhz"]);
+            writetable(E, fullfile(d, "lb_evaluated.csv"));
+            T = test_cpsat_step3_rev1.read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            cf = fullfile(d, "cpsat_hybrid.csv");
+            writetable([T; table(["separation"; "calculated_ceiling_mhz"; "gmf_cap"; "gmf_cap_from_mhz"], ["calculated"; "100"; "radar"; "100"], ...
+                VariableNames=["setting", "value"])], cf);
+            args = {"lb_file", fullfile(d, "lb.csv"), "gmf_file", fullfile(d, "clean.csv"), ...
+                "settings_file", fullfile(d, "ga.csv"), "cpsat_file", cf, "step1_phase", "n1", "step2_phase", "n2"};
+            mkdir(fullfile(d, "hy"));
+            rd = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "hy"));
+            [~, id] = fileparts(rd);
+            Ed = readtable(fullfile(rd, "edges_" + id + ".csv"), TextType="string");
+            testCase.verifyEqual(Ed.required_mhz(Ed.tx == "A1" & Ed.rx == "N1"), 30);
+            testCase.verifyEqual(Ed.required_mhz(Ed.tx == "A1" & Ed.rx == "B1"), 100);
+        end
+
         function settingsAreRequired(testCase)
             f = fullfile(testCase.tmp, "bad.csv");
             writetable(table(["atc_family"; "mode"], ["ATC"; "fast"], VariableNames=["setting", "value"]), f);

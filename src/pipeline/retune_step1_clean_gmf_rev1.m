@@ -10,7 +10,8 @@ function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
 %   in the exclusion CSV (or the location in the shared-locations CSV),
 %   and run again.
 %
-%   max_ant_height_m, merge_half_mhz_pairs, near_agency_km (optional):
+%   max_ant_height_m, merge_half_mhz_pairs, near_agency_km,
+%   near_all_agencies (optional):
 %   step 1 rules (run_inventory_rev1); Inf, false, and 0 leave the output
 %   as before.
 %
@@ -41,6 +42,7 @@ arguments
     opts.max_ant_height_m (1, 1) double = Inf
     opts.merge_half_mhz_pairs (1, 1) logical = false
     opts.near_agency_km (1, 1) double = 0
+    opts.near_all_agencies (1, 1) logical = false
     opts.merge_pair_mhz (1, 1) double = 0
     opts.merge_pair_types (1, :) string = string.empty
 end
@@ -57,6 +59,9 @@ if opts.merge_half_mhz_pairs
 end
 if opts.near_agency_km > 0
     args = [args, {"near_agency_km", opts.near_agency_km}];
+end
+if opts.near_all_agencies
+    args = [args, {"near_all_agencies", true}];
 end
 if opts.merge_pair_mhz > 0
     args = [args, {"merge_pair_mhz", opts.merge_pair_mhz, "merge_pair_types", opts.merge_pair_types}];
