@@ -305,6 +305,42 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function mergedPartnersReadAsTextFromALongFile(testCase)
+            % Red team 2026-12-18 RT-13: step 3 read the step 1 file with a
+            % plain readtable, which guesses each column's type from the
+            % first rows; in a real file the first merged partner sits
+            % hundreds of rows down, so merged_serials read as numbers (all
+            % NaN) and the partners never reached radar_serials. Here 700
+            % filler records in another state come first (blank
+            % merged_serials), then the 5 fixture records with A1 carrying
+            % partner "A1P". By hand: the plan row of radar A1 lists A1, its
+            % released record A2, and A1P.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            n = 700;
+            filler = table("F" + (1:n)', repmat("NEXRAD", n, 1), repmat("WSR-88D", n, 1), (100 + (1:n))', ...
+                "LF" + (1:n)', 2950 * ones(n, 1), repmat("ZZ", n, 1), strings(n, 1), ...
+                VariableNames=["gmf_serial", "family", "radar_type", "site_id", "location_key", "gmf_freq_mhz", "state", "merged_serials"]);
+            g = testCase.gmf;
+            g.merged_serials = ["A1P"; ""; ""; ""; ""];
+            writetable([filler; g], fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            args = {"lb_file", fullfile(d, "lb.csv"), "gmf_file", fullfile(d, "clean.csv"), "states", "XX", ...
+                "settings_file", fullfile(d, "ga.csv"), "cpsat_file", fullfile(d, "cpsat_settings_rev1.csv"), ...
+                "step1_phase", "n1", "step2_phase", "n2"};
+            mkdir(fullfile(d, "mp"));
+            rd = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "mp"));
+            [~, id] = fileparts(rd);
+            P = readtable(fullfile(rd, "plan_" + id + ".csv"), TextType="string", Delimiter=",");
+            row = P(strtrim(P.radar_id) == "A1", :);
+            testCase.verifyEqual(height(row), 1);
+            serials = strtrim(split(row.radar_serials, ";"));
+            testCase.verifyTrue(all(ismember(["A1"; "A2"; "A1P"], serials)), row.radar_serials);
+        end
+
         function baselineRunTakesTheWorkLimit(testCase)
             % Only the baseline run (baseline=true) takes baseline_dtime and
             % baseline_seconds. By hand: the baseline status json records
