@@ -75,7 +75,17 @@ arguments
     opts.baseline (1, 1) logical = false
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
-gmf = readtable(opts.gmf_file, TextType="string", Delimiter=",");
+% Serial, key and name columns are read as text whatever the first rows
+% hold: a plain readtable guesses types from a sample, and a column that is
+% blank there (merged_serials) came back numeric, all NaN (red team
+% 2026-12-18 RT-13). Built-ins: detectImportOptions, setvartype.
+gio = detectImportOptions(opts.gmf_file, Delimiter=",", TextType="string");
+gv = string(gio.VariableNames);
+text_cols = gv(~cellfun(@isempty, regexp(gv, "(serials?|_key|_group|^blank_(note|kind|condition|sectors_deg|target|source_serial)|^(agency|city|state|radar_type|family|equip_name))$", "once")));
+if ~isempty(text_cols)
+    gio = setvartype(gio, text_cols, "string");
+end
+gmf = readtable(opts.gmf_file, gio);
 if ~isempty(opts.states)
     gmf = gmf(ismember(gmf.state, opts.states), :);
 end
