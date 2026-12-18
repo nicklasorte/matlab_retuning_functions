@@ -183,6 +183,36 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S3.workers, 2);
         end
 
+        function workLimitIsPassedAndReported(testCase)
+            % Nick, December 18, 2026 ("3"): a work-based (deterministic)
+            % limit for the seeded baseline. The same six free radars as
+            % seedAndOneWorkerRepeat with an extra level on A. By hand: the
+            % status reports dtime 0.5, wall_capped false (the wall cap is
+            % 60 s), and each level a work value above 0 and at most about
+            % 0.5, stopped_by optimal or work_limit; the plan repeats.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            ids = ["A" "B" "C" "D" "E" "F"];
+            R = test_cpsat_assign_rev1.recs(ids, string(1:6), ones(1, 6), 2750 * ones(1, 6), ...
+                2800 * ones(1, 6), 2900 * ones(1, 6));
+            R.w_move = [1e6; 0; 0; 0; 0; 0];
+            R.L3_below_mhz = repmat("2850", 6, 1); R.L3_w_below = repmat("1", 6, 1);
+            E = table(strings(0, 1), strings(0, 1), zeros(0, 1), VariableNames=["a", "b", "required_mhz"]);
+            S1 = cpsat_assign_rev1([], R, E, mode="ordered", seconds=60, workers=1, seed=7, dtime=0.5);
+            S2 = cpsat_assign_rev1([], R, E, mode="ordered", seconds=60, workers=1, seed=7, dtime=0.5);
+            testCase.verifyEqual(S1.plan.new_freq_mhz, S2.plan.new_freq_mhz);
+            testCase.verifyEqual(S1.dtime, 0.5);
+            testCase.verifyFalse(S1.wall_capped);
+            testCase.verifyNotEmpty(S1.levels);
+            for q = 1:numel(S1.levels)
+                testCase.verifyGreaterThan(S1.levels(q).work, 0);
+                testCase.verifyLessThanOrEqual(S1.levels(q).work, 0.55);
+                testCase.verifyTrue(ismember(S1.levels(q).stopped_by, ["optimal" "work_limit"]));
+            end
+            % Off by default: dtime 0.
+            S3 = cpsat_assign_rev1([], R, E, mode="ordered", seconds=10);
+            testCase.verifyEqual(S3.dtime, 0);
+        end
+
         function secondGoalCountsThresholds(testCase)
             % One mover A (must clear), channels 2800-2900. w2_below = 1
             % below 2850 (penalty) and w2_above = 1 at or above 2895

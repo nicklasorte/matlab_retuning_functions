@@ -283,6 +283,60 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "solver: 1 worker, seed 11")), strjoin(txt, newline));
         end
 
+        function baselineWorkLimitSettings(testCase)
+            % Optional rows baseline_dtime and baseline_seconds (Nick,
+            % December 18, 2026: "3", a work-based limit with a larger
+            % budget for the seeded baseline). Absent: 0 (off) and NaN (the
+            % baseline uses seconds). Present: both above 0.
+            testCase.verifyEqual(testCase.c.baseline_dtime, 0);
+            testCase.verifyTrue(isnan(testCase.c.baseline_seconds));
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            T = test_cpsat_step3_rev1.read_settings(f);
+            T2 = [T; table(["baseline_dtime"; "baseline_seconds"], ["400"; "7200"], VariableNames=["setting", "value"])];
+            g = fullfile(testCase.tmp, "dtime.csv");
+            writetable(T2, g);
+            cs = read_cpsat_settings_rev1([], g);
+            testCase.verifyEqual(cs.baseline_dtime, 400);
+            testCase.verifyEqual(cs.baseline_seconds, 7200);
+            for bad = {["baseline_dtime"; "0"], ["baseline_dtime"; "x"], ["baseline_seconds"; "-1"]}
+                T3 = [T; table(bad{1}(1), bad{1}(2), VariableNames=["setting", "value"])];
+                writetable(T3, g);
+                testCase.verifyError(@() read_cpsat_settings_rev1([], g), "retune:cpsatSettings", strjoin(bad{1}, "="));
+            end
+        end
+
+        function baselineRunTakesTheWorkLimit(testCase)
+            % Only the baseline run (baseline=true) takes baseline_dtime and
+            % baseline_seconds. By hand: the baseline status json records
+            % dtime 50 and wall_capped false, and the summary names the work
+            % budget; the scenario run records dtime 0.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            T = test_cpsat_step3_rev1.read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            T = [T; table(["baseline_workers"; "baseline_seed"; "baseline_dtime"; "baseline_seconds"], ...
+                ["1"; "11"; "50"; "300"], VariableNames=["setting", "value"])];
+            cf = fullfile(d, "cpsat_dtime.csv");
+            writetable(T, cf);
+            args = {"lb_file", fullfile(d, "lb.csv"), "gmf_file", fullfile(d, "clean.csv"), ...
+                "settings_file", fullfile(d, "ga.csv"), "cpsat_file", cf, "step1_phase", "n1", "step2_phase", "n2"};
+            mkdir(fullfile(d, "bd")); mkdir(fullfile(d, "sd"));
+            rb = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "bd"), baseline=true);
+            rs = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "sd"));
+            [~, ib] = fileparts(rb); [~, is] = fileparts(rs);
+            Jb = jsondecode(fileread(fullfile(rb, "cpsat_status_" + ib + ".json")));
+            Js = jsondecode(fileread(fullfile(rs, "cpsat_status_" + is + ".json")));
+            testCase.verifyEqual(Jb.dtime, 50);
+            testCase.verifyFalse(Jb.wall_capped);
+            testCase.verifyEqual(Js.dtime, 0);
+            txt = readlines(fullfile(rb, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "solver: 1 worker, seed 11, work limit 50 per level")), strjoin(txt, newline));
+        end
+
         function settingsAreRequired(testCase)
             f = fullfile(testCase.tmp, "bad.csv");
             writetable(table(["atc_family"; "mode"], ["ATC"; "fast"], VariableNames=["setting", "value"]), f);

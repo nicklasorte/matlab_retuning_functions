@@ -107,11 +107,17 @@ t0 = tic;
 % every other call (scenarios) keeps workers and no seed.
 n_workers = c.workers;
 seed = -1;
+dtime = 0;
+n_seconds = c.seconds;
 if opts.baseline
     if isfinite(c.baseline_workers)
         n_workers = c.baseline_workers;
     end
     seed = c.baseline_seed;
+    dtime = c.baseline_dtime;
+    if isfinite(c.baseline_seconds)
+        n_seconds = c.baseline_seconds;
+    end
 end
 mode_final = c.mode;
 rows = renamevars(E, ["tx", "rx"], ["a", "b"]);
@@ -141,8 +147,8 @@ if nc
     writelines(jsonencode(struct(mode=c.mode, n_soft=height(soft_a), solver=solver)), fullfile(run_dir, "inputs_" + run_id + "_stage_a.json"));
     [Ra, bnd, note] = use_neighbor(nb, "stage_a", Ra, fa, E, c.mode, height(soft_a), solver);
     nb_note(end + 1) = "stage A: " + note;
-    Sa = cpsat_assign_rev1(app, Ra, rows, mode=c.mode, seconds=c.seconds, ...
-        max_rounds=c.max_rounds, workers=n_workers, seed=seed, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a, ...
+    Sa = cpsat_assign_rev1(app, Ra, rows, mode=c.mode, seconds=n_seconds, ...
+        max_rounds=c.max_rounds, workers=n_workers, seed=seed, dtime=dtime, work_folder=fullfile(run_dir, "work_stage_a"), soft_rows=soft_a, ...
         bounds=bnd);
     bounds_used = Sa.bounds_applied;
     writelines(jsonencode(struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
@@ -187,8 +193,8 @@ nb_note(end + 1) = "final: " + note;
 if nc
     bnd = table();
 end
-S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=c.seconds, ...
-    max_rounds=c.max_rounds, workers=n_workers, seed=seed, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f, bounds=bnd);
+S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=n_seconds, ...
+    max_rounds=c.max_rounds, workers=n_workers, seed=seed, dtime=dtime, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f, bounds=bnd);
 if ~nc
     bounds_used = S.bounds_applied;
 end
@@ -254,7 +260,8 @@ writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
 st = struct(status=S.status, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
     cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
     neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used, ...
-    switch_waves=Sv, workers=n_workers, seed=seed);
+    switch_waves=Sv, workers=n_workers, seed=seed, dtime=dtime, ...
+    wall_capped=S.wall_capped || (~isempty(Sa) && Sa.wall_capped));
 if nc
     st.stage_a = struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
         bound2=Sa.bound2, levels=Sa.levels, mode=c.mode);
@@ -282,7 +289,7 @@ summary = ["run_id: " + run_id
     sprintf("gmf_cap %s: %d rows lowered to today's separation between the two radars (edges: required_lb_mhz, radar_capped)", ...
         c.gmf_cap, info.n_radar_capped)
     sprintf("status: %s in %.0f s, %d cycle cuts", S.status, toc(t0), S.cuts)
-    solver_line(n_workers, seed)
+    solver_line(n_workers, seed, dtime, st.wall_capped)
     sprintf("core cleared: %d of %d (moved or released); core left: %s", nnz(m.core & (moved | rel)), nnz(m.core), ...
         strjoin(plan.radar_id(left), ", "))
     sprintf("records moved: %d; released: %d; ATC in guard band: %d; NEXRAD above %g MHz: %d", ...
@@ -466,8 +473,8 @@ R.(c1) = strings(height(R), 1); R.(c2) = strings(height(R), 1);
 R.(c1)(on) = "1"; R.(c2)(on) = "1";
 end
 
-function t = solver_line(n_workers, seed)
-% Summary line naming the solver workers and seed.
+function t = solver_line(n_workers, seed, dtime, wall_capped)
+% Summary line naming the solver workers, seed and work limit.
 w = sprintf("%d worker", n_workers);
 if n_workers ~= 1
     w = w + "s";
@@ -476,5 +483,11 @@ if seed >= 0
     t = sprintf("solver: %s, seed %d", w, seed);
 else
     t = sprintf("solver: %s, no seed", w);
+end
+if dtime > 0
+    t = t + sprintf(", work limit %g per level", dtime);
+    if wall_capped
+        t = t + " (a level stopped at the wall cap: the plan may not repeat)";
+    end
 end
 end

@@ -1,7 +1,7 @@
 """Frequency assignment with OR-Tools CP-SAT, called by cpsat_assign_rev1.m.
 
 Usage: python3 cpsat_assign_rev1.py records.csv rows.csv out.csv status.json
-       mode seconds workers max_rounds [soft_rows.csv] [bounds.csv] [--seed=N]
+       mode seconds workers max_rounds [soft_rows.csv] [bounds.csv] [--seed=N] [--dtime=N]
 
 records.csv columns (one row per record):
   record_id, group (records of one radar switch together), step (0 never
@@ -110,7 +110,10 @@ Frequencies off the 1 MHz grid are handled exactly.
 
 Output: out.csv (record_id, moved, new_freq_mhz, switch_seq, released) and
 status.json (status, status_first, objective, bound, cuts, seconds, mode,
-levels: one entry per extra level with level, status, objective, bound).
+levels: one entry per extra level with level, status, objective, bound,
+work (deterministic time spent), seconds (wall time) and stopped_by (optimal, work_limit,
+wall_limit or cycle_left); dtime and wall_capped (true when a solve under
+--dtime stopped at the wall cap, so the plan may not repeat)).
 status_first is the first goal's solve; status is the weaker of the two
 solves (FEASIBLE if either is FEASIBLE). Second-goal terms count only kept
 records: a released record earns none.
@@ -136,11 +139,20 @@ def num(x):
 
 def main():
     # --seed=N anywhere: fixed search seed (with one worker the solve repeats)
+    # --dtime=N anywhere: work-based (deterministic) limit per goal level, in
+    # CP-SAT deterministic time units; `seconds` is then only a wall cap.
+    # With one worker and a seed, a level stopped by the work limit gives
+    # the same plan on every run; one stopped by the wall cap may not.
     seed = -1
+    dtime = 0.0
     argv = []
     for a in sys.argv:
         if a.startswith('--seed='):
             seed = int(a.split('=', 1)[1])
+        elif a.startswith('--dtime='):
+            dtime = float(a.split('=', 1)[1])
+            if not dtime > 0:
+                sys.exit('--dtime must be above 0')
         else:
             argv.append(a)
     sys.argv = argv
@@ -581,6 +593,8 @@ def main():
             path.append(p)
 
     t0 = time.time()
+    work = {'used': 0.0, 'wall': False}       # work spent by the current solve_loop call
+    wall_flag = {'capped': False}              # any solve stopped by the wall cap under --dtime
     state = {'cuts': 0, 'rel': {}, 'met': []}
     bstate = {'prefix': True, 'lits': [], 'applied': []}
 
@@ -610,27 +624,41 @@ def main():
         if g not in bounds or val is None or abs(val - bounds[g][1]) > 0.5:
             bstate['prefix'] = False
 
+    def new_solver(t_start):
+        s = cp_model.CpSolver()
+        s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
+        if dtime > 0:
+            # the cycle-cut rounds of one call share its work budget
+            s.parameters.max_deterministic_time = max(1e-3, dtime - work['used'])
+        s.parameters.num_search_workers = workers
+        if seed >= 0:
+            s.parameters.random_seed = seed
+        return s
+
+    def note_solve(s, st, t_start):
+        work['used'] += s.response_proto.deterministic_time
+        if st not in (cp_model.OPTIMAL, cp_model.INFEASIBLE) and dtime > 0:
+            # stopped early: by the work budget unless the wall cap came first
+            if work['used'] < dtime - 1e-6 or time.time() - t_start >= seconds - 1.0:
+                work['wall'] = True
+                wall_flag['capped'] = True
+
     def solve_loop(t_start=None, keep_on_fail=False):
         """Solve; in sequenced mode add cycle cuts until the order is acyclic.
         keep_on_fail: return None instead of exiting when no plan is found."""
         t_start = t0 if t_start is None else t_start
+        work['used'], work['wall'] = 0.0, False
         cyc = None
         for _ in range(max_rounds):
-            s = cp_model.CpSolver()
-            s.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
-            s.parameters.num_search_workers = workers
-            if seed >= 0:
-                s.parameters.random_seed = seed
+            s = new_solver(t_start)
             st = s.Solve(m)
+            note_solve(s, st, t_start)
             if st == cp_model.INFEASIBLE and bstate['lits']:
                 # infeasible under the bounds: solve again without them
                 set_bounds_on(False)
-                s2 = cp_model.CpSolver()
-                s2.parameters.max_time_in_seconds = max(1.0, seconds - (time.time() - t_start))
-                s2.parameters.num_search_workers = workers
-                if seed >= 0:
-                    s2.parameters.random_seed = seed
+                s2 = new_solver(t_start)
                 st2 = s2.Solve(m)
+                note_solve(s2, st2, t_start)
                 if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                     sys.exit(f'a bound from the looser problem contradicts this problem (goals {bstate["applied"]}): '
                              'the problems are not nested')
@@ -675,6 +703,13 @@ def main():
             set_hints(sf, smv)
         return s, st, sf, smv, order, cyc
 
+    def level_stop(st):
+        if st == cp_model.OPTIMAL:
+            return 'optimal'
+        if work['wall'] or dtime <= 0:
+            return 'wall_limit'
+        return 'work_limit'
+
     def set_hints(sf, smv):
         m.ClearHints()
         for i in mover:
@@ -716,21 +751,25 @@ def main():
         set_hints(sf, smv)
         add_bound(k, sum(lvl_terms[k]))
         saved = (dict(state['rel']), list(state['met']))
+        t_lv = time.time()
         res = solve_loop(time.time(), keep_on_fail=True)
         if res[0] is None:
             bstate['prefix'] = False
-            level_out.append({'level': k, 'status': status_name(res[1]), 'objective': None, 'bound': None})
+            level_out.append({'level': k, 'status': status_name(res[1]), 'objective': None, 'bound': None,
+                              'work': work['used'], 'stopped_by': level_stop(res[1]), 'seconds': time.time() - t_lv})
             weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
             state['rel'], state['met'] = saved
             break
         s2, st2, sf2, smv2, order2, cyc2 = res
         if cyc2 is not None:
-            level_out.append({'level': k, 'status': 'CYCLE_LEFT', 'objective': None, 'bound': None})
+            level_out.append({'level': k, 'status': 'CYCLE_LEFT', 'objective': None, 'bound': None,
+                              'work': work['used'], 'stopped_by': 'cycle_left', 'seconds': time.time() - t_lv})
             weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
             state['rel'], state['met'] = saved
             break
         s, st, sf, smv, order, cyc = res
-        level_out.append({'level': k, 'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound()})
+        level_out.append({'level': k, 'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound(),
+                          'work': work['used'], 'stopped_by': level_stop(st), 'seconds': time.time() - t_lv})
         held.append((sum(lvl_terms[k]), s.ObjectiveValue()))
         after_goal(k, s.ObjectiveValue())
         weakest = weaker_status(weakest, st)
@@ -754,7 +793,8 @@ def main():
                'objective2': obj2_val, 'bound2': obj2_bound, 'levels': level_out,
                'soft_met': sum(state.get('met', [])), 'soft_pairs': len(soft), 'bounds_applied': bstate['applied'],
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode,
-               'workers': workers, 'seed': seed}, open(status_f, 'w'))
+               'workers': workers, 'seed': seed, 'dtime': dtime, 'wall_capped': wall_flag['capped']},
+              open(status_f, 'w'))
 
 
 def status_name(st):
