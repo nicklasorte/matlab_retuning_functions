@@ -111,7 +111,7 @@ Frequencies off the 1 MHz grid are handled exactly.
 Output: out.csv (record_id, moved, new_freq_mhz, switch_seq, released) and
 status.json (status, status_first, objective, bound, cuts, seconds, mode,
 levels: one entry per extra level with level, status, objective, bound,
-work (deterministic time spent) and stopped_by (optimal, work_limit,
+work (deterministic time spent), seconds (wall time) and stopped_by (optimal, work_limit,
 wall_limit or cycle_left); dtime and wall_capped (true when a solve under
 --dtime stopped at the wall cap, so the plan may not repeat)).
 status_first is the first goal's solve; status is the weaker of the two
@@ -751,24 +751,25 @@ def main():
         set_hints(sf, smv)
         add_bound(k, sum(lvl_terms[k]))
         saved = (dict(state['rel']), list(state['met']))
+        t_lv = time.time()
         res = solve_loop(time.time(), keep_on_fail=True)
         if res[0] is None:
             bstate['prefix'] = False
             level_out.append({'level': k, 'status': status_name(res[1]), 'objective': None, 'bound': None,
-                              'work': work['used'], 'stopped_by': level_stop(res[1])})
+                              'work': work['used'], 'stopped_by': level_stop(res[1]), 'seconds': time.time() - t_lv})
             weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
             state['rel'], state['met'] = saved
             break
         s2, st2, sf2, smv2, order2, cyc2 = res
         if cyc2 is not None:
             level_out.append({'level': k, 'status': 'CYCLE_LEFT', 'objective': None, 'bound': None,
-                              'work': work['used'], 'stopped_by': 'cycle_left'})
+                              'work': work['used'], 'stopped_by': 'cycle_left', 'seconds': time.time() - t_lv})
             weakest = cp_model.FEASIBLE if weakest == cp_model.OPTIMAL else weakest
             state['rel'], state['met'] = saved
             break
         s, st, sf, smv, order, cyc = res
         level_out.append({'level': k, 'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound(),
-                          'work': work['used'], 'stopped_by': level_stop(st)})
+                          'work': work['used'], 'stopped_by': level_stop(st), 'seconds': time.time() - t_lv})
         held.append((sum(lvl_terms[k]), s.ObjectiveValue()))
         after_goal(k, s.ObjectiveValue())
         weakest = weaker_status(weakest, st)
