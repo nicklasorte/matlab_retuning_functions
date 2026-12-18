@@ -148,6 +148,25 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function channelPairSettings(testCase)
+            % Optional rows (Nick, December 17, 2026, T1: merge each TPN-31
+            % pair filed 1 MHz apart): merge_pair_mhz (absent: 0, off) and
+            % merge_pair_types (";" list, needed when merge_pair_mhz > 0).
+            s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));
+            testCase.verifyEqual(s.merge_pair_mhz, 0);
+            testCase.verifyEqual(s.merge_pair_types, string.empty(1, 0));
+            s = retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "merge_pair_mhz", "1"; "merge_pair_types", "TPN-31; TPX"]));
+            testCase.verifyEqual(s.merge_pair_mhz, 1);
+            testCase.verifyEqual(s.merge_pair_types, ["TPN-31" "TPX"]);
+            for bad = {["merge_pair_mhz", "-1"], ["merge_pair_mhz", "one"]}
+                testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write([testCase.example(); bad{1}])), ...
+                    "retune:pipelineSettings", strjoin(bad{1}, "="));
+            end
+            % A spacing with no types is an error.
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "merge_pair_mhz", "1"])), ...
+                "retune:pipelineSettings");
+        end
+
         function step3EngineSetting(testCase)
             % Optional row step3_engine: exact (absent) or cpsat.
             s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));

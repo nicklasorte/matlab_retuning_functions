@@ -50,6 +50,11 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     merge_half_mhz_pairs    true or false: step 1 counts records filed at
 %                             f-0.5 and f+0.5 MHz at one site as one
 %                             channel at f (absent: false)
+%     merge_pair_mhz          above 0: step 1 counts two records of a radar
+%                             type in merge_pair_types at one site filed
+%                             this many MHz apart as one channel, the lower
+%                             kept (absent: 0, off)
+%     merge_pair_types        radar types for merge_pair_mhz, ";" separated
 %     step3_engine            exact (the staged exact search with blocker
 %                             rounds) or cpsat (one CP-SAT solve under the
 %                             inputs sheet cpsat_settings) (absent: exact)
@@ -129,6 +134,21 @@ if any(T.setting == "merge_half_mhz_pairs")
         error("retune:pipelineSettings", "merge_half_mhz_pairs must be true or false (got %s).", get("merge_half_mhz_pairs"));
     end
     s.merge_half_mhz_pairs = v == "true";
+end
+s.merge_pair_mhz = 0;
+s.merge_pair_types = string.empty(1, 0);
+if any(T.setting == "merge_pair_mhz")
+    s.merge_pair_mhz = str2double(get("merge_pair_mhz"));
+    if isnan(s.merge_pair_mhz) || s.merge_pair_mhz < 0
+        error("retune:pipelineSettings", "merge_pair_mhz must be a number at or above 0 (got %s).", get("merge_pair_mhz"));
+    end
+end
+if any(T.setting == "merge_pair_types")
+    v = strtrim(split(get("merge_pair_types"), ";"))';
+    s.merge_pair_types = v(v ~= "");
+end
+if s.merge_pair_mhz > 0 && isempty(s.merge_pair_types)
+    error("retune:pipelineSettings", "merge_pair_mhz needs merge_pair_types (the radar types it applies to, ; separated).");
 end
 s.step3_engine = "exact";
 if any(T.setting == "step3_engine")

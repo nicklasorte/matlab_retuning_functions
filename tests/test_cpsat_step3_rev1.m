@@ -96,6 +96,18 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(P.released_freq_mhz, ["2750"; ""; ""; ""]);
         end
 
+        function mergedPartnersJoinTheRadarSerials(testCase)
+            % Step 1 merged a channel pair (merged_serials, Nick December
+            % 17, 2026, T1): A1's partner A1b was dropped in step 1. By
+            % hand: A1's row lists A1, A1b, then A2 (the partner right
+            % after its kept record), and A2 is released as before.
+            g = testCase.gmf;
+            g.merged_serials = ["A1b"; ""; ""; ""; ""];
+            P = cpsat_problem_rev1([], g, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
+            testCase.verifyEqual(P.radar_serials(P.radar_id == "A1"), "A1;A1b;A2");
+            testCase.verifyEqual(P.released_serials(P.radar_id == "A1"), "A2");
+        end
+
         function keptUpperRecordListsTheLowerAsReleased(testCase)
             % keep_existing with A2 refiled at 2850: A2 stays, A1 (2710)
             % retires. By hand: A2's row lists "A1;A2" and releases A1 at
