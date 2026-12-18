@@ -337,6 +337,65 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "solver: 1 worker, seed 11, work limit 50 per level")), strjoin(txt, newline));
         end
 
+        function calculatedSeparationSettings(testCase)
+            % Optional rows separation (required, the default, or
+            % calculated) and calculated_ceiling_mhz (needed with
+            % calculated). By hand: absent -> "required", NaN; calculated
+            % with 100 reads; calculated without a ceiling, a ceiling of 0,
+            % or another word stops.
+            testCase.verifyEqual(testCase.c.separation, "required");
+            testCase.verifyTrue(isnan(testCase.c.calculated_ceiling_mhz));
+            T = test_cpsat_step3_rev1.read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
+            g = fullfile(testCase.tmp, "calc.csv");
+            writetable([T; table(["separation"; "calculated_ceiling_mhz"], ["calculated"; "100"], VariableNames=["setting", "value"])], g);
+            cs = read_cpsat_settings_rev1([], g);
+            testCase.verifyEqual(cs.separation, "calculated");
+            testCase.verifyEqual(cs.calculated_ceiling_mhz, 100);
+            for bad = {["separation"; "calculated"], ["separation"; "calculated"; "calculated_ceiling_mhz"; "0"], ["separation"; "smallest"]}
+                b = reshape(bad{1}, 2, []).';
+                writetable([T; table(b(:, 1), b(:, 2), VariableNames=["setting", "value"])], g);
+                testCase.verifyError(@() read_cpsat_settings_rev1([], g), "retune:cpsatSettings", strjoin(bad{1}, "="));
+            end
+        end
+
+        function calculatedRunReadsEvaluatedPairs(testCase)
+            % separation = calculated: step 3 takes its rows from the link
+            % budget's evaluated pairs file (lb_evaluated.csv beside
+            % lb.csv), calculated separation at most the ceiling, no GMF
+            % cap. A pair the link budget file doesn't have (N1->B1,
+            % calculated 7 MHz, capped to 0 by the GMF) becomes a row; B1->N1
+            % (calculated 0) doesn't; A1->B1 (calculated 150) is 100. With
+            % gmf_cap radar the run stops. By hand: edges hold N1->B1 at 7,
+            % no B1->N1, and nothing above 100.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            E = table(["A1"; "N1"; "A1"; "B1"; "A2"; "N1"; "B1"], ["N1"; "A1"; "B1"; "A1"; "N1"; "B1"; "N1"], ...
+                [30; 30; 150; 20; 50; 7; 0], [30; 30; 20; 20; 50; 0; 0], ...
+                VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz", "delta_f_required_mhz"]);
+            writetable(E, fullfile(d, "lb_evaluated.csv"));
+            T = test_cpsat_step3_rev1.read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            cf = fullfile(d, "cpsat_calc.csv");
+            writetable([T; table(["separation"; "calculated_ceiling_mhz"], ["calculated"; "100"], VariableNames=["setting", "value"])], cf);
+            args = {"lb_file", fullfile(d, "lb.csv"), "gmf_file", fullfile(d, "clean.csv"), ...
+                "settings_file", fullfile(d, "ga.csv"), "cpsat_file", cf, "step1_phase", "n1", "step2_phase", "n2"};
+            mkdir(fullfile(d, "cd"));
+            rd = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "cd"));
+            [~, id] = fileparts(rd);
+            Ed = readtable(fullfile(rd, "edges_" + id + ".csv"), TextType="string");
+            testCase.verifyTrue(any(Ed.tx == "N1" & Ed.rx == "B1" & Ed.required_mhz == 7), "N1->B1 at 7 MHz");
+            testCase.verifyFalse(any(Ed.tx == "B1" & Ed.rx == "N1"), "no B1->N1 row");
+            testCase.verifyLessThanOrEqual(max(Ed.required_mhz), 100);
+            writetable([T; table(["separation"; "calculated_ceiling_mhz"; "gmf_cap"], ["calculated"; "100"; "radar"], ...
+                VariableNames=["setting", "value"])], cf);
+            mkdir(fullfile(d, "cd2"));
+            testCase.verifyError(@() retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "cd2")), "retune:cpsatStep3");
+        end
+
         function settingsAreRequired(testCase)
             f = fullfile(testCase.tmp, "bad.csv");
             writetable(table(["atc_family"; "mode"], ["ATC"; "fast"], VariableNames=["setting", "value"]), f);

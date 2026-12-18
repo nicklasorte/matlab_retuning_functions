@@ -191,6 +191,24 @@ if any(strtrim(T.setting) == "baseline_seed")
         error("retune:cpsatSettings", "baseline_seed must be a whole number at least 0 (got %s).", get("baseline_seed"));
     end
 end
+% Which separation step 3 plans against (Nick, December 18, 2026: a
+% scenario with the calculated separation only, at most a ceiling, with no
+% GMF cap): required (default, the link budget's required separation) or
+% calculated (calculated_separation_rows_rev1 on the evaluated pairs file;
+% calculated_ceiling_mhz needed).
+c.separation = "required"; c.calculated_ceiling_mhz = NaN;
+if any(strtrim(T.setting) == "separation")
+    c.separation = lower(strtrim(get("separation")));
+    if ~ismember(c.separation, ["required", "calculated"])
+        error("retune:cpsatSettings", "separation must be required or calculated (got %s).", get("separation"));
+    end
+end
+if any(strtrim(T.setting) == "calculated_ceiling_mhz")
+    c.calculated_ceiling_mhz = str2double(get("calculated_ceiling_mhz"));
+end
+if c.separation == "calculated" && ~(isfinite(c.calculated_ceiling_mhz) && c.calculated_ceiling_mhz > 0)
+    error("retune:cpsatSettings", "separation calculated needs calculated_ceiling_mhz above 0.");
+end
 % Work-based limit for the baseline (Nick, December 18, 2026: "3", a
 % deterministic limit with a larger budget, so a level stopped early still
 % repeats): baseline_dtime per goal level in CP-SAT deterministic time,
