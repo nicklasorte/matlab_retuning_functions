@@ -400,7 +400,8 @@ if ~isempty(need_ids)
     [ids_c, pur_c] = case_ids(cases_csv);
     pur_c = pur_c(ismember(ids_c, need_ids));
     ids_c = ids_c(ismember(ids_c, need_ids));
-    lbc = fullfile(d2, "cases", ids_c, "link_budget_" + tag + "_case_" + ids_c + "_" + variant + cap + ".csv");
+    sfx_c = extractAfter(run2, strlength(tag));      % "_partial_<states>" on a state subset, as the stage names them
+    lbc = fullfile(d2, "cases", ids_c, "link_budget_" + tag + "_case_" + ids_c + sfx_c + "_" + variant + cap + ".csv");
     case_files = table(ids_c, lbc, replace(lbc, ".csv", "_evaluated.csv"), pur_c, VariableNames=case_files.Properties.VariableNames);
 end
 margin_eval = "";
