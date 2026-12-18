@@ -387,8 +387,8 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             rd = retune_step3_cpsat_rev1([], args{:}, out_root=fullfile(d, "cd"));
             [~, id] = fileparts(rd);
             Ed = readtable(fullfile(rd, "edges_" + id + ".csv"), TextType="string");
-            testCase.verifyTrue(any(Ed.a == "N1" & Ed.b == "B1" & Ed.required_mhz == 7), "N1->B1 at 7 MHz");
-            testCase.verifyFalse(any(Ed.a == "B1" & Ed.b == "N1"), "no B1->N1 row");
+            testCase.verifyTrue(any(Ed.tx == "N1" & Ed.rx == "B1" & Ed.required_mhz == 7), "N1->B1 at 7 MHz");
+            testCase.verifyFalse(any(Ed.tx == "B1" & Ed.rx == "N1"), "no B1->N1 row");
             testCase.verifyLessThanOrEqual(max(Ed.required_mhz), 100);
             writetable([T; table(["separation"; "calculated_ceiling_mhz"; "gmf_cap"], ["calculated"; "100"; "radar"], ...
                 VariableNames=["setting", "value"])], cf);
