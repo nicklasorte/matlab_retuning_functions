@@ -140,9 +140,12 @@ def num(x):
 def main():
     # --seed=N anywhere: fixed search seed (with one worker the solve repeats)
     # --dtime=N anywhere: work-based (deterministic) limit per goal level, in
-    # CP-SAT deterministic time units; `seconds` is then only a wall cap.
-    # With one worker and a seed, a level stopped by the work limit gives
-    # the same plan on every run; one stopped by the wall cap may not.
+    # CP-SAT deterministic time units; `seconds` is then only a wall cap
+    # (per extra level; the first two goals share one cap from the start,
+    # as without --dtime). With one worker and a seed, a level stopped by
+    # the work limit gives the same plan on every run of the same OR-Tools
+    # build; one stopped by the wall cap may not. With more than one worker
+    # the limit isn't exact and the plan doesn't repeat (red team RT-11).
     seed = -1
     dtime = 0.0
     argv = []
@@ -638,8 +641,9 @@ def main():
     def note_solve(s, st, t_start):
         work['used'] += s.response_proto.deterministic_time
         if st not in (cp_model.OPTIMAL, cp_model.INFEASIBLE) and dtime > 0:
-            # stopped early: by the work budget unless the wall cap came first
-            if work['used'] < dtime - 1e-6 or time.time() - t_start >= seconds - 1.0:
+            # stopped early: by the work budget, unless less work than the
+            # budget was spent, so the wall cap came first (red team RT-04)
+            if work['used'] < dtime - 1e-6:
                 work['wall'] = True
                 wall_flag['capped'] = True
 
@@ -670,7 +674,9 @@ def main():
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE) and keep_on_fail:
                 return None, st
             if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-                json.dump({'status': s.StatusName(st), 'cuts': state['cuts'], 'seconds': time.time() - t0, 'mode': mode},
+                json.dump({'status': s.StatusName(st), 'cuts': state['cuts'], 'seconds': time.time() - t0, 'mode': mode,
+                           'workers': workers, 'seed': seed, 'dtime': dtime, 'wall_capped': wall_flag['capped'],
+                           'work': work['used']},
                           open(status_f, 'w'))
                 sys.exit(f'no plan: {s.StatusName(st)}')
             sf = {i: s.Value(f[i]) for i in mover}
@@ -775,7 +781,8 @@ def main():
         weakest = weaker_status(weakest, st)
     cuts = state['cuts']
     if mode != 'any' and cyc is not None:
-        json.dump({'status': 'CYCLE_LEFT', 'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode}, open(status_f, 'w'))
+        json.dump({'status': 'CYCLE_LEFT', 'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode,
+                   'workers': workers, 'seed': seed, 'dtime': dtime, 'wall_capped': wall_flag['capped']}, open(status_f, 'w'))
         sys.exit(f'switch order still has a cycle after {cuts} cuts')
     pos = {g: k + 1 for k, g in enumerate(order)}
     with open(out_f, 'w', newline='') as fh:

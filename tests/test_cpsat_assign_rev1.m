@@ -207,6 +207,8 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
                 testCase.verifyGreaterThan(S1.levels(q).work, 0);
                 testCase.verifyLessThanOrEqual(S1.levels(q).work, 0.55);
                 testCase.verifyTrue(ismember(S1.levels(q).stopped_by, ["optimal" "work_limit"]));
+                % each level's wall time comes through too (red team RT-03)
+                testCase.verifyGreaterThan(S1.levels(q).seconds, 0);
             end
             % Off by default: dtime 0.
             S3 = cpsat_assign_rev1([], R, E, mode="ordered", seconds=10);

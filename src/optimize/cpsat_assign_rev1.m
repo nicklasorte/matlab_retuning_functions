@@ -49,7 +49,8 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %   seed (-1: none; 0 or more fixes the search, so one worker repeats),
 %   dtime (0: off; above 0 is a work-based limit per goal level in CP-SAT
 %   deterministic time, and seconds is then only a wall cap: with one
-%   worker and a seed, a level stopped by the work limit repeats),
+%   worker and a seed, a level stopped by the work limit repeats; with
+%   more workers the limit isn't exact and the plan doesn't repeat),
 %   max_rounds (100, cycle cuts in sequenced mode), python ("" for
 %   pyenv().Executable), script ("" for the file beside this repo's
 %   src folder), work_folder ("" for a new temporary folder), soft_rows
@@ -248,17 +249,18 @@ if isfield(info, "objective2") && ~isempty(info.objective2), o2 = info.objective
 if isfield(info, "bound2") && ~isempty(info.bound2), b2 = info.bound2; end
 st1 = string(info.status);
 if isfield(info, "status_first"), st1 = string(info.status_first); end
-lv = struct("level", {}, "status", {}, "objective", {}, "bound", {}, "work", {}, "stopped_by", {});
+lv = struct("level", {}, "status", {}, "objective", {}, "bound", {}, "work", {}, "stopped_by", {}, "seconds", {});
 if isfield(info, "levels") && ~isempty(info.levels)
     for q = 1:numel(info.levels)
         e = info.levels(q); if iscell(info.levels), e = info.levels{q}; end
         ob = NaN; bd = NaN;
         if ~isempty(e.objective), ob = e.objective; end
         if ~isempty(e.bound), bd = e.bound; end
-        wk = NaN; sb = "";
+        wk = NaN; sb = ""; sec = NaN;
         if isfield(e, "work") && ~isempty(e.work), wk = e.work; end
         if isfield(e, "stopped_by") && ~isempty(e.stopped_by), sb = string(e.stopped_by); end
-        lv(end + 1) = struct(level=e.level, status=string(e.status), objective=ob, bound=bd, work=wk, stopped_by=sb); %#ok<AGROW> few levels
+        if isfield(e, "seconds") && ~isempty(e.seconds), sec = e.seconds; end
+        lv(end + 1) = struct(level=e.level, status=string(e.status), objective=ob, bound=bd, work=wk, stopped_by=sb, seconds=sec); %#ok<AGROW> few levels
     end
 end
 sm = 0; sp = 0; ba = zeros(0, 1);
