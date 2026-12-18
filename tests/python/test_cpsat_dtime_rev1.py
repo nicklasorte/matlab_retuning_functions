@@ -61,6 +61,8 @@ def test_dtime_recorded():
         assert lv['stopped_by'] in ('optimal', 'work_limit'), lv
         # each level gets its own budget of 0.5; cycle-cut rounds share it
         assert 0 < lv['work'] <= 0.5 + 0.05, lv
+        # wall time of the level, for choosing the budget
+        assert lv['seconds'] > 0, lv
     assert any(lv['stopped_by'] == 'work_limit' for lv in st['levels']), st['levels']
 
 
