@@ -158,6 +158,31 @@ classdef test_cpsat_assign_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S.objective2, 2900);
         end
 
+        function seedAndOneWorkerRepeat(testCase)
+            % Nick, December 17, 2026, 22:19: the baseline is "seeded with
+            % a single" worker. Six free radars with no rows and no
+            % preferences: every plan that moves A (must) is optimal, so
+            % only the seed and one worker fix which one. By hand: the
+            % same seed and one worker give the same plan twice, and the
+            % status reports workers 1 and seed 7.
+            testCase.assumeTrue(testCase.has_ortools, "no ortools");
+            ids = ["A" "B" "C" "D" "E" "F"];
+            R = test_cpsat_assign_rev1.recs(ids, string(1:6), ones(1, 6), 2750 * ones(1, 6), ...
+                2800 * ones(1, 6), 2900 * ones(1, 6));
+            R.w_move = [1e6; 0; 0; 0; 0; 0];
+            E = table(strings(0, 1), strings(0, 1), zeros(0, 1), VariableNames=["a", "b", "required_mhz"]);
+            S1 = cpsat_assign_rev1([], R, E, mode="any", seconds=10, workers=1, seed=7);
+            S2 = cpsat_assign_rev1([], R, E, mode="any", seconds=10, workers=1, seed=7);
+            testCase.verifyEqual(S1.plan.new_freq_mhz, S2.plan.new_freq_mhz);
+            testCase.verifyEqual(S1.plan.moved, S2.plan.moved);
+            testCase.verifyEqual(S1.workers, 1);
+            testCase.verifyEqual(S1.seed, 7);
+            % Without a seed the status says so (-1).
+            S3 = cpsat_assign_rev1([], R, E, mode="any", seconds=10);
+            testCase.verifyEqual(S3.seed, -1);
+            testCase.verifyEqual(S3.workers, 2);
+        end
+
         function secondGoalCountsThresholds(testCase)
             % One mover A (must clear), channels 2800-2900. w2_below = 1
             % below 2850 (penalty) and w2_above = 1 at or above 2895
