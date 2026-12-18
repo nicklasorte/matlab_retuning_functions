@@ -47,6 +47,9 @@ function S = cpsat_assign_rev1(app, records, rows, opts)
 %
 %   Name-value options: mode ("sequenced"), seconds (60), workers (2),
 %   seed (-1: none; 0 or more fixes the search, so one worker repeats),
+%   dtime (0: off; above 0 is a work-based limit per goal level in CP-SAT
+%   deterministic time, and seconds is then only a wall cap: with one
+%   worker and a seed, a level stopped by the work limit repeats),
 %   max_rounds (100, cycle cuts in sequenced mode), python ("" for
 %   pyenv().Executable), script ("" for the file beside this repo's
 %   src folder), work_folder ("" for a new temporary folder), soft_rows
@@ -81,6 +84,7 @@ arguments
     opts.workers (1, 1) double {mustBeInteger, mustBePositive} = 2
     opts.max_rounds (1, 1) double {mustBeInteger, mustBePositive} = 100
     opts.seed (1, 1) double {mustBeInteger, mustBeGreaterThanOrEqual(opts.seed, -1)} = -1
+    opts.dtime (1, 1) double {mustBeNonnegative, mustBeFinite} = 0
     opts.python (1, 1) string = ""
     opts.script (1, 1) string = ""
     opts.work_folder (1, 1) string = ""
@@ -217,6 +221,9 @@ cmd = sprintf('"%s" "%s" "%s" "%s" "%s" "%s" %s %g %d %d%s%s 2>&1', py_exe, scri
 if opts.seed >= 0
     cmd = strrep(cmd, ' 2>&1', sprintf(' --seed=%d 2>&1', opts.seed));
 end
+if opts.dtime > 0
+    cmd = strrep(cmd, ' 2>&1', sprintf(' --dtime=%.17g 2>&1', opts.dtime));
+end
 [st, out] = system(cmd);
 if st ~= 0
     if contains(out, "No module named 'ortools'")
@@ -241,14 +248,17 @@ if isfield(info, "objective2") && ~isempty(info.objective2), o2 = info.objective
 if isfield(info, "bound2") && ~isempty(info.bound2), b2 = info.bound2; end
 st1 = string(info.status);
 if isfield(info, "status_first"), st1 = string(info.status_first); end
-lv = struct("level", {}, "status", {}, "objective", {}, "bound", {});
+lv = struct("level", {}, "status", {}, "objective", {}, "bound", {}, "work", {}, "stopped_by", {});
 if isfield(info, "levels") && ~isempty(info.levels)
     for q = 1:numel(info.levels)
         e = info.levels(q); if iscell(info.levels), e = info.levels{q}; end
         ob = NaN; bd = NaN;
         if ~isempty(e.objective), ob = e.objective; end
         if ~isempty(e.bound), bd = e.bound; end
-        lv(end + 1) = struct(level=e.level, status=string(e.status), objective=ob, bound=bd); %#ok<AGROW> few levels
+        wk = NaN; sb = "";
+        if isfield(e, "work") && ~isempty(e.work), wk = e.work; end
+        if isfield(e, "stopped_by") && ~isempty(e.stopped_by), sb = string(e.stopped_by); end
+        lv(end + 1) = struct(level=e.level, status=string(e.status), objective=ob, bound=bd, work=wk, stopped_by=sb); %#ok<AGROW> few levels
     end
 end
 sm = 0; sp = 0; ba = zeros(0, 1);
@@ -257,5 +267,6 @@ if isfield(info, "soft_met"), sm = info.soft_met; end
 if isfield(info, "soft_pairs"), sp = info.soft_pairs; end
 S = struct(plan=plan, status=string(info.status), status_first=st1, objective=info.objective, bound=info.bound, ...
     objective2=o2, bound2=b2, cuts=info.cuts, seconds=info.seconds, mode=string(info.mode), levels=lv, ...
-    soft_met=sm, soft_pairs=sp, bounds_applied=ba, workers=opts.workers, seed=opts.seed);
+    soft_met=sm, soft_pairs=sp, bounds_applied=ba, workers=opts.workers, seed=opts.seed, dtime=opts.dtime, ...
+    wall_capped=isfield(info, "wall_capped") && logical(info.wall_capped));
 end

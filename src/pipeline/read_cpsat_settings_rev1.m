@@ -191,6 +191,23 @@ if any(strtrim(T.setting) == "baseline_seed")
         error("retune:cpsatSettings", "baseline_seed must be a whole number at least 0 (got %s).", get("baseline_seed"));
     end
 end
+% Work-based limit for the baseline (Nick, December 18, 2026: "3", a
+% deterministic limit with a larger budget, so a level stopped early still
+% repeats): baseline_dtime per goal level in CP-SAT deterministic time,
+% and baseline_seconds, the wall cap per level that replaces seconds.
+c.baseline_dtime = 0; c.baseline_seconds = NaN;
+if any(strtrim(T.setting) == "baseline_dtime")
+    c.baseline_dtime = str2double(get("baseline_dtime"));
+    if ~isfinite(c.baseline_dtime) || c.baseline_dtime <= 0
+        error("retune:cpsatSettings", "baseline_dtime must be a number above 0 (got %s).", get("baseline_dtime"));
+    end
+end
+if any(strtrim(T.setting) == "baseline_seconds")
+    c.baseline_seconds = str2double(get("baseline_seconds"));
+    if ~isfinite(c.baseline_seconds) || c.baseline_seconds <= 0
+        error("retune:cpsatSettings", "baseline_seconds must be a number above 0 (got %s).", get("baseline_seconds"));
+    end
+end
 c.margin_mhz = 0; c.margin_case = ""; c.margin_w = 1; c.margin_rank = "last";
 if any(strtrim(T.setting) == "margin_mhz")
     c.margin_mhz = str2double(get("margin_mhz"));
