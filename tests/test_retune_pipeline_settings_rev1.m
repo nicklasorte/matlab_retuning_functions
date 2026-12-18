@@ -148,6 +148,20 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function runCasesSetting(testCase)
+            % Optional row run_cases (Nick, December 17, 2026, 23:07):
+            % all (absent: every case, as before), needed (the cases the
+            % scenarios and the margin name), or none.
+            s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));
+            testCase.verifyEqual(s.run_cases, "all");
+            for v = ["all" "needed" "none"]
+                s = retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "run_cases", v]));
+                testCase.verifyEqual(s.run_cases, v);
+            end
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write([testCase.example(); "run_cases", "some"])), ...
+                "retune:pipelineSettings");
+        end
+
         function channelPairSettings(testCase)
             % Optional rows (Nick, December 17, 2026, T1: merge each TPN-31
             % pair filed 1 MHz apart): merge_pair_mhz (absent: 0, off) and
