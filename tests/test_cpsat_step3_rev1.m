@@ -83,6 +83,42 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(info.n_stay, 1);
         end
 
+        function problemListsTheRadarsSerials(testCase)
+            % Nick, December 17, 2026: "For the radars we are retuning, make
+            % sure to add both gmf assignment numbers to the row for the
+            % atc, even though we drop one assignment." By hand: A1 (2710)
+            % and A2 (2750) are one radar; A2 retires. A1's row lists both
+            % serials in frequency order and the released one with its
+            % frequency; B1, N1, N2 list only themselves.
+            [P, ~] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
+            testCase.verifyEqual(P.radar_serials, ["A1;A2"; "B1"; "N1"; "N2"]);
+            testCase.verifyEqual(P.released_serials, ["A2"; ""; ""; ""]);
+            testCase.verifyEqual(P.released_freq_mhz, ["2750"; ""; ""; ""]);
+        end
+
+        function keptUpperRecordListsTheLowerAsReleased(testCase)
+            % keep_existing with A2 refiled at 2850: A2 stays, A1 (2710)
+            % retires. By hand: A2's row lists "A1;A2" and releases A1 at
+            % 2710 MHz.
+            g = testCase.gmf; g.gmf_freq_mhz(2) = 2850;
+            c2 = testCase.c; c2.keep_rule = "keep_existing";
+            P = cpsat_problem_rev1([], g, testCase.lb, testCase.ga, c2, "n1", "n2");
+            testCase.verifyEqual(P.radar_serials(P.radar_id == "A2"), "A1;A2");
+            testCase.verifyEqual(P.released_serials(P.radar_id == "A2"), "A1");
+            testCase.verifyEqual(P.released_freq_mhz(P.radar_id == "A2"), "2710");
+        end
+
+        function retiredRecordStaysListedWithoutReleaseFirst(testCase)
+            % release_first false: A2 stays in the problem, fixed. By
+            % hand: both A1 and A2 rows list "A1;A2"; A1 releases A2, and
+            % A2 (the retired record itself) releases nothing.
+            c2 = testCase.c; c2.release_first = false;
+            P = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c2, "n1", "n2");
+            testCase.verifyEqual(P.radar_serials(P.radar_id == "A2"), "A1;A2");
+            testCase.verifyEqual(P.released_serials(P.radar_id == "A1"), "A2");
+            testCase.verifyEqual(P.released_serials(P.radar_id == "A2"), "");
+        end
+
         function recordsAddTheWaterfall(testCase)
             % Waterfall 2700-2900: B1 (2850) moves too, in the ATC step.
             % Core: A1 and N1 (today in 2700-2800). By hand: movers all 4;
@@ -216,6 +252,10 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "wave check: 0 failing")), strjoin(txt, newline));
             J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + run_id + ".json")));
             testCase.verifyEqual(J.switch_waves.waves, max(plan.switch_wave));
+            % The plan row of a retuned ATC radar names both GMF records
+            % (Nick, December 17, 2026, 20:16).
+            testCase.verifyEqual(plan.radar_serials(plan.radar_id == "A1"), "A1;A2");
+            testCase.verifyEqual(plan.released_serials(plan.radar_id == "A1"), "A2");
         end
 
         function wavePhaseOrderSetting(testCase)
