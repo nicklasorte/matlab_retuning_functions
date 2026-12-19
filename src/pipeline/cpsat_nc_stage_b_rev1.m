@@ -50,6 +50,12 @@ mvn = nex & R.step > 0;
 R.step(mvn) = 1;
 R.cand_lo_mhz(mvn) = c.nc_floor_mhz;
 R.cand_hi_mhz(mvn) = c.nc_nexrad_band_mhz(2);
+if isfield(c, "limits") && height(c.limits) > 0
+    % Maritime limits again on stage B's ranges (the floor is new here).
+    R = apply_channel_limits_rev1(app, R, c.limits, nexrad=nex, mover_step=1, ...
+        floor_mhz=c.limits_floor_mhz, band_mhz=[c.nc_floor_mhz c.nc_nexrad_band_mhz(2)]);
+    mvn = nex & R.step > 0;
+end
 R.L3_below_mhz = strings(n, 1); R.L3_w_below = strings(n, 1);
 R.L3_below_mhz(mvn) = string(floor(c.nc_keep_at_or_below_mhz) + 1); R.L3_w_below(mvn) = "-1";
 R.L4_over_mhz = strings(n, 1); R.L4_w_over = strings(n, 1);

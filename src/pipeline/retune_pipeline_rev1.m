@@ -189,6 +189,13 @@ if ismember("cpsat_settings", sheetnames(opts.inputs_xlsx))
     unpack_workbook_rev1([], opts.inputs_xlsx, d0, "cpsat_settings", "cpsat_settings_rev1.csv");
     cpsat_csv = fullfile(d0, "cpsat_settings_rev1.csv");
 end
+% Optional sheet: per-record forbidden channels (cpsat setting
+% channel_limits = on; maritime NEXRAD limits, Nick, December 19, 2026).
+limits_csv = "";
+if ismember("channel_limits", sheetnames(opts.inputs_xlsx))
+    unpack_workbook_rev1([], opts.inputs_xlsx, d0, "channel_limits", "channel_limits_rev1.csv");
+    limits_csv = fullfile(d0, "channel_limits_rev1.csv");
+end
 cfg_dir = fullfile(d0, "link_budget_config");
 cfg_files = fullfile(cfg_dir, lb_cfg + "_rev1.csv");
 ga_settings = fullfile(d0, "ga_settings_rev1.csv");
@@ -418,8 +425,8 @@ if ps.run_scenarios
     if ~isfolder(d3s), mkdir(d3s); end
     vs = struct(scenarios_file=scen_csv, cpsat_file=cpsat_csv, lb_file=lb, case_files=case_files, ...
         margin_eval_file=margin_eval, gmf_file=clean, states=states, settings_file=ga_settings, ...
-        step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3s, lb_label=rel(lb));
-    hs = in_hash(work, [lb; scen_csv; cpsat_csv; clean; ga_settings; case_files.lb_file; case_files.eval_file; pins; ...
+        step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3s, lb_label=rel(lb), limits_file=limits_csv);
+    hs = in_hash(work, [lb; scen_csv; cpsat_csv; limits_csv(limits_csv ~= ""); clean; ga_settings; case_files.lb_file; case_files.eval_file; pins; ...
         code("retune_scenarios_rev1"); code("retune_step3_cpsat_rev1")], struct(states=states));
     stage(app, work, "2s_scenarios", hs, d3s, opts.force, @() call_plain(@retune_scenarios_rev1, vs), ...
         fullfile(d3s, "scenarios_summary.csv"));
@@ -443,7 +450,7 @@ if isempty(b_lo) || isempty(b_hi) || isnan(b_lo) || isnan(b_hi)
     error("retune:pipeline", "The GA settings have no band for phase %s.", ps.step1_phase);
 end
 h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
-    cpsat_csv(cpsat_csv ~= ""); margin_eval(margin_eval ~= ""); code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], ...
+    cpsat_csv(cpsat_csv ~= ""); limits_csv(limits_csv ~= ""); margin_eval(margin_eval ~= ""); code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], ...
     struct(states=states));
 m3 = fullfile(rev_dir, "stage_3_plans.csv");
 if ~opts.force && stage_up_to_date_rev1([], m3, h3)
@@ -455,7 +462,7 @@ elseif ps.step3_engine == "cpsat"
     retune_say_rev1(app, "Step 3: CP-SAT plan");
     run_dir = retune_step3_cpsat_rev1([], lb_file=lb, gmf_file=clean, states=states, settings_file=ga_settings, ...
         cpsat_file=cpsat_csv, step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3, lb_label=rel(lb), ...
-        margin_eval_file=margin_eval, baseline=true);
+        margin_eval_file=margin_eval, baseline=true, limits_file=limits_csv);
     final = run_name(run_dir);
     outs = string(fullfile(run_dir, {dir(fullfile(run_dir, "*.csv")).name}))';
     stage_record_rev1([], m3, h3, rel(outs));

@@ -73,8 +73,15 @@ arguments
     opts.lb_adjust struct = struct([])
     opts.neighbor_dir (1, 1) string = ""
     opts.baseline (1, 1) logical = false
+    opts.limits_file (1, 1) string = ""
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
+if c.channel_limits == "on"
+    if opts.limits_file == "" || ~isfile(opts.limits_file)
+        error("retune:cpsatStep3", "channel_limits is on but no channel_limits sheet was given.");
+    end
+    c.limits = read_channel_limits_rev1(app, opts.limits_file);
+end
 % Serial, key and name columns are read as text whatever the first rows
 % hold: a plain readtable guesses types from a sample, and a column that is
 % blank there (merged_serials) came back numeric, all NaN (red team
@@ -111,6 +118,14 @@ if ~isempty(opts.lb_adjust)
 end
 [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga, c, opts.step1_phase, opts.step2_phase);
 [R, m] = cpsat_records_rev1(app, P, c);
+if height(c.limits) > 0
+    % limits for records outside this run (another state) don't apply
+    c.limits = c.limits(ismember(string(c.limits.record_id), string(R.record_id)), :);
+end
+if height(c.limits) > 0 && c.baseline ~= "nexrad_clear_single_move"
+    R = apply_channel_limits_rev1(app, R, c.limits, nexrad=m.nex, mover_step=max([R.step(m.nex); 1]), ...
+        floor_mhz=c.limits_floor_mhz);
+end
 % Best-effort margin pairs (setting margin_mhz above 0).
 M = table();
 if c.margin_mhz > 0
@@ -257,6 +272,15 @@ if height(M) > 0
     writetable(M, fullfile(run_dir, "margin_" + run_id + ".csv"));
 end
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));    % saved before the waves, which can stop (red team RT-06)
+if height(c.limits) > 0
+    % Independent check of the limits on the final frequencies.
+    pf = plan.current_freq_mhz; pf(moved) = fin(moved); pf(rel) = NaN;
+    V = check_plan_limits_rev1(app, table(string(plan.radar_id), pf, VariableNames=["radar_id", "final_freq_mhz"]), c.limits);
+    writetable(V, fullfile(run_dir, "limit_violations_" + run_id + ".csv"));
+    if height(V) > 0
+        error("retune:cpsatStep3", "%d records end on a forbidden channel (limit_violations_%s.csv).", height(V), run_id);
+    end
+end
 % Switch waves (Nick, December 17, 2026): the switch order as waves of
 % radars that retune in any order; the margin's met rows bind them too.
 Pw = plan;

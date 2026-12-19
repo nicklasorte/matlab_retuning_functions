@@ -136,6 +136,15 @@ if any(mv)
         error("retune:cpsat", "Every mover of a group needs the same step: %s.", strjoin(gname(n_steps > 1), ", "));
     end
 end
+if ismember("forbid_mhz", string(R.Properties.VariableNames))
+    R.forbid_mhz = string(R.forbid_mhz); R.forbid_mhz(ismissing(R.forbid_mhz)) = "";
+    okf = R.forbid_mhz == "" | ~cellfun(@isempty, regexp(R.forbid_mhz, '^\d+-\d+(;\d+-\d+)*$', 'once'));
+    if ~all(okf)
+        error("retune:cpsat", "forbid_mhz must be lo-hi ranges in whole MHz separated by "";"": %s.", strjoin(R.record_id(~okf), ", "));
+    end
+else
+    R.forbid_mhz = strings(height(R), 1);
+end
 if any(R.w_keep > 0 & ~mv)
     error("retune:cpsat", "An optional record (w_keep above 0) must be able to move (step above 0): %s.", ...
         strjoin(R.record_id(R.w_keep > 0 & ~mv), ", "));
@@ -175,7 +184,7 @@ cols = ["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_h
     "bonus_at_or_above_mhz", "w_bonus", "penalty_below_mhz", "w_penalty", "hint_freq_mhz", "must_move", "w_keep", ...
     "w2_stay", "w2_freq", "w2_below", "thr2_below_mhz", "w2_above", "thr2_at_or_above_mhz", "w2_over", "thr2_over_mhz"];
 lcols = string(R.Properties.VariableNames(~cellfun(@isempty, regexp(R.Properties.VariableNames, '^L\d+_', 'once'))));
-xcols = intersect("xg_group", string(R.Properties.VariableNames));    % text group for the cross-rule level
+xcols = intersect(["xg_group", "forbid_mhz"], string(R.Properties.VariableNames), "stable");    % text columns
 T = R(:, [cols lcols xcols]);
 for v = xcols
     T.(v) = string(T.(v)); T.(v)(ismissing(T.(v))) = "";

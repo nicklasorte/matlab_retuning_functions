@@ -53,6 +53,13 @@ R.w_bonus(made) = 0;
 mvn = nex & R.step > 0;
 R.cand_lo_mhz(mvn) = c.nc_nexrad_band_mhz(1);
 R.cand_hi_mhz(mvn) = c.nc_nexrad_band_mhz(2);
+if isfield(c, "limits") && height(c.limits) > 0
+    % Maritime limits (apply_channel_limits_rev1): a NEXRAD on a forbidden
+    % channel today becomes a mover and must move.
+    R = apply_channel_limits_rev1(app, R, c.limits, nexrad=nex, mover_step=nex_step, ...
+        floor_mhz=c.limits_floor_mhz, band_mhz=c.nc_nexrad_band_mhz);
+    mvn = nex & R.step > 0;
+end
 for v = ["w2_below", "w2_stay", "w2_above", "w2_over", "w2_freq"]
     if ismember(v, string(R.Properties.VariableNames)), R.(v)(:) = 0; end
 end

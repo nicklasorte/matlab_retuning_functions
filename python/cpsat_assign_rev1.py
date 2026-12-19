@@ -18,6 +18,10 @@ records.csv columns (one row per record):
   kept optional record earns w_keep, and a released record earns its
   w_move as if it moved, since it no longer sits on its frequency. Only a
   record that can move (step above 0) may be optional).
+  forbid_mhz (optional; text "lo-hi;lo-hi", inclusive whole MHz): channels
+  the record's new frequency may not take. A record whose every candidate
+  channel is forbidden can't move (with must_move set, the plan is
+  infeasible).
   Second goal (optional; ranks plans tied on the first goal): w2_stay
   (credit when the record doesn't move), w2_freq (credit per MHz of the
   record's new frequency when it moves), w2_below with thr2_below_mhz
@@ -248,9 +252,19 @@ def main():
     def gap(r):  # two integer channels: |f - g| >= r  <=>  |f - g| >= ceil(r)
         return math.ceil(r - 1e-9)
 
+    def forbidden(i):   # optional column forbid_mhz: "lo-hi;lo-hi", inclusive whole MHz
+        txt = (rec[i].get('forbid_mhz') or '').strip()
+        out = set()
+        for part in filter(None, txt.split(';')):
+            mm = re.fullmatch(r'(\d+)-(\d+)', part.strip())
+            if not mm or int(mm.group(1)) > int(mm.group(2)):
+                sys.exit(f'forbid_mhz of {i} must be lo-hi ranges separated by ";" (got {txt})')
+            out |= set(range(int(mm.group(1)), int(mm.group(2)) + 1))
+        return out
+
     def allowed(i):
         lo, hi = int(float(rec[i]['cand_lo_mhz'])), int(float(rec[i]['cand_hi_mhz']))
-        vals = set(range(lo, hi + 1))
+        vals = set(range(lo, hi + 1)) - forbidden(i)
         for (x, y), r in req.items():
             if i not in (x, y):
                 continue

@@ -190,6 +190,25 @@ if any(strtrim(T.setting) == "two_freq_agencies") && lower(strtrim(get("two_freq
     end
     c.two_freq_agencies = a(:);
 end
+% Per-record forbidden channels (maritime NEXRAD limits; Nick, December 19,
+% 2026): channel_limits on reads the inputs sheet channel_limits;
+% limits_floor_mhz is the lower edge a record falls back to when its limits
+% cover its whole candidate range (decision DM10).
+c.channel_limits = "off";
+if any(strtrim(T.setting) == "channel_limits")
+    c.channel_limits = lower(get("channel_limits"));
+end
+if ~ismember(c.channel_limits, ["off", "on"])
+    error("retune:cpsatSettings", "channel_limits must be off or on (got %s).", c.channel_limits);
+end
+c.limits_floor_mhz = NaN;
+if any(strtrim(T.setting) == "limits_floor_mhz")
+    c.limits_floor_mhz = str2double(get("limits_floor_mhz"));
+end
+if c.channel_limits == "on" && ~isfinite(c.limits_floor_mhz)
+    error("retune:cpsatSettings", "channel_limits on needs limits_floor_mhz (MHz).");
+end
+c.limits = table();
 c.flex_goals = "off";
 if any(strtrim(T.setting) == "flex_goals")
     c.flex_goals = get("flex_goals");

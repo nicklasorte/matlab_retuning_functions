@@ -77,6 +77,7 @@ arguments
     opts.out_root (1, 1) string
     opts.ids (1, :) string = string.empty
     opts.lb_label (1, 1) string = ""
+    opts.limits_file (1, 1) string = ""
 end
 SC = read_text_table(opts.scenarios_file);
 v = string(SC.Properties.VariableNames);
@@ -192,6 +193,12 @@ for k = 1:n
     end
     files = [sf; lbf; opts.gmf_file; opts.settings_file];
     if ef ~= "", files(end + 1) = ef; end %#ok<AGROW>
+    if c.channel_limits == "on"
+        if opts.limits_file == "" || ~isfile(opts.limits_file)
+            error("retune:scenarios", "Scenario %s: channel_limits is on but there is no channel_limits sheet.", id);
+        end
+        files(end + 1) = opts.limits_file;
+    end
     h = strjoin([file_sha256_rev1(app, files, normalize_eol=true); compose("%.15g", cm); compose("%.15g", am); ...
         strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase; "looser=" + s.looser], "|");    % hints can change ties
     job(k) = struct(id=id, settings_file=sf, lb_file=lbf, eval_file=ef, adj=adj, hash=h, c=c);
@@ -230,7 +237,7 @@ for k = 1:n
             run_dir = retune_step3_cpsat_rev1(app, lb_file=j.lb_file, gmf_file=opts.gmf_file, states=opts.states, ...
                 settings_file=opts.settings_file, cpsat_file=j.settings_file, step1_phase=opts.step1_phase, ...
                 step2_phase=opts.step2_phase, out_root=d, label="_" + j.id, lb_label=opts.lb_label, ...
-                margin_eval_file=j.eval_file, lb_adjust=j.adj, neighbor_dir=nbr);
+                margin_eval_file=j.eval_file, lb_adjust=j.adj, neighbor_dir=nbr, limits_file=opts.limits_file);
             writelines([j.hash; run_dir], done);
         catch e
             [status, bad] = scenario_status_rev1(e, lz);
@@ -342,7 +349,8 @@ function k = known_optional_settings()
 % CP-SAT settings a scenario may set that the baseline sheet may lack.
 k = ["gmf_cap"; "baseline"; "margin_mhz"; "margin_case"; "margin_w"; "margin_rank"; "no_working_separation_mhz"
     "nc_clear_ref_mhz"; "nc_nexrad_band_mhz"; "nc_nexrad_soft_top_mhz"; "nc_guard_thresholds_mhz"; "nc_floor_mhz"
-    "nc_keep_at_or_below_mhz"; "nc_stage_b_mode"; "separation"; "calculated_ceiling_mhz"; "gmf_cap_from_mhz"; "hybrid"; "two_freq_agencies"];
+    "nc_keep_at_or_below_mhz"; "nc_stage_b_mode"; "separation"; "calculated_ceiling_mhz"; "gmf_cap_from_mhz"; "hybrid"; "two_freq_agencies"
+    "channel_limits"; "limits_floor_mhz"];
 end
 
 function T = read_text_table(f)
