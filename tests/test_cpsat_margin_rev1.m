@@ -22,6 +22,22 @@ classdef test_cpsat_margin_rev1 < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function marginSettingsAreReadAtZeroMargin(testCase)
+            % A scenario row can set margin_mhz above 0 while this sheet has 0
+            % (Nick, December 18, 2026): the sheet's margin_case, margin_w and
+            % margin_rank still reach the scenario. Expected by hand: the
+            % three values written below, and margin_mhz stays 0.
+            f = write_settings(testCase.tmp, ["margin_mhz", "0"; "margin_case", "strict"; "margin_w", "2"; "margin_rank", "before_floor"]);
+            c = read_cpsat_settings_rev1([], f);
+            testCase.verifyEqual(c.margin_mhz, 0);
+            testCase.verifyEqual([c.margin_case c.margin_rank], ["strict" "before_floor"]);
+            testCase.verifyEqual(c.margin_w, 2);
+            % No margin rows at all: the defaults stay.
+            g = write_settings(testCase.tmp, strings(0, 2));
+            d = read_cpsat_settings_rev1([], g);
+            testCase.verifyEqual([d.margin_mhz, strlength(d.margin_case)], [0 0]);
+        end
+
         function rowsPickPairsAtZeroThatTheStricterListFlags(testCase)
             % P: A1, A2 (one radar), B1 movers (ATC); N1 mover (NEXRAD);
             % F1 (ATC) and F2 (NEXRAD) at step 0 here. E: A1-B1 20 MHz.

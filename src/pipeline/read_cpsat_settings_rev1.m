@@ -264,20 +264,24 @@ end
 if ~isfinite(c.margin_mhz) || c.margin_mhz < 0
     error("retune:cpsatSettings", "margin_mhz must be a number at least 0.");
 end
-if c.margin_mhz > 0
+% The margin settings are read at margin_mhz = 0 too: a scenario row may set
+% margin_mhz above 0 and then needs this sheet's margin_case, margin_w and
+% margin_rank (Nick, December 18, 2026: "Fix the bug"). margin_case is
+% required only when this sheet's margin_mhz is above 0.
+if c.margin_mhz > 0 || any(strtrim(T.setting) == "margin_case")
     c.margin_case = get("margin_case");
-    if any(strtrim(T.setting) == "margin_w")
-        c.margin_w = str2double(get("margin_w"));
-    end
-    if ~isfinite(c.margin_w) || c.margin_w <= 0
-        error("retune:cpsatSettings", "margin_w must be a number above 0.");
-    end
-    if any(strtrim(T.setting) == "margin_rank")
-        c.margin_rank = get("margin_rank");
-    end
-    if ~ismember(c.margin_rank, ["last", "before_floor"])
-        error("retune:cpsatSettings", "margin_rank must be last or before_floor (got %s).", c.margin_rank);
-    end
+end
+if any(strtrim(T.setting) == "margin_w")
+    c.margin_w = str2double(get("margin_w"));
+end
+if ~isfinite(c.margin_w) || c.margin_w <= 0
+    error("retune:cpsatSettings", "margin_w must be a number above 0.");
+end
+if any(strtrim(T.setting) == "margin_rank")
+    c.margin_rank = get("margin_rank");
+end
+if ~ismember(c.margin_rank, ["last", "before_floor"])
+    error("retune:cpsatSettings", "margin_rank must be last or before_floor (got %s).", c.margin_rank);
 end
 c.no_working_separation_mhz = NaN;
 if any(strtrim(T.setting) == "no_working_separation_mhz")
