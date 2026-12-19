@@ -169,6 +169,58 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "core cleared: 2 of 2")));
         end
 
+        function channelLimitsEndToEnd(testCase)
+            % Maritime limits through both stages (channel_limits on,
+            % limits_floor_mhz 2800). N1 may not end in 2940-3100 and N3,
+            % on 2910 today, may not stay in 2900-2915. By hand: N1 ends in
+            % 2900-2939 (stage B floor 2900, below the hole), N3 moves and
+            % ends outside 2900-2915, no record ends on a forbidden
+            % channel (the violations file is empty), and the plan check
+            % still passes.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            T = read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            T = [T; table(["channel_limits"; "limits_floor_mhz"], ["on"; "2800"], VariableNames=["setting", "value"])];
+            writetable(T, fullfile(d, "cpsat_settings_rev1.csv"));
+            L = table(["N1"; "N3"], [2940; 2900], [3100; 2915], VariableNames=["record_id", "forbid_lo_mhz", "forbid_hi_mhz"]);
+            writetable(L, fullfile(d, "limits.csv"));
+            run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=fullfile(d, "cpsat_settings_rev1.csv"), ...
+                step1_phase="n1", step2_phase="n2", out_root=d, limits_file=fullfile(d, "limits.csv"));
+            [~, run_id] = fileparts(run_dir);
+            plan = readtable(fullfile(run_dir, "plan_" + run_id + ".csv"), TextType="string");
+            fin = plan.current_freq_mhz; mvd = plan.new_freq_mhz ~= plan.current_freq_mhz; fin(mvd) = plan.new_freq_mhz(mvd);
+            n1 = plan.radar_id == "N1"; n3 = plan.radar_id == "N3";
+            testCase.verifyGreaterThanOrEqual(fin(n1), 2900);
+            testCase.verifyLessThanOrEqual(fin(n1), 2939);
+            testCase.verifyTrue(fin(n3) < 2900 || fin(n3) > 2915);
+            V = readtable(fullfile(run_dir, "limit_violations_" + run_id + ".csv"), TextType="string");
+            testCase.verifyEqual(height(V), 0);
+            txt = readlines(fullfile(run_dir, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "failing 0")));
+        end
+
+        function channelLimitsNoChannelStops(testCase)
+            % A hole over 2700-3100 leaves N1 no channel even at the floor:
+            % the run stops with retune:limits before any solve.
+            d = testCase.tmp;
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            T = read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            T = [T; table(["channel_limits"; "limits_floor_mhz"], ["on"; "2800"], VariableNames=["setting", "value"])];
+            writetable(T, fullfile(d, "cpsat_settings_rev1.csv"));
+            writetable(table("N1", 2700, 3100, VariableNames=["record_id", "forbid_lo_mhz", "forbid_hi_mhz"]), fullfile(d, "limits.csv"));
+            testCase.verifyError(@() retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=fullfile(d, "cpsat_settings_rev1.csv"), ...
+                step1_phase="n1", step2_phase="n2", out_root=d, limits_file=fullfile(d, "limits.csv")), "retune:limits");
+        end
+
         function hybridStageBFixesKeepWeightOnStayers(testCase)
             % Two-frequency run (hybrid, Nick, December 18, 2026). B2 is a
             % second frequency of radar B1 (site 2, 2870 MHz). By hand: in
