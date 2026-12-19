@@ -138,7 +138,7 @@ if any(mv)
 end
 if ismember("forbid_mhz", string(R.Properties.VariableNames))
     R.forbid_mhz = string(R.forbid_mhz); R.forbid_mhz(ismissing(R.forbid_mhz)) = "";
-    okf = R.forbid_mhz == "" | ~cellfun(@isempty, regexp(R.forbid_mhz, '^\d+-\d+(;\d+-\d+)*$', 'once'));
+    okf = R.forbid_mhz == "" | matches(R.forbid_mhz, regexpPattern("\d+-\d+(;\d+-\d+)*"));
     if ~all(okf)
         error("retune:cpsat", "forbid_mhz must be lo-hi ranges in whole MHz separated by "";"": %s.", strjoin(R.record_id(~okf), ", "));
     end

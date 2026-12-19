@@ -197,7 +197,7 @@ for k = 1:n
         if opts.limits_file == "" || ~isfile(opts.limits_file)
             error("retune:scenarios", "Scenario %s: channel_limits is on but there is no channel_limits sheet.", id);
         end
-        files(end + 1) = opts.limits_file;
+        files(end + 1) = opts.limits_file; %#ok<AGROW> one optional file
     end
     h = strjoin([file_sha256_rev1(app, files, normalize_eol=true); compose("%.15g", cm); compose("%.15g", am); ...
         strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase; "looser=" + s.looser], "|");    % hints can change ties

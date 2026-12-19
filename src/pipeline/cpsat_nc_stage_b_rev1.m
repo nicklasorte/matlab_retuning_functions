@@ -19,7 +19,7 @@ function R = cpsat_nc_stage_b_rev1(app, R, plan_a, m, c)
 %
 %   Built-ins: ismember, regexp.
 arguments
-    app %#ok<INUSA> headless-first signature
+    app
     R table
     plan_a table
     m (1, 1) struct

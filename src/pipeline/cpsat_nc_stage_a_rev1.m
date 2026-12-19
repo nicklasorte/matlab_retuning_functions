@@ -20,7 +20,7 @@ function [R, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c)
 %
 %   Built-ins: ismember, max (accumarray considered; a loop over rows is clearer).
 arguments
-    app %#ok<INUSA> headless-first signature
+    app
     R table
     P table
     E table
