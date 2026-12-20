@@ -3,7 +3,9 @@ function L = read_channel_limits_rev1(app, csv_file)
 %   L = READ_CHANNEL_LIMITS_REV1(app, csv_file) reads a CSV with columns
 %   record_id, forbid_lo_mhz, forbid_hi_mhz (one row per forbidden range,
 %   inclusive, MHz; several rows per record allowed; other columns, such as
-%   a source, are kept) and checks it.
+%   a source, are kept) and checks it. With an optional case_id column
+%   (one set of limits per case, maritime_compare_rev1) a row repeats only
+%   within one case.
 %
 %   Errors: retune:limits (missing columns, a bound that isn't a finite
 %   number, lo above hi, a repeated row).
@@ -25,7 +27,11 @@ bad = ~isfinite(L.forbid_lo_mhz) | ~isfinite(L.forbid_hi_mhz) | L.forbid_lo_mhz 
 if any(bad)
     error("retune:limits", "%s: rows need a record_id and finite forbid_lo_mhz <= forbid_hi_mhz (%d bad rows).", csv_file, nnz(bad));
 end
-[~, ia] = unique(compose("%s|%.6f|%.6f", L.record_id, L.forbid_lo_mhz, L.forbid_hi_mhz));
+key = compose("%s|%.6f|%.6f", L.record_id, L.forbid_lo_mhz, L.forbid_hi_mhz);
+if ismember("case_id", string(L.Properties.VariableNames))
+    key = string(L.case_id) + "|" + key;   % one set of limits per case: a range may repeat across cases
+end
+[~, ia] = unique(key);
 if numel(ia) ~= height(L)
     error("retune:limits", "%s has repeated rows.", csv_file);
 end
