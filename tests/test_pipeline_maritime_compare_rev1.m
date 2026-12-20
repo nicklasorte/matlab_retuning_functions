@@ -9,6 +9,8 @@ classdef test_pipeline_maritime_compare_rev1 < matlab.unittest.TestCase
     properties
         work
         args
+        args_xlsx       % limits in a separate Excel file (limits_xlsx), no sheet in the inputs workbook
+        args_both       % a channel_limits sheet and a limits_xlsx at once
     end
 
     methods (TestClassSetup)
@@ -85,6 +87,19 @@ classdef test_pipeline_maritime_compare_rev1 < matlab.unittest.TestCase
             testCase.args = {"gmf_xlsx", L.gmf_xlsx, "inputs_xlsx", x, "rev", 1, "states", "all", ...
                 "work_root", testCase.work, "deps_csv", d, "use_pool", false, "code_folder", ext, ...
                 "cache_dir", fullfile(testCase.work, "cache")};
+            % The same inputs without the channel_limits sheet, and the limits
+            % as their own Excel file (sheet channel_limits), as the maritime
+            % NEXRAD run writes them (Nick, December 19, 2026).
+            x2 = fullfile(in, "inputs_nolimits.xlsx");
+            pack_csvs_to_workbook_rev1([], [cfg; f_ga; f_ps; L.exclusion_csv; L.shared_csv; f_cp; f_ca; f_sc], ...
+                ["radar_systems"; "tx_emission_masks"; "rx_selectivity"; "pair_inputs"; "run_settings"; ...
+                "gmf_equipment_map"; "ga_settings"; "pipeline_settings"; "gmf_exclusions"; "gmf_shared_locations"; ...
+                "cpsat_settings"; "link_budget_cases"; "scenarios"], x2);
+            lx = fullfile(in, "maritime_limits.xlsx");
+            pack_csvs_to_workbook_rev1([], f_li, "channel_limits", lx);
+            a2 = testCase.args; a2{4} = x2;
+            testCase.args_xlsx = [a2, {"limits_xlsx", lx, "rev", 2}];
+            testCase.args_both = [testCase.args, {"limits_xlsx", lx, "rev", 3}];
         end
     end
 
@@ -106,6 +121,25 @@ classdef test_pipeline_maritime_compare_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(height(C), nnz(G.family == "NEXRAD"));
             testCase.verifyGreaterThan(height(C), 0);
             testCase.verifyEqual(unique(C.status), "no limit");
+        end
+
+        function limitsFromSeparateExcelFile(testCase)
+            % limits_xlsx: the comparison still runs after step 1 (rev2).
+            a = testCase.args_xlsx; %#ok<NASGU> used inside the evalc text
+            try
+                evalc("retune_pipeline_rev1([], a{:});");
+            catch
+            end
+            d1 = fullfile(testCase.work, "data", "rev2", "step1");
+            testCase.verifyTrue(isfile(fullfile(d1, "maritime_compare_rev2.csv")), "no comparison with limits_xlsx");
+            testCase.verifyTrue(isfile(fullfile(testCase.work, "data", "rev2", "inputs", "channel_limits_rev1.csv")), ...
+                "the limits weren't unpacked into the rev's inputs");
+        end
+
+        function limitsInTwoPlacesStop(testCase)
+            % A channel_limits sheet and a limits_xlsx at once is ambiguous: stop.
+            a = testCase.args_both;
+            testCase.verifyError(@() retune_pipeline_rev1([], a{:}), "retune:inputsWorkbook");
         end
     end
 end
