@@ -55,12 +55,13 @@ classdef test_maritime_compare_rev1 < matlab.unittest.TestCase
 
         function plannedFrequency(testCase)
             % Planned: A 3040 is in 3030-3070 (forbidden); B 2980 below 2990
-            % (allowed); E 2860 between the ranges (allowed); F 3039 below
-            % the hole (allowed).
+            % (allowed); C 2900 is in 2800-3100 (forbidden); D has no limit;
+            % E 2860 between the ranges (allowed); F 3039 below the hole
+            % (allowed). (The first draft missed C.)
             [R, L] = test_maritime_compare_rev1.laydown();
             C = maritime_compare_rev1([], R, L, band_mhz=[2800 3100]);
             m = C(C.case_id == "m6", :);
-            testCase.verifyEqual(m.planned_forbidden', [true false false false false false]);
+            testCase.verifyEqual(m.planned_forbidden', [true false true false false false]);
         end
 
         function secondCase(testCase)
