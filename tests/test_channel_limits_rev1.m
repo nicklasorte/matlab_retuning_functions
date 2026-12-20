@@ -45,6 +45,21 @@ classdef test_channel_limits_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() read_channel_limits_rev1([], f), "retune:limits");
         end
 
+        function readKeysRepeatsByCase(testCase)
+            % With a case_id column the same record and range may appear once
+            % per case (2 rows kept); twice in one case still stops.
+            f = string(tempname) + ".csv";
+            c = onCleanup(@() delete(f));
+            T = test_channel_limits_rev1.lims(["A" "A"], [3030 3030], [3070 3070]);
+            T.case_id = ["m6"; "p30"];
+            writetable(T, f);
+            L = read_channel_limits_rev1([], f);
+            testCase.verifyEqual(height(L), 2);
+            T.case_id = ["m6"; "m6"];
+            writetable(T, f);
+            testCase.verifyError(@() read_channel_limits_rev1([], f), "retune:limits");
+        end
+
         function applySetsForbidAndMustMove(testCase)
             % A: mover 2900-3000 at 2950 today, forbidden 2940-2960 -> its
             % current frequency is forbidden, so must_move = 1 and
