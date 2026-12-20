@@ -76,7 +76,8 @@ function out = retune_pipeline_rev1(app, opts)
 %                  angles; false for matlab_itm (retune_itm_engine_rev1)
 %     seadlib_dir  folder with SEADLib.dll and the USGS terrain ("C:\USGS")
 %
-%   out: rev_dir, clean_csv, link_budget_csv, plan_step1_csv,
+%   out: rev_dir, clean_csv, maritime_compare_csv (step 1 records against
+%   the channel_limits sheet; "" without that sheet), link_budget_csv, plan_step1_csv,
 %   plan_step2_csv, kept_csv, blockers (added to step 1), summary,
 %   histogram_png (plot_plan_histogram_rev1, beside the plan).
 %
@@ -301,6 +302,21 @@ end
 h = in_hash(work, step1_files, v1);
 stage(app, work, "1_clean_gmf", h, d1, opts.force, @() call(@retune_step1_clean_gmf_rev1, app, env, v1), clean);
 
+% Maritime NEXRAD limits against today's GMF frequencies (Nick, December
+% 19, 2026: "compare the calculate frequency cutoff with the current
+% nexrad frequencies"). Cheap, so no stage cache. Band: the CP-SAT NEXRAD
+% band (nc_nexrad_band_mhz in the NEXRAD-clear baseline).
+maritime_csv = "";
+if limits_csv ~= "" && ps.step3_engine == "cpsat"
+    if isfield(cps, "nc_nexrad_band_mhz")
+        cmp_band = cps.nc_nexrad_band_mhz;
+    else
+        cmp_band = cps.nexrad_band_mhz;
+    end
+    maritime_csv = fullfile(d1, "maritime_compare_" + tag + ".csv");
+    retune_maritime_compare_rev1(app, clean, limits_csv, maritime_csv, band_mhz=cmp_band);
+end
+
 % States: a list, or every state in the clean records.
 states = opts.states;
 if isscalar(states) && lower(states) == "all"
@@ -437,7 +453,7 @@ if ps.stop_after_step == 2
     lines = ["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; stopped after step 2 (setting stop_after_step); pipeline code " + ...
         extractBefore(env.code_commit + "       ", 8); "link budget: " + rel(lb)];
     writelines(lines, fullfile(rev_dir, "pipeline_summary.txt"));
-    out = struct(rev_dir=rev_dir, clean_csv=clean, link_budget_csv=lb, summary=lines);
+    out = struct(rev_dir=rev_dir, clean_csv=clean, maritime_compare_csv=maritime_csv, link_budget_csv=lb, summary=lines);
     retune_say_rev1(app, "Stopped after step 2 (setting stop_after_step = 2)");
     return
 end
@@ -516,7 +532,7 @@ end
 % ---- Summary -------------------------------------------------------------------
 final = strtrim(readlines(fullfile(rev_dir, "final_plan_run.txt"), EmptyLineRule="skip"));
 fd = fullfile(d3, final);
-out = struct(rev_dir=rev_dir, clean_csv=clean, link_budget_csv=lb, ...
+out = struct(rev_dir=rev_dir, clean_csv=clean, maritime_compare_csv=maritime_csv, link_budget_csv=lb, ...
     plan_step1_csv=fullfile(fd, "plan_" + final + "_step1.csv"), plan_step2_csv=fullfile(fd, "plan_" + final + "_step2.csv"), ...
     kept_csv=fullfile(fd, "kept_" + final + ".csv"), blockers=readtable(fullfile(fd, "extra_step1_" + final + ".csv"), TextType="string"), ...
     summary=readlines(fullfile(fd, "run_summary.txt"), EmptyLineRule="skip"));
