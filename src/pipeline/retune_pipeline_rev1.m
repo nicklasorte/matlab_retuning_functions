@@ -55,6 +55,12 @@ function out = retune_pipeline_rev1(app, opts)
 %   Name-value options:
 %     gmf_xlsx     GMF Excel file (required)
 %     inputs_xlsx  inputs workbook (required)
+%     limits_xlsx  per-record forbidden channels as their own Excel file,
+%                  sheet channel_limits (record_id, forbid_lo_mhz,
+%                  forbid_hi_mhz; other columns such as name, latitude and
+%                  longitude are kept), for example the maritime NEXRAD
+%                  limits; "" for none (default). Used like a channel_limits
+%                  sheet of the inputs workbook; giving both stops the run.
 %     rev          revision number for the output folder (required)
 %     states       two-letter states, or "all" (required); output names use
 %                  retune_states_tag_rev1 ("lower48" for the 48 contiguous
@@ -87,6 +93,7 @@ arguments
     app
     opts.gmf_xlsx (1, 1) string
     opts.inputs_xlsx (1, 1) string
+    opts.limits_xlsx (1, 1) string = ""
     opts.rev (1, 1) double {mustBeInteger, mustBePositive}
     opts.states (1, :) string
     opts.work_root (1, 1) string = string(pwd)
@@ -192,9 +199,25 @@ if ismember("cpsat_settings", sheetnames(opts.inputs_xlsx))
 end
 % Optional sheet: per-record forbidden channels (cpsat setting
 % channel_limits = on; maritime NEXRAD limits, Nick, December 19, 2026).
+% They come from the inputs workbook's channel_limits sheet or from their
+% own Excel file (limits_xlsx, the maritime NEXRAD run's output; Nick,
+% December 19, 2026), not both.
 limits_csv = "";
-if ismember("channel_limits", sheetnames(opts.inputs_xlsx))
-    unpack_workbook_rev1([], opts.inputs_xlsx, d0, "channel_limits", "channel_limits_rev1.csv");
+limits_src = opts.inputs_xlsx;
+if opts.limits_xlsx ~= ""
+    if ~isfile(opts.limits_xlsx)
+        error("retune:inputsWorkbook", "limits_xlsx %s not found.", opts.limits_xlsx);
+    end
+    if ismember("channel_limits", sheetnames(opts.inputs_xlsx))
+        error("retune:inputsWorkbook", "Channel limits are in both the inputs workbook (sheet channel_limits) and limits_xlsx %s; give one.", opts.limits_xlsx);
+    end
+    if ~ismember("channel_limits", sheetnames(opts.limits_xlsx))
+        error("retune:inputsWorkbook", "limits_xlsx %s has no channel_limits sheet.", opts.limits_xlsx);
+    end
+    limits_src = opts.limits_xlsx;
+end
+if ismember("channel_limits", sheetnames(limits_src))
+    unpack_workbook_rev1([], limits_src, d0, "channel_limits", "channel_limits_rev1.csv");
     limits_csv = fullfile(d0, "channel_limits_rev1.csv");
 end
 cfg_dir = fullfile(d0, "link_budget_config");
