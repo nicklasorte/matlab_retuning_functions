@@ -67,6 +67,10 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   frequency NEXRAD are pushed toward
 %     nc_keep_at_or_below_mhz       stage B: most NEXRAD at or below this first
 %     nc_stage_b_mode               stage B mode (phased, ordered, ...)
+%     nexrad_fixed                  false (also when absent) or true: no
+%                                   NEXRAD record moves; each keeps its
+%                                   current frequency and binds the ATC
+%                                   (baseline standard only)
 %   Flexibility goals for the switch schedule (cpsat_assign_rev1 levels)
 %     flex_goals                    off (also when absent) or
 %                                   cross_agency_then_waves: after every
@@ -312,6 +316,20 @@ if any(strtrim(T.setting) == "baseline")
 end
 if ~ismember(c.baseline, ["standard", "nexrad_clear_single_move"])
     error("retune:cpsatSettings", "baseline must be standard or nexrad_clear_single_move (got %s).", c.baseline);
+end
+% NEXRAD on today's frequencies; only the ATC retune (Nick, December 21,
+% 2026: "We keep the nexrad in their current gmf frequency and then just
+% retune the atc out of 2700-2800mhz").
+c.nexrad_fixed = false;
+if any(strtrim(T.setting) == "nexrad_fixed")
+    v = lower(strtrim(get("nexrad_fixed")));
+    if ~ismember(v, ["true", "false"])
+        error("retune:cpsatSettings", "nexrad_fixed must be true or false (got %s).", v);
+    end
+    c.nexrad_fixed = v == "true";
+end
+if c.nexrad_fixed && c.baseline == "nexrad_clear_single_move"
+    error("retune:cpsatSettings", "nexrad_fixed needs baseline standard: nexrad_clear_single_move moves every NEXRAD.");
 end
 if c.baseline == "nexrad_clear_single_move"
     for k = ["nc_clear_ref_mhz", "nc_nexrad_soft_top_mhz", "nc_floor_mhz", "nc_keep_at_or_below_mhz"]

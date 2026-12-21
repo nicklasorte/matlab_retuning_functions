@@ -7,7 +7,8 @@ function [R, m] = cpsat_records_rev1(app, P, c)
 %
 %   Movers: P.mover, plus (c.waterfall) every ATC record in
 %   c.waterfall_band_mhz; without the waterfall, ATC at or above
-%   c.avoid_below_mhz stays unless a record of its radar moves. Core
+%   c.avoid_below_mhz stays unless a record of its radar moves. With
+%   c.nexrad_fixed, no NEXRAD record moves (each keeps its frequency). Core
 %   records (movers in c.core_band_mhz today) count in the first goal.
 %   First goal, ranked by weights: core records cleared (w_core); with
 %   c.hybrid, second records kept (w_keep_hybrid); NEXRAD at or above
@@ -36,6 +37,9 @@ if c.waterfall
 else
     low = atc & cur < c.avoid_below_mhz & mv;
     mv(atc & cur >= c.avoid_below_mhz & ~ismember(g, g(low))) = false;
+end
+if isfield(c, "nexrad_fixed") && c.nexrad_fixed
+    mv(nex) = false;                            % NEXRAD on today's frequencies (Nick, December 21, 2026)
 end
 core = mv & cur >= c.core_band_mhz(1) & cur < c.core_band_mhz(2);
 w_core = c.w_core; w_keep = 0;
