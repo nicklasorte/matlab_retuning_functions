@@ -458,6 +458,33 @@ if ps.step3_engine == "cpsat" && cps.margin_mhz > 0
     margin_eval = case_files.eval_file(case_files.case_id == cps.margin_case);
 end
 
+% Step 2h: separation against distance from the calculated separations
+% (setting sep_distance_pairs; Nick, December 21, 2026). Reads the 2d
+% evaluated list and the step 1 records; no propagation. With
+% sep_distance_margin_mhz above 0, the margin pairs of the CP-SAT margin
+% case (a 2g case) count at that separation.
+if ~isempty(ps.sep_distance_tx)
+    ev = replace(lb, ".csv", "_evaluated.csv");
+    d2h = fullfile(d2, "sep_distance");
+    vd = struct(tx_family=ps.sep_distance_tx, rx_family=ps.sep_distance_rx, bin_km=ps.sep_distance_bin_km, ...
+        max_km=ps.sep_distance_max_km, pct=ps.sep_distance_pct, ceiling_mhz=ps.sep_distance_ceiling_mhz, ...
+        unsolvable_mhz=ps.sep_distance_unsolvable_mhz);
+    hin = [ev; clean; pins; code("retune_sep_distance_rev1"); code("separation_by_distance_rev1"); ...
+        code("group_prctile_rev1"); code("plot_separation_by_distance_rev1"); code("sep_distance_read_pairs_rev1")];
+    if ps.sep_distance_margin_mhz > 0
+        if ps.step3_engine ~= "cpsat" || ~any(case_files.case_id == cps.margin_case)
+            error("retune:inputsWorkbook", "sep_distance_margin_mhz needs the CP-SAT margin case (cpsat margin_case) among the stage 2g cases.");
+        end
+        vd.margin_eval = case_files.eval_file(case_files.case_id == cps.margin_case);
+        vd.margin_mhz = ps.sep_distance_margin_mhz;
+        hin = [hin; vd.margin_eval];
+    end
+    hd = in_hash(work, hin, vd);
+    vda = namedargs2cell(vd);
+    stage(app, work, "2h_sep_distance", hd, d2h, opts.force, ...
+        @() retune_sep_distance_rev1(app, ev, clean, d2h, run2, vda{:}), fullfile(d2h, "sep_distance_summary_" + run2 + ".csv"));
+end
+
 % Step 2s: every scenario of the scenarios sheet (setting run_scenarios).
 if ps.run_scenarios
     d3s = fullfile(d3, "scenarios");

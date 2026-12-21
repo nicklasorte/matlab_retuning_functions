@@ -1,0 +1,41 @@
+classdef test_retune_sep_distance_rev1 < matlab.unittest.TestCase
+    %TEST_RETUNE_SEP_DISTANCE_REV1 The pipeline stage writes one table per
+    %   family pair and a summary, from made-up rows (the laydown of
+    %   test_separation_by_distance_rev1). Hand values: B to B 100th
+    %   percentile by bin [20 NaN 0]; A to B [30 NaN NaN], rule [30 0 0].
+
+    methods (Test)
+        function writesTablesAndSummary(tc)
+            here = fileparts(mfilename("fullpath"));
+            tc.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "pipeline")));
+            f = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            ser = ["N1"; "N2"; "N3"; "N4"; "N5"; "F"; "A1"];
+            R = table(ser, zeros(7, 1), [0; 0.01; 0.02; 0.03; 0.04; 4; 0.005], [repmat("B", 6, 1); "A"], ...
+                VariableNames=["gmf_serial", "lat_deg", "lon_deg", "family"]);
+            rec = fullfile(f, "records.csv");
+            writetable(R, rec);
+            tx = ["N1"; "N1"; "N1"; "N1"; "N2"; "N2"; "N2"; "N3"; "N3"; "N4"; "N1"; "F"; "A1"];
+            rx = ["N2"; "N3"; "N4"; "N5"; "N3"; "N4"; "N5"; "N4"; "N5"; "N5"; "F"; "N1"; "N1"];
+            sep = [0; 0; 0; 0; 0; 0; 0; 0; 10; 20; 0; 0; 30];
+            E = table((1:13)', repmat("itm", 13, 1), repmat("icm", 13, 1), tx, rx, sep, ...
+                VariableNames=["pair_id", "category", "basis", "tx_serial", "rx_serial", "delta_f_calculated_mhz"]);
+            ev = fullfile(f, "lb_evaluated.csv");
+            writetable(E, ev);
+            out = fullfile(f, "sd");
+            S = retune_sep_distance_rev1([], ev, rec, out, "run9", tx_family=["B"; "A"; "A"], rx_family=["B"; "B"; "A"], ...
+                bin_km=25, max_km=25, pct=100, ceiling_mhz=100, unsolvable_mhz=300, figures=false);
+            % bins [0 25), [25 Inf): B to B [20 0], A to B [30 NaN]
+            tc.verifyTrue(isfile(fullfile(out, "sep_distance_b_to_b_run9.csv")));
+            tc.verifyTrue(isfile(fullfile(out, "sep_distance_a_to_b_run9.csv")));
+            tc.verifyTrue(isfile(fullfile(out, "sep_distance_summary_run9.csv")));
+            tc.verifyEqual(height(S), 4);                          % A to A has no pair: skipped
+            tc.verifyFalse(isfile(fullfile(out, "sep_distance_a_to_a_run9.csv")));
+            bb = S(S.tx_family == "B", :);
+            tc.verifyEqual(bb.p_all_mhz', [20 0]);
+            ab = S(S.tx_family == "A", :);
+            tc.verifyEqual(ab.rule_mhz', [30 0]);
+            tc.verifyError(@() retune_sep_distance_rev1([], ev, rec, out, "x", tx_family="B", rx_family="B", ...
+                bin_km=25, max_km=30, pct=100, ceiling_mhz=100, unsolvable_mhz=300), "retune:sepDistance");
+        end
+    end
+end
