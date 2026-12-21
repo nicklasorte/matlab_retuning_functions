@@ -128,6 +128,23 @@ workbook made from source code doesn't match the compiled app, which
 hashes its build commits instead of the code files. The workbook holds
 GMF data: share it only with people who may have the GMF pull.
 
+## Separation against distance (stage 2h)
+
+With the pipeline setting `sep_distance_pairs` (for example
+`A>A;A>B;B>A`, transmitter family > receiver family), the pipeline runs
+stage 2h after the link budget: `retune_sep_distance_rev1` reads the
+link budget's evaluated pairs once and, for each family pair, bins the
+directed record pairs by distance and reports the chosen percentile of
+the calculated separation per bin, plus a table made never to rise with
+distance. It writes `step2/sep_distance/`: a CSV and a figure (scatter
+and table) per family pair, a summary CSV, and one figure with every
+pair's table line. Settings: `sep_distance_bin_km`,
+`sep_distance_max_km`, `sep_distance_pct`, `sep_distance_ceiling_mhz`,
+`sep_distance_unsolvable_mhz`, and optional `sep_distance_margin_mhz`
+(margin pairs of the CP-SAT margin case count at that separation). The
+per-bin statistics are vectorized (`group_prctile_rev1` gives the same
+values as `prctile` per bin with one sort).
+
 ## What goes here
 
 | Folder | Contents |

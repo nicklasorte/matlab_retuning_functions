@@ -73,6 +73,24 @@ function s = retune_pipeline_settings_rev1(app, file)
 %                             every row of the inputs sheet scenarios with
 %                             CP-SAT (retune_scenarios_rev1; step3/
 %                             scenarios/) (absent: false)
+%     sep_distance_pairs      after the link budget, separation against
+%                             distance for these transmitter>receiver
+%                             family pairs, ";" separated (for example
+%                             NEXRAD>NEXRAD;ATC>NEXRAD); absent or "none":
+%                             off (s.sep_distance_tx, s.sep_distance_rx).
+%                             When on, these rows are required too:
+%     sep_distance_bin_km     bin width, km, above 0
+%     sep_distance_max_km     last finite bin edge, km (a multiple of the
+%                             bin width; one more bin from there to Inf)
+%     sep_distance_pct        percentile, 0 to 100
+%     sep_distance_ceiling_mhz  cap on every separation (Inf: none)
+%     sep_distance_unsolvable_mhz  separation counted for a pair no
+%                             separation protects (above 0; the cap
+%                             applies to it too)
+%     sep_distance_margin_mhz optional, at or above 0 (absent: 0, off):
+%                             margin pairs of the CP-SAT margin case
+%                             (cpsat setting margin_case, a stage 2g case)
+%                             count at this separation
 %
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
@@ -170,6 +188,49 @@ if any(T.setting == "step3_engine")
     s.step3_engine = strtrim(get("step3_engine"));
     if ~ismember(s.step3_engine, ["exact", "cpsat"])
         error("retune:pipelineSettings", "step3_engine must be exact or cpsat (got %s).", s.step3_engine);
+    end
+end
+s.sep_distance_tx = strings(0, 1);
+s.sep_distance_rx = strings(0, 1);
+if any(T.setting == "sep_distance_pairs") && lower(get("sep_distance_pairs")) ~= "none"
+    it = strtrim(split(get("sep_distance_pairs"), ";"));
+    it = it(it ~= "");
+    ok = ~isempty(it) && all(count(it, ">") == 1);
+    if ok
+        tr = split(it, ">", 2);
+        ok = all(strtrim(tr(:)) ~= "");
+    end
+    if ~ok
+        error("retune:pipelineSettings", "sep_distance_pairs must be TX>RX items, ; separated (got %s).", get("sep_distance_pairs"));
+    end
+    s.sep_distance_tx = strtrim(tr(:, 1));
+    s.sep_distance_rx = strtrim(tr(:, 2));
+    need = ["sep_distance_bin_km", "sep_distance_max_km", "sep_distance_pct", "sep_distance_ceiling_mhz", "sep_distance_unsolvable_mhz"];
+    miss = setdiff(need, T.setting, "stable");
+    if ~isempty(miss)
+        error("retune:pipelineSettings", "sep_distance_pairs needs these settings too: %s.", strjoin(miss, ", "));
+    end
+    for name = need
+        x = str2double(get(name));
+        if isnan(x)
+            error("retune:pipelineSettings", "Setting %s isn't a number: %s.", name, get(name));
+        end
+        s.(name) = x;
+    end
+    if ~(s.sep_distance_bin_km > 0) || ~isfinite(s.sep_distance_max_km) || s.sep_distance_max_km < s.sep_distance_bin_km ...
+            || abs(s.sep_distance_max_km / s.sep_distance_bin_km - round(s.sep_distance_max_km / s.sep_distance_bin_km)) > 1e-9
+        error("retune:pipelineSettings", "sep_distance_max_km must be a finite multiple of sep_distance_bin_km (above 0).");
+    end
+    if s.sep_distance_pct < 0 || s.sep_distance_pct > 100 || ~(s.sep_distance_ceiling_mhz > 0) || ~(s.sep_distance_unsolvable_mhz > 0) ...
+            || ~isfinite(s.sep_distance_unsolvable_mhz)
+        error("retune:pipelineSettings", "sep_distance_pct must be 0 to 100, and the ceiling and unsolvable separations above 0 (unsolvable finite).");
+    end
+    s.sep_distance_margin_mhz = 0;
+    if any(T.setting == "sep_distance_margin_mhz")
+        s.sep_distance_margin_mhz = str2double(get("sep_distance_margin_mhz"));
+        if ~(s.sep_distance_margin_mhz >= 0) || ~isfinite(s.sep_distance_margin_mhz)
+            error("retune:pipelineSettings", "sep_distance_margin_mhz must be a number at or above 0.");
+        end
     end
 end
 s.run_scenarios = false;
