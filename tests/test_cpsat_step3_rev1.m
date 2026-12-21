@@ -605,5 +605,80 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             writelines([L; "switch_waves_phase_order,maybe"], f);
             testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
         end
+
+        function nexradFixedSetting(testCase)
+            % Absent: false. true and false read; anything else stops; true
+            % with the two-stage baseline stops (it moves NEXRAD).
+            testCase.verifyFalse(testCase.c.nexrad_fixed);
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            L = readlines(f, EmptyLineRule="skip");
+            writelines([L; "nexrad_fixed,true"], f);
+            testCase.verifyTrue(read_cpsat_settings_rev1([], f).nexrad_fixed);
+            writelines([L; "nexrad_fixed,maybe"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+            nc = ["baseline,nexrad_clear_single_move"; "nc_clear_ref_mhz,2900"; "nc_nexrad_band_mhz,2800-3100"
+                "nc_nexrad_soft_top_mhz,3020"; "nc_guard_thresholds_mhz,2810;2820"; "nc_floor_mhz,2900"
+                "nc_keep_at_or_below_mhz,3000"; "nc_stage_b_mode,phased"];
+            writelines([L; nc], f);
+            read_cpsat_settings_rev1([], f);                       % the two-stage baseline alone reads
+            writelines([L; nc; "nexrad_fixed,true"], f);
+            try
+                read_cpsat_settings_rev1([], f);
+                testCase.verifyFail("nexrad_fixed with nexrad_clear_single_move should stop.");
+            catch err
+                testCase.verifyEqual(string(err.identifier), "retune:cpsatSettings");
+                testCase.verifyTrue(contains(err.message, "nexrad_fixed"), err.message);
+            end
+        end
+
+        function recordsHoldNexrad(testCase)
+            % nexrad_fixed (Nick, December 21, 2026: "We keep the nexrad in
+            % their current gmf frequency and then just retune the atc out
+            % of 2700-2800mhz"). Records in order A1, B1, N1, N2 (as in
+            % recordsAddTheWaterfall). By hand: movers A1 and B1 only; core
+            % A1 only (N1 is in 2700-2800 MHz but holds), so w_move
+            % [1e6 0 0 0]; no NEXRAD bonus or above-top weight; NEXRAD
+            % step 0 (not moving).
+            c2 = testCase.c; c2.nexrad_fixed = true;
+            [P, ~] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c2, "n1", "n2");
+            [R, m] = cpsat_records_rev1([], P, c2);
+            testCase.verifyEqual(m.mv, [true; true; false; false]);
+            testCase.verifyEqual(m.core, [true; false; false; false]);
+            testCase.verifyEqual(R.w_move, [1e6; 0; 0; 0]);
+            testCase.verifyEqual(R.w_bonus, zeros(4, 1));
+            testCase.verifyEqual(R.w2_above, zeros(4, 1));
+            testCase.verifyEqual(R.step(3:4), [0; 0]);
+        end
+
+        function oneSolveHoldsNexrad(testCase)
+            % End to end with NEXRAD held: N1 (2760) and N2 (2850) keep
+            % their frequencies; A1 clears 2700-2800 MHz. Rows: A1-N1 30,
+            % A1-N2 30 (both ways), A1-B1 20. By hand: A1 in 2800-2900 must
+            % be at least 2790 (N1), outside 2821-2879 (N2), so 2800-2820 or
+            % 2880-2900; B1 (2850) needs 20 from A1, which both ranges give.
+            % A plan exists: core cleared 1 of 1, no kept core record.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            lb = [testCase.lb; table(["A1"; "N2"], ["N2"; "A1"], [30; 30], ...
+                VariableNames=["tx_gmf_serial", "rx_gmf_serial", "delta_f_required_mhz"])];
+            writetable(testCase.gmf, fullfile(d, "clean.csv"));
+            writetable(lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            f = fullfile(d, "cpsat_settings_rev1.csv");
+            writelines([readlines(f, EmptyLineRule="skip"); "nexrad_fixed,true"], f);
+            run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", out_root=d);
+            [~, run_id] = fileparts(run_dir);
+            plan = readtable(fullfile(run_dir, "plan_" + run_id + ".csv"), TextType="string");
+            nx = startsWith(plan.radar_id, "N");
+            testCase.verifyEqual(plan.new_freq_mhz(nx), plan.current_freq_mhz(nx));
+            a1 = plan.new_freq_mhz(plan.radar_id == "A1");
+            testCase.verifyTrue((a1 >= 2800 && a1 <= 2820) || (a1 >= 2880 && a1 <= 2900), "A1 at " + a1);
+            txt = readlines(fullfile(run_dir, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "core cleared: 1 of 1")), strjoin(txt, newline));
+            testCase.verifyTrue(any(contains(txt, "failing 0")), strjoin(txt, newline));
+        end
     end
 end
