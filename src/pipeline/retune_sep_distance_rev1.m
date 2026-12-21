@@ -11,6 +11,11 @@ function S = retune_sep_distance_rev1(app, eval_csv, clean_csv, out_folder, run_
 %                                              pair and bin (returned as S)
 %     sep_distance_compare_<run_id>.png        every pair's table line on
 %                                              one figure, no scatter (figures)
+%   With a margin (margin_mhz > 0) it also writes the same summary and
+%   comparison figure without the margin pairs (Nick, December 21, 2026:
+%   "Make another figure like figure 4 with no 1mhz margin"):
+%     sep_distance_summary_nomargin_<run_id>.csv
+%     sep_distance_compare_nomargin_<run_id>.png
 %   The evaluated file is read once for every pair. A family pair with no
 %   pairs (a run on a few states) is skipped with a progress line.
 %
@@ -61,6 +66,7 @@ if opts.margin_mhz > 0
     M = sep_distance_read_pairs_rev1(opts.margin_eval);     % read once for every pair
 end
 parts = cell(numel(opts.tx_family), 1);
+parts0 = parts;                                 % the same tables without the margin
 for k = 1:numel(opts.tx_family)                 % one pass per family pair (a handful); each pass is vectorized
     try
         [T, P] = separation_by_distance_rev1(app, E, clean_csv, tx_family=opts.tx_family(k), rx_family=opts.rx_family(k), ...
@@ -83,9 +89,12 @@ for k = 1:numel(opts.tx_family)                 % one pass per family pair (a ha
             source=sprintf("Source: link budget %s, calculated separation (no cap from today's frequencies), capped at %g MHz; unsolvable pairs at %g MHz; margin %g MHz; single-entry.", ...
             run_id, opts.ceiling_mhz, T.Properties.UserData.unsolvable_mhz, opts.margin_mhz));
     end
-    T.tx_family = repmat(opts.tx_family(k), height(T), 1);
-    T.rx_family = repmat(opts.rx_family(k), height(T), 1);
-    parts{k} = movevars(T, ["tx_family", "rx_family"], Before=1);
+    parts{k} = add_family(T, opts.tx_family(k), opts.rx_family(k));
+    if opts.margin_mhz > 0
+        T0 = separation_by_distance_rev1(app, E, clean_csv, tx_family=opts.tx_family(k), rx_family=opts.rx_family(k), ...
+            edges_km=edges, pct=opts.pct, ceiling_mhz=opts.ceiling_mhz, unsolvable_mhz=opts.unsolvable_mhz);
+        parts0{k} = add_family(T0, opts.tx_family(k), opts.rx_family(k));
+    end
 end
 S = vertcat(parts{:});
 if isempty(S)
@@ -98,9 +107,22 @@ if opts.figures
     else
         what = sprintf("%gth percentile", opts.pct);
     end
-    plot_sep_distance_compare_rev1(app, S, fullfile(out_folder, "sep_distance_compare_" + run_id + ".png"), what=what, ...
-        source=sprintf("Source: link budget %s, calculated separation, capped at %g MHz; margin %g MHz; single-entry.", ...
-        run_id, opts.ceiling_mhz, opts.margin_mhz));
+    plot_sep_distance_compare_rev1(app, S, fullfile(out_folder, "sep_distance_compare_" + run_id + ".png"), what=what);
 end
 writetable(S, fullfile(out_folder, "sep_distance_summary_" + run_id + ".csv"));
+if opts.margin_mhz > 0
+    S0 = vertcat(parts0{:});
+    writetable(S0, fullfile(out_folder, "sep_distance_summary_nomargin_" + run_id + ".csv"));
+    if opts.figures
+        plot_sep_distance_compare_rev1(app, S0, fullfile(out_folder, "sep_distance_compare_nomargin_" + run_id + ".png"), ...
+            what=what, note=sprintf("no %g MHz margin", opts.margin_mhz));
+    end
+end
+end
+
+function T = add_family(T, tx, rx)
+% Family columns first, for the summary.
+T.tx_family = repmat(tx, height(T), 1);
+T.rx_family = repmat(rx, height(T), 1);
+T = movevars(T, ["tx_family", "rx_family"], Before=1);
 end
