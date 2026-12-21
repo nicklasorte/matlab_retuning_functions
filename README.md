@@ -138,7 +138,8 @@ directed record pairs by distance and reports the chosen percentile of
 the calculated separation per bin, plus a table made never to rise with
 distance. It writes `step2/sep_distance/`: a CSV and a figure (scatter
 and table) per family pair, a summary CSV, and one figure with every
-pair's table line. Settings: `sep_distance_bin_km`,
+pair's table line. With a margin, it also writes the summary and that
+figure without the margin pairs (`_nomargin`). Settings: `sep_distance_bin_km`,
 `sep_distance_max_km`, `sep_distance_pct`, `sep_distance_ceiling_mhz`,
 `sep_distance_unsolvable_mhz`, and optional `sep_distance_margin_mhz`
 (margin pairs of the CP-SAT margin case count at that separation). The

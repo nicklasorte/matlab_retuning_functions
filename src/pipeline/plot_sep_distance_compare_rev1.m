@@ -4,21 +4,23 @@ function [png_file, lines_xy] = plot_sep_distance_compare_rev1(app, S, png_file,
 %   table of retune_sep_distance_rev1 (one row per family pair and bin:
 %   tx_family, rx_family, bin_lo_km, bin_hi_km, rule_mhz), one step line
 %   per family pair (its table, never rising with distance) and writes
-%   png_file. Marked DRAFT//PRE-DECISIONAL. lines_xy returns each line's
+%   png_file. One title line; the DRAFT//PRE-DECISIONAL marking is in the
+%   lower right corner (Nick, December 21, 2026: "For the fourth figure,
+%   remove the second line in the title"). lines_xy returns each line's
 %   data (cell, one [x y] per pair, in the order of first appearance in S)
 %   so a test can check it against rule_mhz.
 %
 %   Name-value options: xmax_km (axis end; default the last finite bin
-%   edge), source (source line), what (the table's statistic for the
+%   edge), note (added to the title, for example "no 1 MHz margin"), what (the table's statistic for the
 %   title, for example "largest").
-%   Built-ins: figure, theme, stairs, legend, exportgraphics.
+%   Built-ins: figure, theme, stairs, legend, annotation, exportgraphics.
 arguments
     app
     S table
     png_file (1, 1) string
     opts.xmax_km (1, 1) double = NaN
-    opts.source (1, 1) string = ""
     opts.what (1, 1) string = "table"
+    opts.note (1, 1) string = ""
 end
 key = S.tx_family + " to " + S.rx_family;
 pairs = unique(key, "stable");
@@ -54,13 +56,14 @@ xlabel(ax, "Distance between the two radars (km)");
 ylabel(ax, "Frequency separation needed (MHz)");
 legend(ax, Location="northeast", Box="off", Interpreter="none");
 grid(ax, "on");
-title(ax, sprintf("Separation needed falls with distance for every pair of radar types (%s by bin, never rising)", opts.what), ...
-    FontWeight="bold", FontSize=12, Interpreter="none");
-src = opts.source;
-if src == ""
-    src = "Source: link budget evaluated pairs; each line is one family pair's table.";
+paren = opts.what + " by bin, never rising";
+if opts.note ~= ""
+    paren = paren + "; " + opts.note;
 end
-subtitle(ax, src + "   DRAFT//PRE-DECISIONAL", FontSize=8, Interpreter="none");
+title(ax, "Separation needed falls with distance for every pair of radar types (" + paren + ")", ...
+    FontWeight="bold", FontSize=12, Interpreter="none");
+annotation(f, "textbox", [0.70 0.0 0.29 0.04], String="DRAFT//PRE-DECISIONAL", FontSize=8, ...
+    HorizontalAlignment="right", VerticalAlignment="bottom", EdgeColor="none", Interpreter="none");
 exportgraphics(f, png_file, Resolution=200);
 retune_say_rev1(app, "wrote " + png_file);
 end
