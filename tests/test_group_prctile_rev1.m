@@ -34,7 +34,7 @@ classdef test_group_prctile_rev1 < matlab.unittest.TestCase
                 for k = 1:12
                     ref(k) = prctile(x(g == k), pct);
                 end
-                testCase.verifyEqual(p, ref, AbsTol=1e-9, sprintf("pct %g", pct));
+                testCase.verifyEqual(p, ref, sprintf("pct %g", pct), AbsTol=1e-9);
             end
         end
 

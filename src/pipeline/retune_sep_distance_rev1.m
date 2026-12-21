@@ -9,6 +9,8 @@ function S = retune_sep_distance_rev1(app, eval_csv, clean_csv, out_folder, run_
 %     sep_distance_<tx>_to_<rx>_<run_id>.png   scatter and table (figures)
 %     sep_distance_summary_<run_id>.csv        every table, one row per
 %                                              pair and bin (returned as S)
+%     sep_distance_compare_<run_id>.png        every pair's table line on
+%                                              one figure, no scatter (figures)
 %   The evaluated file is read once for every pair. A family pair with no
 %   pairs (a run on a few states) is skipped with a progress line.
 %
@@ -88,6 +90,17 @@ end
 S = vertcat(parts{:});
 if isempty(S)
     error("retune:sepDistance", "no family pair in %s has any pair.", eval_csv);
+end
+if opts.figures
+    % Every pair's table line on one figure, no scatter (Nick, December 21, 2026).
+    if opts.pct == 100
+        what = "largest";
+    else
+        what = sprintf("%gth percentile", opts.pct);
+    end
+    plot_sep_distance_compare_rev1(app, S, fullfile(out_folder, "sep_distance_compare_" + run_id + ".png"), what=what, ...
+        source=sprintf("Source: link budget %s, calculated separation, capped at %g MHz; margin %g MHz; single-entry.", ...
+        run_id, opts.ceiling_mhz, opts.margin_mhz));
 end
 writetable(S, fullfile(out_folder, "sep_distance_summary_" + run_id + ".csv"));
 end

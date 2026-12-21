@@ -203,6 +203,31 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
                 "retune:pipelineSettings");
         end
 
+        function sepDistanceSettings(testCase)
+            % Optional sep_distance_pairs (absent or none: off); when on, the
+            % bin, max, pct, ceiling and unsolvable rows are required;
+            % sep_distance_margin_mhz is optional (absent: 0).
+            s = retune_pipeline_settings_rev1([], testCase.write(testCase.example()));
+            testCase.verifyEmpty(s.sep_distance_tx);
+            on = [testCase.example(); "sep_distance_pairs", "A>B; B>B"; "sep_distance_bin_km", "25"; "sep_distance_max_km", "400"
+                "sep_distance_pct", "100"; "sep_distance_ceiling_mhz", "Inf"; "sep_distance_unsolvable_mhz", "300"];
+            s = retune_pipeline_settings_rev1([], testCase.write(on));
+            testCase.verifyEqual(s.sep_distance_tx, ["A"; "B"]);
+            testCase.verifyEqual(s.sep_distance_rx, ["B"; "B"]);
+            testCase.verifyEqual([s.sep_distance_bin_km, s.sep_distance_max_km, s.sep_distance_pct, s.sep_distance_ceiling_mhz, ...
+                s.sep_distance_unsolvable_mhz, s.sep_distance_margin_mhz], [25 400 100 Inf 300 0]);
+            s = retune_pipeline_settings_rev1([], testCase.write([on; "sep_distance_margin_mhz", "1"]));
+            testCase.verifyEqual(s.sep_distance_margin_mhz, 1);
+            bad = {on(1:end-1, :), ...                                        % unsolvable row missing
+                [testCase.example(); "sep_distance_pairs", "A-B"; on(end-4:end, :)], ...   % no ">"
+                [on; "sep_distance_margin_mhz", "-1"]};
+            bad{end+1} = on; bad{end}(end-3, 2) = "410";                       % max not a multiple of the bin
+            for k = 1:numel(bad)
+                testCase.verifyError(@() retune_pipeline_settings_rev1([], testCase.write(bad{k})), "retune:pipelineSettings", ...
+                    sprintf("bad case %d", k));
+            end
+        end
+
         function nearAgencySetting(testCase)
             % Optional row near_agency_km (absent: 0, no check); a number
             % at least 0 (red team RT-07, December 16, 2026).

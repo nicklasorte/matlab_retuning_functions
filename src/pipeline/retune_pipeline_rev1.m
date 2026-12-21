@@ -470,7 +470,7 @@ if ~isempty(ps.sep_distance_tx)
         max_km=ps.sep_distance_max_km, pct=ps.sep_distance_pct, ceiling_mhz=ps.sep_distance_ceiling_mhz, ...
         unsolvable_mhz=ps.sep_distance_unsolvable_mhz);
     hin = [ev; clean; pins; code("retune_sep_distance_rev1"); code("separation_by_distance_rev1"); ...
-        code("group_prctile_rev1"); code("plot_separation_by_distance_rev1"); code("sep_distance_read_pairs_rev1")];
+        code("group_prctile_rev1"); code("plot_separation_by_distance_rev1"); code("sep_distance_read_pairs_rev1"); code("plot_sep_distance_compare_rev1")];
     if ps.sep_distance_margin_mhz > 0
         if ps.step3_engine ~= "cpsat" || ~any(case_files.case_id == cps.margin_case)
             error("retune:inputsWorkbook", "sep_distance_margin_mhz needs the CP-SAT margin case (cpsat margin_case) among the stage 2g cases.");

@@ -51,7 +51,7 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
     end
 
     methods
-        function T = run(tc, varargin)
+        function T = sbd(tc, varargin)
             a = [tc.base, varargin];
             T = separation_by_distance_rev1([], tc.eval_csv, tc.rec_csv, a{:});
         end
@@ -79,7 +79,7 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
         end
 
         function hundredthIsMax(tc)
-            T = tc.run("pct", 100);
+            T = tc.sbd("pct", 100);
             tc.verifyEqual(T.p_all_mhz', [20 NaN 0]);
             tc.verifyEqual(T.rule_mhz', [20 0 0]);
         end
@@ -88,28 +88,28 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
             % N1->F (bin 3) at 50 MHz: bin 3 [0 50] 90th at 2.3 -> 50; bins 1
             % and 2 take 50 (bin 1's own 15 is lower).
             tc.edit(11, "delta_f_calculated_mhz", 50);
-            T = tc.run();
+            T = tc.sbd();
             tc.verifyEqual(T.rule_mhz', [50 50 50]);
             tc.verifyGreaterThanOrEqual(T.rule_mhz(1), T.p_all_mhz(1));
         end
 
         function otherFamilyPair(tc)
-            T = tc.run("tx_family", "A");
+            T = tc.sbd("tx_family", "A");
             tc.verifyEqual(T.n_pairs', [1 0 0]);
             tc.verifyEqual(T.p_all_mhz(1), 30);
         end
 
         function dropsColocated(tc)
             tc.edit(1, "category", "colocated");                   % N1->N2, 0 MHz
-            tc.verifyEqual(tc.run().n_pairs(1), 9);
-            tc.verifyEqual(tc.run("keep_colocated", true).n_pairs(1), 10);
+            tc.verifyEqual(tc.sbd().n_pairs(1), 9);
+            tc.verifyEqual(tc.sbd("keep_colocated", true).n_pairs(1), 10);
         end
 
         function unsolvableCountsAtLimit(tc)
             % F->N1 unsolvable: bin 3 [0 300] 90th at 2.3 -> 300; rule [300 300 300].
             tc.edit(12, "delta_f_calculated_mhz", NaN);
             tc.edit(12, "basis", "icm_unsolvable");
-            T = tc.run();
+            T = tc.sbd();
             tc.verifyEqual(T.n_unsolvable', [0 0 1]);
             tc.verifyEqual(T.p_all_mhz(3), 300);
             tc.verifyEqual(T.rule_mhz', [300 300 300]);
@@ -120,7 +120,7 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
             % unsolvable F->N1 counts at 15, not 300.
             tc.edit(12, "delta_f_calculated_mhz", NaN);
             tc.edit(12, "basis", "icm_unsolvable");
-            T = tc.run("ceiling_mhz", 15);
+            T = tc.sbd("ceiling_mhz", 15);
             tc.verifyEqual(T.p_all_mhz(1), 12.5);
             tc.verifyEqual(T.max_mhz(1), 15);
             tc.verifyEqual(T.p_all_mhz(3), 15);
@@ -131,25 +131,32 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
             % A missing separation that is not unsolvable stops the run, with
             % and without a ceiling (min() would have hidden it).
             tc.edit(12, "delta_f_calculated_mhz", NaN);
-            tc.verifyError(@() tc.run(), "retune:nanSeparation");
-            tc.verifyError(@() tc.run("ceiling_mhz", 100), "retune:nanSeparation");
+            tc.verifyError(@() tc.sbd(), "retune:nanSeparation");
+            tc.verifyError(@() tc.sbd("ceiling_mhz", 100), "retune:nanSeparation");
         end
 
         function binEdges(tc)
-            % N1 to N2 is 1.11319 km: with edges [0 1.11319491 ...] it sits
-            % in bin 1 just below the edge; at exactly an edge a pair goes
-            % to the upper bin ([lo, hi)).
+            % A pair exactly on an edge goes to the upper bin ([lo, hi)); just
+            % below the edge it stays in the lower one. Pair N1->F (445.278 km).
             [~, P] = separation_by_distance_rev1([], tc.eval_csv, tc.rec_csv, tc.base{:});
-            d12 = P.distance_km(P.tx_serial == "N1" & P.rx_serial == "N2");
-            T = tc.run("edges_km", [0 d12 400 Inf]);
-            tc.verifyEqual(T.n_pairs(1), 0);                       % d12 itself goes up
-            T = tc.run("edges_km", [0 d12 * (1 + 1e-9) 400 Inf]);
-            tc.verifyEqual(T.n_pairs(1), 1);
+            row = P.tx_serial == "N1" & P.rx_serial == "F";
+            d = P.distance_km(row);
+            [~, P] = separation_by_distance_rev1([], tc.eval_csv, tc.rec_csv, tc.base{:}, edges_km=[0 d Inf]);
+            tc.verifyEqual(P.bin(row), 2);
+            [~, P] = separation_by_distance_rev1([], tc.eval_csv, tc.rec_csv, tc.base{:}, edges_km=[0 d * (1 + 1e-9) Inf]);
+            tc.verifyEqual(P.bin(row), 1);
+            % A pair at 0 km goes to bin 1: N1 to itself is no pair, so use a
+            % colocated-free 0 km pair: move N2 onto N1.
+            R = readtable(tc.rec_csv, TextType="string");
+            R.lon_deg(R.gmf_serial == "N2") = 0;
+            writetable(R, tc.rec_csv);
+            [~, P] = separation_by_distance_rev1([], tc.eval_csv, tc.rec_csv, tc.base{:});
+            tc.verifyEqual(P.bin(P.tx_serial == "N1" & P.rx_serial == "N2"), 1);
         end
 
         function beyondLastEdgeStops(tc)
-            tc.verifyError(@() tc.run("edges_km", [0 25 400]), "retune:outsideBins");
-            tc.verifyError(@() tc.run("edges_km", [5 25 Inf]), "retune:badEdges");
+            tc.verifyError(@() tc.sbd("edges_km", [0 25 400]), "retune:outsideBins");
+            tc.verifyError(@() tc.sbd("edges_km", [5 25 Inf]), "retune:badEdges");
         end
 
         function distanceIsWgs84(tc)
@@ -159,7 +166,7 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
         end
 
         function readsGzipAndTable(tc)
-            T1 = tc.run();
+            T1 = tc.sbd();
             T2 = separation_by_distance_rev1([], tc.eval_csv + ".gz", tc.rec_csv, tc.base{:});
             T3 = separation_by_distance_rev1([], sep_distance_read_pairs_rev1(tc.eval_csv), tc.rec_csv, tc.base{:});
             tc.verifyEqual(T2.p_all_mhz, T1.p_all_mhz);
@@ -169,9 +176,9 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
         function recordErrors(tc)
             R = readtable(tc.rec_csv, TextType="string");
             writetable([R; R(1, :)], tc.rec_csv);
-            tc.verifyError(@() tc.run(), "retune:duplicateRecord");
+            tc.verifyError(@() tc.sbd(), "retune:duplicateRecord");
             writetable(R(R.gmf_serial ~= "F", :), tc.rec_csv);
-            tc.verifyError(@() tc.run(), "retune:missingRecord");
+            tc.verifyError(@() tc.sbd(), "retune:missingRecord");
         end
 
         function digitSerialsKeepZeros(tc)
@@ -184,21 +191,21 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
             E.tx_serial = map(E.tx_serial);
             E.rx_serial = map(E.rx_serial);
             writetable(E, tc.eval_csv, QuoteStrings="all");
-            tc.verifyEqual(tc.run().n_pairs', [10 0 2]);
+            tc.verifyEqual(tc.sbd().n_pairs', [10 0 2]);
         end
 
         function emptyLastBin(tc)
             % edges [0 25 500 Inf]: F rows (445 km) in bin 2, bin 3 empty ->
             % p_all [15 0 NaN], rule [15 0 0] (not NaN; red team RT-04 M9).
-            T = tc.run("edges_km", [0 25 500 Inf]);
+            T = tc.sbd("edges_km", [0 25 500 Inf]);
             tc.verifyTrue(isnan(T.p_all_mhz(3)));
             tc.verifyEqual(T.rule_mhz', [15 0 0]);
         end
 
         function aboveRuleCount(tc)
             % 90th: bin 1 rule 15, one pair (20 MHz) above it; 100th: none.
-            tc.verifyEqual(tc.run().n_above_rule', [1 0 0]);
-            tc.verifyEqual(tc.run("pct", 100).n_above_rule', [0 0 0]);
+            tc.verifyEqual(tc.sbd().n_above_rule', [1 0 0]);
+            tc.verifyEqual(tc.sbd("pct", 100).n_above_rule', [0 0 0]);
         end
 
         function marginPairsCountAtMargin(tc)
@@ -208,27 +215,27 @@ classdef test_separation_by_distance_rev1 < matlab.unittest.TestCase
             % 70th at position 7.5 -> (1 + 1)/2 = 1 (0 without the margin).
             M = table(["N1"; "N2"; "N4"; "N3"], ["N2"; "N3"; "N5"; "N4"], [5; NaN; 3; 0], ...
                 VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz"]);
-            T0 = tc.run("pct", 70);
+            T0 = tc.sbd("pct", 70);
             tc.verifyEqual(T0.p_all_mhz(1), 0);
             [T, P] = separation_by_distance_rev1([], tc.eval_csv, tc.rec_csv, tc.base{:}, pct=70, margin_eval=M, margin_mhz=1);
             tc.verifyEqual(T.n_margin', [2 0 0]);
             tc.verifyEqual(T.n_need(1), 4);
             tc.verifyEqual(T.p_all_mhz(1), 1);
             tc.verifyEqual(sort(P.sep_mhz(P.margin))', [1 1]);
-            tc.verifyError(@() tc.run("margin_mhz", 1), "retune:margin");
+            tc.verifyError(@() tc.sbd("margin_mhz", 1), "retune:margin");
         end
 
         function recordIdsFilter(tc)
             % Keep N1, N2, N3, F: B pairs N1->N2, N1->N3, N2->N3 in bin 1 and
             % N1->F, F->N1 in bin 3.
-            T = tc.run("record_ids", ["N1"; "N2"; "N3"; "F"]);
+            T = tc.sbd("record_ids", ["N1"; "N2"; "N3"; "F"]);
             tc.verifyEqual(T.n_pairs', [3 0 2]);
         end
 
         function missingColumnStops(tc)
             E = readtable(tc.eval_csv, TextType="string");
             writetable(removevars(E, "basis"), tc.eval_csv);
-            tc.verifyError(@() tc.run(), "retune:missingColumn");
+            tc.verifyError(@() tc.sbd(), "retune:missingColumn");
         end
 
         function plotLineMatchesTable(tc)

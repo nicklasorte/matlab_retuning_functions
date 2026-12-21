@@ -34,6 +34,14 @@ classdef test_retune_sep_distance_rev1 < matlab.unittest.TestCase
             tc.verifyEqual(bb.p_all_mhz', [20 0]);
             ab = S(S.tx_family == "A", :);
             tc.verifyEqual(ab.rule_mhz', [30 0]);
+            % The comparison figure: one line per pair, each its rule_mhz.
+            [~, xy] = plot_sep_distance_compare_rev1([], S, fullfile(out, "cmp.png"));
+            tc.verifyTrue(isfile(fullfile(out, "cmp.png")));
+            tc.verifyEqual(numel(xy), 2);
+            % Axis ends at the last finite edge (25 km), so only bin 1 shows:
+            % B to B [0 20; 25 20], A to B [0 30; 25 30].
+            tc.verifyEqual(xy{1}, [0 20; 25 20]);
+            tc.verifyEqual(xy{2}, [0 30; 25 30]);                   % A to B
             tc.verifyError(@() retune_sep_distance_rev1([], ev, rec, out, "x", tx_family="B", rx_family="B", ...
                 bin_km=25, max_km=30, pct=100, ceiling_mhz=100, unsolvable_mhz=300), "retune:sepDistance");
         end

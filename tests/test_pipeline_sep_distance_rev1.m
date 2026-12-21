@@ -105,16 +105,17 @@ classdef test_pipeline_sep_distance_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(isfile(fullfile(dh, "sep_distance_atc_to_atc_rev1.png")));
             testCase.verifyFalse(isfile(fullfile(dh, "sep_distance_nexrad_to_nexrad_rev1.csv")));
             testCase.verifyTrue(isfile(fullfile(d2, "stage_2h_sep_distance.csv")));
+            testCase.verifyTrue(isfile(fullfile(dh, "sep_distance_compare_rev1.png")));   % every pair's line, no scatter
             % Same numbers as a direct call on the same files.
             ev = dir(fullfile(d2, "link_budget_*_evaluated.csv"));
+            testCase.assertNumElements(ev, 1);
             ev = string(fullfile(ev(1).folder, ev(1).name));
             mev = dir(fullfile(d2, "cases", "in_m10", "*_evaluated.csv"));
             mev = string(fullfile(mev(1).folder, mev(1).name));
-            clean = dir(fullfile(testCase.work, "data", "rev1", "step1", "clean_gmf_*.csv"));
-            clean = string(fullfile(clean(1).folder, clean(1).name));
+            clean = fullfile(testCase.work, "data", "rev1", "step1", "clean_gmf_rev1.csv");
             T = separation_by_distance_rev1([], ev, clean, tx_family="ATC", rx_family="NEXRAD", edges_km=[0:25:100 Inf], ...
                 pct=100, ceiling_mhz=40, unsolvable_mhz=300, margin_eval=mev, margin_mhz=1);
-            s = S(S.tx_family == "ATC", :);
+            s = S(S.tx_family == "ATC" & S.rx_family == "NEXRAD", :);
             testCase.verifyEqual(s.rule_mhz, T.rule_mhz);
             testCase.verifyEqual(s.n_pairs, T.n_pairs);
             testCase.verifyLessThanOrEqual(max(s.max_mhz), 40);  % the ceiling

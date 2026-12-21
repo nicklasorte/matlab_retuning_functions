@@ -16,7 +16,7 @@ function p = group_prctile_rev1(g, x, ng, pct)
 %   cumsum.
 arguments
     g (:, 1) double {mustBeInteger, mustBePositive}
-    x (:, 1) double {mustBeNonNaN}
+    x (:, 1) double {mustBeNonNan}
     ng (1, 1) double {mustBeInteger, mustBePositive}
     pct (1, 1) double {mustBeInRange(pct, 0, 100)}
 end
