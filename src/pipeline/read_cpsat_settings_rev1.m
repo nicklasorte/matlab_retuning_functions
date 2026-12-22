@@ -78,7 +78,8 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   groups come from the first_groups_file
 %                                   of retune_step3_cpsat_rev1 (mode
 %                                   ordered); it comes after every other
-%                                   goal except the flexibility goals
+%                                   goal except the flexibility goals; needs
+%                                   baseline standard and mixed waves
 %   Flexibility goals for the switch schedule (cpsat_assign_rev1 levels)
 %     flex_goals                    off (also when absent) or
 %                                   cross_agency_then_waves: after every
@@ -347,6 +348,15 @@ if any(strtrim(T.setting) == "nexrad_fixed")
 end
 if c.nexrad_fixed && c.baseline == "nexrad_clear_single_move"
     error("retune:cpsatSettings", "nexrad_fixed needs baseline standard: nexrad_clear_single_move moves every NEXRAD.");
+end
+% The switch-first level sees only the one standard solve and mixed waves:
+% with stage B's margin rows or step-ordered waves, a credited radar could
+% switch after wave 1 (red team 2026-12-22 RT-01, RT-02).
+if c.first_goal == "on" && c.baseline ~= "standard"
+    error("retune:cpsatSettings", "first_goal needs baseline standard (got %s).", c.baseline);
+end
+if c.first_goal == "on" && c.switch_waves_phase_order
+    error("retune:cpsatSettings", "first_goal needs switch_waves_phase_order false (mixed waves).");
 end
 if c.baseline == "nexrad_clear_single_move"
     for k = ["nc_clear_ref_mhz", "nc_nexrad_soft_top_mhz", "nc_floor_mhz", "nc_keep_at_or_below_mhz"]
