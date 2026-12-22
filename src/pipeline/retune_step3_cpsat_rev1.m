@@ -74,8 +74,25 @@ arguments
     opts.neighbor_dir (1, 1) string = ""
     opts.baseline (1, 1) logical = false
     opts.limits_file (1, 1) string = ""
+    opts.first_groups_file (1, 1) string = ""
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
+first = table();
+if c.first_goal == "on"
+    if opts.first_groups_file == "" || ~isfile(opts.first_groups_file)
+        error("retune:cpsatStep3", "first_goal is on but no first_groups_file was given.");
+    end
+    fio = detectImportOptions(opts.first_groups_file, Delimiter=",", TextType="string");
+    fio = setvartype(fio, intersect(["record_id", "group"], string(fio.VariableNames)), "string");
+    first = readtable(opts.first_groups_file, fio);
+    need = ["record_id", "group", "weight"];
+    if ~all(ismember(need, string(first.Properties.VariableNames)))
+        error("retune:cpsatStep3", "first_groups_file needs columns %s.", strjoin(need, ", "));
+    end
+    if any(~isfinite(first.weight) | first.weight < 0 | first.weight ~= round(first.weight))
+        error("retune:cpsatStep3", "first_groups_file weights must be whole numbers of at least 0.");
+    end
+end
 if c.channel_limits == "on"
     if opts.limits_file == "" || ~isfile(opts.limits_file)
         error("retune:cpsatStep3", "channel_limits is on but no channel_limits sheet was given.");
@@ -167,6 +184,7 @@ solver = file_sha256_rev1(app, fullfile(fileparts(fileparts(fileparts(mfilename(
     "cpsat_assign_rev1.py"), normalize_eol=true);
 nb_note = strings(0, 1); bounds_used = zeros(0, 1);
 flex_lv = zeros(1, 0);
+first_note = "";
 Sa = [];
 if nc
     [Ra, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c);
@@ -174,12 +192,12 @@ if nc
     if height(M) > 0
         soft_a = soft_of(M(M.stage == "A", :), top_level(Ra) + 1);
     end
-    if c.flex_goals ~= "off"
+    if c.flex_goals ~= "off" || c.first_goal == "on"
         if c.mode ~= "ordered"
-            error("retune:cpsatSettings", "flex_goals needs stage A in mode ordered (got %s).", c.mode);
+            error("retune:cpsatSettings", "flex_goals and first_goal need stage A in mode ordered (got %s).", c.mode);
         end
         % after every other stage A goal, the margin included (Nick, December 17, 2026)
-        [Ra, flex_lv] = add_flex_levels(Ra, gmf, m.atc & m.mv, top_level(Ra) + 1 + double(height(soft_a) > 0));
+        [Ra, flex_lv, first_note] = add_flex_levels(Ra, gmf, m.atc & m.mv, top_level(Ra) + 1 + double(height(soft_a) > 0), c, first);
     end
     fa = fullfile(run_dir, "records_" + run_id + "_stage_a.csv");
     writetable(Ra, fa);
@@ -213,12 +231,12 @@ if height(M) > 0
     end
     soft_f = soft_of(Mf, lv);
 end
-if c.flex_goals ~= "off" && ~nc
+if (c.flex_goals ~= "off" || c.first_goal == "on") && ~nc
     if mode_final ~= "ordered"
-        error("retune:cpsatSettings", "flex_goals needs mode ordered (got %s).", mode_final);
+        error("retune:cpsatSettings", "flex_goals and first_goal need mode ordered (got %s).", mode_final);
     end
     % one solve sets every mover's frequency, so every mover carries the weights (red team RT-04)
-    [R, flex_lv] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0));
+    [R, flex_lv, first_note] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0), c, first);
 end
 ff = fullfile(run_dir, "records_" + run_id + ".csv");
 writetable(R, ff);
@@ -364,11 +382,22 @@ if height(M) > 0
             c.margin_mhz, c.margin_case, c.margin_rank, height(M), nnz(M.stage == "A"), nnz(M.stage == "B"), ...
             nnz(M.met_end), nnz(M.met), nnz(both_stay), nnz(both_stay & M.met))];
 end
+if c.first_goal == "on"
+    Sx = S; if nc, Sx = Sa; end
+    t1 = "not solved";
+    for e = Sx.levels(:)'
+        if ~isempty(flex_lv) && e.level == flex_lv(1)
+            t1 = sprintf("level %d %s %g", e.level, e.status, e.objective);
+        end
+    end
+    summary = [summary
+        "switch-first goal: " + t1 + "; " + first_note];
+end
 if c.flex_goals ~= "off"
     Sx = S; if nc, Sx = Sa; end
     lv_txt = strings(0, 1);
     for e = Sx.levels(:)'
-        if ismember(e.level, flex_lv)
+        if ismember(e.level, flex_lv(max(end - 1, 1):end))
             lv_txt(end + 1) = sprintf("level %d %s %g", e.level, e.status, e.objective); %#ok<AGROW> two levels
         end
     end
@@ -505,20 +534,51 @@ bnd = table(g(:), up(:), ref(:), VariableNames=["goal", "upper", "ref"]);
 note = note + "; nested: bounds from the neighbor on goals " + strjoin(string(g), ", ");
 end
 
-function [R, lv] = add_flex_levels(R, gmf, on, k0)
-% Fewest switch rules across agencies (level k0), then fewest switch waves
-% (k0 + 1), weighted on the records whose new frequency this solve sets
-% (on). The agency is each record's xg_group.
+function [R, lv, note] = add_flex_levels(R, gmf, on, k0, c, first)
+% Optional switch-first goal (level k0 when first_goal is on): earns each
+% group's weight when every record of the group clears and none waits for
+% another radar. Then fewest switch rules across agencies, then fewest
+% switch waves (when flex_goals is on), weighted on the records whose new
+% frequency this solve sets (on). The agency is each record's xg_group.
+lv = zeros(1, 0);
+note = "";
+if c.first_goal == "on"
+    keep = ismember(first.record_id, string(R.record_id));
+    note = sprintf("%d group%s, %d record%s left out (not in this solve)", numel(unique(first.group(keep))), ...
+        plural(numel(unique(first.group(keep)))), nnz(~keep), plural(nnz(~keep)));
+    F = first(keep & first.weight > 0, :);
+    cg = "L" + k0 + "_first_groups"; cw = "L" + k0 + "_w_first";
+    R.(cg) = strings(height(R), 1); R.(cw) = strings(height(R), 1);
+    [~, j] = ismember(F.record_id, string(R.record_id));
+    for q = unique(j)'
+        s = F.record_id == string(R.record_id(q));
+        R.(cg)(q) = strjoin(F.group(s), ";");
+        R.(cw)(q) = strjoin(compose("%d", F.weight(s)), ";");
+    end
+    lv = k0;
+    k0 = k0 + 1;
+end
+if c.flex_goals == "off"
+    return
+end
 if ~ismember("agency", string(gmf.Properties.VariableNames))
     error("retune:cpsatSettings", "flex_goals needs an agency column in the cleaned GMF.");
 end
 [ok, k] = ismember(string(R.record_id), string(gmf.gmf_serial));
 R.xg_group = strings(height(R), 1);
 R.xg_group(ok) = string(gmf.agency(k(ok)));
-lv = [k0, k0 + 1];
+lv = [lv, k0, k0 + 1];
 c1 = "L" + k0 + "_w_cross"; c2 = "L" + (k0 + 1) + "_w_waves";
 R.(c1) = strings(height(R), 1); R.(c2) = strings(height(R), 1);
 R.(c1)(on) = "1"; R.(c2)(on) = "1";
+end
+
+function s = plural(n)
+% "s" unless n is 1.
+s = "s";
+if n == 1
+    s = "";
+end
 end
 
 function t = solver_line(n_workers, seed, dtime, wall_capped)
