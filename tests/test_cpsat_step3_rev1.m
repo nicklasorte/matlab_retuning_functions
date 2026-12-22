@@ -680,5 +680,61 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "core cleared: 1 of 1")), strjoin(txt, newline));
             testCase.verifyTrue(any(contains(txt, "failing 0")), strjoin(txt, newline));
         end
+
+        function firstGoalSetting(testCase)
+            % first_goal (Nick, December 22, 2026: urban areas first):
+            % absent means off; on reads; anything else stops.
+            testCase.verifyEqual(testCase.c.first_goal, "off");
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            L = readlines(f, EmptyLineRule="skip");
+            writelines([L; "first_goal,on"], f);
+            testCase.verifyEqual(read_cpsat_settings_rev1([], f).first_goal, "on");
+            writelines([L; "first_goal,maybe"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+        end
+
+        function firstGoalLevels(testCase)
+            % With first_goal on and the flexibility goals: the switch-first
+            % level comes first (k0), then cross-agency (k0 + 1), then waves
+            % (k0 + 2). The groups file names A1 in group U1 (weight 5); a
+            % record not in the problem (Z9) is left out. By hand: A1 can
+            % clear N1 and N2 in 2800-2820 or 2880-2900 and has no rule to
+            % wait on, so the level earns 5.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            lb = [testCase.lb; table(["A1"; "N2"], ["N2"; "A1"], [30; 30], ...
+                VariableNames=["tx_gmf_serial", "rx_gmf_serial", "delta_f_required_mhz"])];
+            g = testCase.gmf;
+            g.agency = repmat("FAA", height(g), 1);      % the flexibility goals need an agency
+            writetable(g, fullfile(d, "clean.csv"));
+            writetable(lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            f = fullfile(d, "cpsat_settings_rev1.csv");
+            writelines([readlines(f, EmptyLineRule="skip"); "nexrad_fixed,true"; "first_goal,on"; "flex_goals,cross_agency_then_waves"], f);
+            gf = fullfile(d, "first_groups.csv");
+            writetable(table(["A1"; "Z9"], ["U1"; "U1"], [5; 5], VariableNames=["record_id", "group", "weight"]), gf);
+            % no groups file: stops
+            testCase.verifyError(@() retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", out_root=d), "retune:cpsatStep3");
+            run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", out_root=d, ...
+                first_groups_file=gf);
+            [~, run_id] = fileparts(run_dir);
+            R = readtable(fullfile(run_dir, "records_" + run_id + ".csv"), TextType="string", Delimiter=",");
+            v = string(R.Properties.VariableNames);
+            kf = str2double(extractBetween(v(endsWith(v, "_first_groups")), "L", "_first_groups"));
+            testCase.verifySize(kf, [1 1]);
+            testCase.verifyTrue(any(v == "L" + (kf + 1) + "_w_cross") && any(v == "L" + (kf + 2) + "_w_waves"), strjoin(v, ","));
+            g = R.("L" + kf + "_first_groups");
+            testCase.verifyEqual(g(R.record_id == "A1"), "U1");
+            J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + run_id + ".json")));
+            L = J.levels; if iscell(L), L = [L{:}]; end
+            testCase.verifyEqual(L([L.level] == kf).objective, 5);
+            txt = readlines(fullfile(run_dir, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "switch-first goal")), strjoin(txt, newline));
+            testCase.verifyTrue(any(contains(txt, "1 record left out")), strjoin(txt, newline));
+        end
     end
 end

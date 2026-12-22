@@ -71,6 +71,14 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   NEXRAD record moves; each keeps its
 %                                   current frequency and binds the ATC
 %                                   (baseline standard only)
+%     first_goal                    off (also when absent) or on: a goal
+%                                   level that earns each group's weight
+%                                   when all its records clear and none
+%                                   waits for another radar (wave 1); the
+%                                   groups come from the first_groups_file
+%                                   of retune_step3_cpsat_rev1 (mode
+%                                   ordered); it comes after every other
+%                                   goal except the flexibility goals
 %   Flexibility goals for the switch schedule (cpsat_assign_rev1 levels)
 %     flex_goals                    off (also when absent) or
 %                                   cross_agency_then_waves: after every
@@ -219,6 +227,15 @@ if any(strtrim(T.setting) == "flex_goals")
 end
 if ~ismember(c.flex_goals, ["off", "cross_agency_then_waves"])
     error("retune:cpsatSettings", "flex_goals must be off or cross_agency_then_waves (got %s).", c.flex_goals);
+end
+% Switch-first goal (Nick, December 22, 2026: clear the ATC near the
+% largest urban areas first).
+c.first_goal = "off";
+if any(strtrim(T.setting) == "first_goal")
+    c.first_goal = lower(strtrim(get("first_goal")));
+end
+if ~ismember(c.first_goal, ["off", "on"])
+    error("retune:cpsatSettings", "first_goal must be off or on (got %s).", c.first_goal);
 end
 c.switch_waves_phase_order = false;
 if any(strtrim(T.setting) == "switch_waves_phase_order")

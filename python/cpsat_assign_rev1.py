@@ -43,7 +43,13 @@ records.csv columns (one row per record):
   radar is this record and whose earlier radar has a different xg_group,
   for example the agency: fewest rules across agencies), L<k>_w_waves
   (weight per switch wave over the radars that carry it: fewest waves).
-  The last two need mode "ordered". The end frequency is the new frequency when the
+  L<k>_first_groups with L<k>_w_first (lists separated by ";": the groups
+  the record belongs to and each group's weight, the same on every record
+  of a group): the level earns a group's weight when every record of the
+  group is cleared (moved, or released) and no switch rule makes its radar
+  wait for another radar, so it can switch in the first wave (for example,
+  an urban area's ATC radars; Nick, December 22, 2026).
+  The last three need mode "ordered". The end frequency is the new frequency when the
   record moves and its current frequency when it stays; a released
   record earns nothing. k is an integer of at least 3. A level whose solve
   finds no plan keeps the plan of the level above and stops the levels.
@@ -535,6 +541,40 @@ def main():
     # it. Both need mode ordered (the position variables).
     flex_cross = {k: {i: num(rec[i].get(f'L{k}_w_cross')) or 0 for i in rec} for k in level_ids}
     flex_waves = {k: {i: num(rec[i].get(f'L{k}_w_waves')) or 0 for i in rec} for k in level_ids}
+    first_w = {k: {} for k in level_ids}            # group -> weight
+    first_of = {k: collections.defaultdict(list) for k in level_ids}   # group -> records
+    for k in level_ids:
+        for i in rec:
+            gs = [x.strip() for x in str(rec[i].get(f'L{k}_first_groups') or '').split(';') if x.strip() and x.strip() != 'NaN']
+            ws = lists(i, f'L{k}_w_first') if gs else []
+            if len(gs) != len(ws):
+                sys.exit(f'L{k}_first_groups and L{k}_w_first need the same length: {i}')
+            for g_, w_ in zip(gs, ws):
+                if g_ in first_w[k] and abs(first_w[k][g_] - w_) > 1e-9:
+                    sys.exit(f'L{k}_w_first of group {g_} differs between records ({first_w[k][g_]:g} and {w_:g})')
+                first_w[k][g_] = w_
+                first_of[k][g_].append(i)
+    has_first = any(any(w for w in first_w[k].values()) for k in level_ids)
+    if has_first and mode != 'ordered':
+        sys.exit('flexibility levels (L<k>_first_groups) need mode ordered')
+    if has_first:
+        for k in level_ids:
+            for g_, w_ in first_w[k].items():
+                if not w_:
+                    continue
+                y = m.NewBoolVar(f'first_{k}_{g_}')
+                recs = first_of[k][g_]
+                if any(i not in mset for i in recs):
+                    m.Add(y == 0)       # a record that can't move never clears
+                    continue
+                for i in recs:          # cleared: moved while kept, or released
+                    m.AddBoolOr([mv[i]] + [x.Not() for x in on(i)]).OnlyEnforceIf(y)
+                radars = {grp[i] for i in recs}
+                for (p_, q_, clr, extra) in flex_pairs:
+                    if grp[q_] in radars and grp[p_] != grp[q_]:
+                        # no rule p -> q: p doesn't move, q doesn't move, or q clears p's current
+                        m.AddBoolOr([mv[p_].Not(), mv[q_].Not(), clr] + [x.Not() for x in extra]).OnlyEnforceIf([y] + on(p_) + on(q_))
+                lvl_terms[k].append(int(round(w_)) * y)
     if any(w for k in level_ids for w in list(flex_cross[k].values()) + list(flex_waves[k].values())):
         if mode != 'ordered':
             sys.exit('flexibility levels (L<k>_w_cross, L<k>_w_waves) need mode ordered')
