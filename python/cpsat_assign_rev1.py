@@ -563,6 +563,7 @@ def main():
                 if not w_:
                     continue
                 y = m.NewBoolVar(f'first_{k}_{g_}')
+                lvl_terms[k].append(int(round(w_)) * y)     # the level runs even at 0 (red team RT-06)
                 recs = first_of[k][g_]
                 if any(i not in mset for i in recs):
                     m.Add(y == 0)       # a record that can't move never clears
@@ -572,9 +573,10 @@ def main():
                 radars = {grp[i] for i in recs}
                 for (p_, q_, clr, extra) in flex_pairs:
                     if grp[q_] in radars and grp[p_] != grp[q_]:
-                        # no rule p -> q: p doesn't move, q doesn't move, or q clears p's current
-                        m.AddBoolOr([mv[p_].Not(), mv[q_].Not(), clr] + [x.Not() for x in extra]).OnlyEnforceIf([y] + on(p_) + on(q_))
-                lvl_terms[k].append(int(round(w_)) * y)
+                        # no rule p -> q: p doesn't move, q doesn't move, or q clears p's current.
+                        # A margin pair binds whether or not its literal is set: the plan's
+                        # waves order every met margin pair (red team RT-07).
+                        m.AddBoolOr([mv[p_].Not(), mv[q_].Not(), clr]).OnlyEnforceIf([y] + on(p_) + on(q_))
     if any(w for k in level_ids for w in list(flex_cross[k].values()) + list(flex_waves[k].values())):
         if mode != 'ordered':
             sys.exit('flexibility levels (L<k>_w_cross, L<k>_w_waves) need mode ordered')

@@ -83,11 +83,15 @@ if c.first_goal == "on"
         error("retune:cpsatStep3", "first_goal is on but no first_groups_file was given.");
     end
     fio = detectImportOptions(opts.first_groups_file, Delimiter=",", TextType="string");
-    fio = setvartype(fio, intersect(["record_id", "group"], string(fio.VariableNames)), "string");
-    first = readtable(opts.first_groups_file, fio);
     need = ["record_id", "group", "weight"];
-    if ~all(ismember(need, string(first.Properties.VariableNames)))
+    if ~all(ismember(need, string(fio.VariableNames)))
         error("retune:cpsatStep3", "first_groups_file needs columns %s.", strjoin(need, ", "));
+    end
+    fio = setvartype(fio, ["record_id", "group"], "string");
+    fio = setvartype(fio, "weight", "double");     % a header-only file reads as text otherwise (red team RT-05)
+    first = readtable(opts.first_groups_file, fio);
+    if height(first) == 0
+        error("retune:cpsatStep3", "first_groups_file has no rows: %s", opts.first_groups_file);
     end
     if any(~isfinite(first.weight) | first.weight < 0 | first.weight ~= round(first.weight))
         error("retune:cpsatStep3", "first_groups_file weights must be whole numbers of at least 0.");
@@ -197,7 +201,7 @@ if nc
             error("retune:cpsatSettings", "flex_goals and first_goal need stage A in mode ordered (got %s).", c.mode);
         end
         % after every other stage A goal, the margin included (Nick, December 17, 2026)
-        [Ra, flex_lv, first_note] = add_flex_levels(Ra, gmf, m.atc & m.mv, top_level(Ra) + 1 + double(height(soft_a) > 0), c, first);
+        [Ra, flex_lv, first_note] = add_flex_levels(Ra, gmf, m.atc & m.mv, top_level(Ra) + 1 + double(height(soft_a) > 0), c, first, P);
     end
     fa = fullfile(run_dir, "records_" + run_id + "_stage_a.csv");
     writetable(Ra, fa);
@@ -236,7 +240,7 @@ if (c.flex_goals ~= "off" || c.first_goal == "on") && ~nc
         error("retune:cpsatSettings", "flex_goals and first_goal need mode ordered (got %s).", mode_final);
     end
     % one solve sets every mover's frequency, so every mover carries the weights (red team RT-04)
-    [R, flex_lv, first_note] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0), c, first);
+    [R, flex_lv, first_note] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0), c, first, P);
 end
 ff = fullfile(run_dir, "records_" + run_id + ".csv");
 writetable(R, ff);
@@ -534,26 +538,40 @@ bnd = table(g(:), up(:), ref(:), VariableNames=["goal", "upper", "ref"]);
 note = note + "; nested: bounds from the neighbor on goals " + strjoin(string(g), ", ");
 end
 
-function [R, lv, note] = add_flex_levels(R, gmf, on, k0, c, first)
+function [R, lv, note] = add_flex_levels(R, gmf, on, k0, c, first, P)
 % Optional switch-first goal (level k0 when first_goal is on): earns each
 % group's weight when every record of the group clears and none waits for
 % another radar. Then fewest switch rules across agencies, then fewest
 % switch waves (when flex_goals is on), weighted on the records whose new
 % frequency this solve sets (on). The agency is each record's xg_group.
+% A group record outside this solve must be one drop-first releases or one
+% merged into a kept record (P.released_serials, P.radar_serials): the
+% level counts it as cleared (red team 2026-12-22 RT-04).
 lv = zeros(1, 0);
 note = "";
 if c.first_goal == "on"
-    keep = ismember(first.record_id, string(R.record_id));
-    note = sprintf("%d group%s, %d record%s left out (not in this solve)", numel(unique(first.group(keep))), ...
-        plural(numel(unique(first.group(keep)))), nnz(~keep), plural(nnz(~keep)));
+    ids = string(R.record_id);
+    keep = ismember(first.record_id, ids);
+    tok = @(v) unique(strtrim(split(strjoin(v(v ~= ""), ";"), ";")));
+    ok_out = [tok(string(P.released_serials)); tok(string(P.radar_serials))];
+    bad = first.record_id(~keep & ~ismember(first.record_id, ok_out));
+    if ~isempty(bad)
+        error("retune:cpsatStep3", "first_groups_file records neither in the solve nor released: %s", ...
+            strjoin(unique(bad), ", "));
+    end
+    n_g = numel(unique(first.group(keep)));
+    note = sprintf("%d group%s, %d record%s left out (released, not in this solve)", n_g, plural(n_g), ...
+        nnz(~keep), plural(nnz(~keep)));
     F = first(keep & first.weight > 0, :);
     cg = "L" + k0 + "_first_groups"; cw = "L" + k0 + "_w_first";
     R.(cg) = strings(height(R), 1); R.(cw) = strings(height(R), 1);
-    [~, j] = ismember(F.record_id, string(R.record_id));
-    for q = unique(j)'
-        s = F.record_id == string(R.record_id(q));
-        R.(cg)(q) = strjoin(F.group(s), ";");
-        R.(cw)(q) = strjoin(compose("%d", F.weight(s)), ";");
+    if height(F) > 0
+        % one ";" list per record: findgroups and splitapply (built-ins
+        % considered: groupsummary takes numeric functions only)
+        [gi, rid] = findgroups(F.record_id);
+        [~, j] = ismember(rid, ids);
+        R.(cg)(j) = splitapply(@(g) strjoin(g, ";"), F.group, gi);
+        R.(cw)(j) = splitapply(@(w) strjoin(compose("%d", w), ";"), F.weight, gi);
     end
     lv = k0;
     k0 = k0 + 1;
