@@ -103,6 +103,48 @@ def test_first_level_needs_ordered_mode():
     assert 'ordered' in err, err
 
 
+
+def test_level_reported_when_no_group_can_earn():
+    # Red team 2026-12-22 RT-06: f is fixed (step 0), so U1 can't clear and
+    # earns 0. The level still runs and reports objective 0 (by hand: 0).
+    R = [rec('a', 'A', 1, 2750, 2800, 2800, L3_first_groups='U1', L3_w_first='5'),
+         rec('f', 'F', 0, 2760, 2760, 2760, L3_first_groups='U1', L3_w_first='5')]
+    out, st = run(R, [])
+    lv = {e['level']: e['objective'] for e in st['levels']}
+    assert lv.get(3) == 0, st
+
+
+def test_met_margin_pair_blocks_even_with_no_weight():
+    # Red team 2026-12-22 RT-07: soft margin row a-n 10 MHz with weight 0 at
+    # level 3 (so the solver gains nothing by marking it honored). a must sit
+    # in 2845-2855, within 10 MHz of n's current 2850, and the pair is met new
+    # to new (n at 2990), so the plan's waves make the rule n -> a. U1 must
+    # earn 0 at level 4 (by hand: 0), whatever the margin literal says.
+    R = [rec('n', 'N', 1, 2850, 2990, 2990, must_move=1),
+         rec('a', 'A', 1, 2750, 2845, 2855, must_move=1, L4_first_groups='U1', L4_w_first='5')]
+    out, st = run(R, [], soft=[('a', 'n', 10, 0, 3)])
+    lv = {e['level']: e['objective'] for e in st['levels']}
+    assert lv.get(4) == 0, st
+
+
+def test_margin_rule_blocks_first():
+    # Red team 2026-12-22 (mutation check): the same pair with weight 1. The
+    # margin level earns 1 (met) and U1 earns 0 (by hand: 1 and 0).
+    R = [rec('n', 'N', 1, 2850, 2990, 2990, must_move=1),
+         rec('a', 'A', 1, 2750, 2845, 2855, must_move=1, L4_first_groups='U1', L4_w_first='5')]
+    out, st = run(R, [], soft=[('a', 'n', 10, 1, 3)])
+    lv = {e['level']: e['objective'] for e in st['levels']}
+    assert lv[3] == 1 and lv[4] == 0, st
+
+
+def test_non_mover_in_group_does_not_crash():
+    # Red team 2026-12-22 (mutation check): a record with step 0 in a group
+    # stops nothing; the group earns 0 (by hand: 0).
+    R = [rec('a', 'A', 1, 2750, 2840, 2870, must_move=1, L3_first_groups='U1', L3_w_first='5'),
+         rec('x', 'X', 0, 2950, 2950, 2950, L3_first_groups='U1', L3_w_first='5')]
+    out, st = run(R, [])
+    assert {e['level']: e['objective'] for e in st['levels']}.get(3) == 0, st
+
 if __name__ == '__main__':
     fails = 0
     for k, v in list(globals().items()):
