@@ -343,8 +343,8 @@ summary = [
     "optional " + soft_mhz + " MHz separations: " + n_soft + " pairs; kept in the search " + height(soft) + ", dropped " + height(dropped_soft) + ", not met in the plan " + n_soft_unmet + "; from " + opts.soft_label
     "GA fallback (if the exact search hits its limit): " + ga_fallback
     "exact search: " + S.status + " in " + round(secs, 1) + " s; GA conflicts kept in place: " + height(ga_conflicts) + " pairs over " + numel(unique(ga_conflicts.round)) + " rounds"
-    "check step 1: all_pass " + c1.all_pass + ", failing " + c1.n_fail + ", smallest margin " + margin_text(c1.min_margin_mhz)
-    "check step 2: all_pass " + c2.all_pass + ", failing " + c2.n_fail + ", smallest margin " + margin_text(c2.min_margin_mhz)
+    "separation check step 1: all_pass " + c1.all_pass + ", failing " + c1.n_fail + ", smallest margin " + margin_text(c1.min_margin_mhz)
+    "separation check step 2: all_pass " + c2.all_pass + ", failing " + c2.n_fail + ", smallest margin " + margin_text(c2.min_margin_mhz)
     ];
 writelines(summary, fullfile(out_dir, "run_summary.txt"));
 disp(summary)

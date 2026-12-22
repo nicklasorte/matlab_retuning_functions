@@ -36,7 +36,9 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %     scenario's lb_case; may be empty), margin_eval_file (the baseline margin
 %     list, "" for none), gmf_file, states, settings_file (GA settings),
 %     step1_phase, step2_phase, out_root, ids (only these scenarios;
-%     empty: all), lb_label.
+%     empty: all), lb_label, config_dir (link budget configuration: each
+%     plan's I/N is checked at its own frequencies,
+%     retune_plan_interference_rev1; "" skips it).
 %
 %   Scenarios run with each looser neighbor first (the sheet order
 %   otherwise). A scenario whose folder holds done.txt with the same inputs
@@ -53,7 +55,9 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %   switch waves (waves, wave_sizes, free_radars, switch_rules,
 %   cross_agency_rules, forced_pairs, clusters, largest_cluster; from the
 %   run's status json),
-%   check_failing, margin_pairs, margin_met, cpsat_status, atc_below_<t>
+%   check_failing (separations, not I/N), i_n_radars_above,
+%   i_n_pairs_above, i_n_pairs_worse_than_today, i_n_max_excess_db (the
+%   plan's I/N against the criterion; NaN without config_dir), margin_pairs, margin_met, cpsat_status, atc_below_<t>
 %   (every ATC record ending below t, any left in the core band included)
 %   for each guard band threshold of the first scenario, seconds,
 %   run_dir, source).
@@ -79,6 +83,7 @@ arguments
     opts.lb_label (1, 1) string = ""
     opts.limits_file (1, 1) string = ""
     opts.first_groups_file (1, 1) string = ""
+    opts.config_dir (1, 1) string = ""
 end
 SC = read_text_table(opts.scenarios_file);
 v = string(SC.Properties.VariableNames);
@@ -215,6 +220,7 @@ end
 thr = guard_thresholds(job(1).c);
 rows = cell(n, 1);
 failed = strings(0, 1);
+curves = table();
 dirs = strings(n, 1);    % each scenario's run folder, for the scenarios that name it as looser
 for k = 1:n
     j = job(k);
@@ -262,6 +268,17 @@ for k = 1:n
         end
     end
     dirs(k) = run_dir;
+    if opts.config_dir ~= "" && startsWith(status, "ok")
+        % I/N of the plan at its own frequencies (also for a kept scenario without it).
+        [~, rid] = fileparts(run_dir);
+        if ~isfile(fullfile(run_dir, "plan_interference_summary_" + rid + ".csv"))
+            if isempty(curves)
+                [~, curves] = fdr_type_pairs_rev1([], load_link_budget_config_rev1([], opts.config_dir));   % once per call
+            end
+            retune_plan_interference_rev1([], run_dir=run_dir, eval_csv=replace(j.lb_file, ".csv", "_evaluated.csv"), ...
+                gmf_file=opts.gmf_file, curves=curves);
+        end
+    end
     rows{k} = summary_row(SC(k, :), j, status, run_dir, thr, toc(t0));
 end
 S = vertcat(rows{:});
@@ -282,7 +299,8 @@ r = table(s.scenario, s.group, s.label, s.lb_case, status, VariableNames=["scena
 vals = struct(core_cleared=NaN, core_total=NaN, core_left="", records_moved=NaN, nexrad_mean_mhz=NaN, ...
     nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", ...
     looser=s.looser, neighbor_note="", bounds_applied=NaN, waves=NaN, wave_sizes="", free_radars=NaN, ...
-    switch_rules=NaN, cross_agency_rules=NaN, forced_pairs=NaN, clusters=NaN, largest_cluster=NaN);
+    switch_rules=NaN, cross_agency_rules=NaN, forced_pairs=NaN, clusters=NaN, largest_cluster=NaN, ...
+    i_n_radars_above=NaN, i_n_pairs_above=NaN, i_n_pairs_worse_than_today=NaN, i_n_max_excess_db=NaN);
 atc_below = NaN(1, numel(thr));
 if run_dir ~= ""
     [~, rid] = fileparts(run_dir);
@@ -323,6 +341,12 @@ if run_dir ~= ""
             vals.cross_agency_rules = sw.cross_agency_rules; vals.forced_pairs = sw.forced_pairs;
             vals.clusters = sw.clusters; vals.largest_cluster = sw.largest_cluster;
         end
+    end
+    nf = fullfile(run_dir, "plan_interference_summary_" + rid + ".csv");
+    if isfile(nf)
+        I = readtable(nf, Delimiter=",");
+        vals.i_n_radars_above = I.n_radars_above; vals.i_n_pairs_above = I.n_above;
+        vals.i_n_pairs_worse_than_today = I.n_worse; vals.i_n_max_excess_db = I.max_excess_db;
     end
     mf = fullfile(run_dir, "margin_" + rid + ".csv");
     if isfile(mf)

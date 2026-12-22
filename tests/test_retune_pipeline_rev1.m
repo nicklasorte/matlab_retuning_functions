@@ -179,6 +179,13 @@ classdef test_retune_pipeline_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(isfile(out.histogram_png));
             s = readlines(fullfile(out.rev_dir, "pipeline_summary.txt"), EmptyLineRule="skip");
             testCase.verifyTrue(startsWith(s(3), "final plan: "));
+            % Every pair across sites is unsolvable at 0.5 km and capped at
+            % 40 MHz, so the plan passes the separation check and misses
+            % the criterion at all three radars; the summary says both.
+            testCase.verifyEqual(nnz(contains(s, "separation check step 2: all_pass true")), 1);
+            testCase.verifyEqual(nnz(startsWith(s, "interference check")), 1);
+            testCase.verifySubstring(s(startsWith(s, "interference check")), "NOT MET at 3 of 3 radars (6 of 6 radar pairs checked)");
+            testCase.verifyTrue(isfile(out.interference_csv));
         end
 
         function inputErrors(testCase)

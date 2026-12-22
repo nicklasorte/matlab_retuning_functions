@@ -146,6 +146,25 @@ figure without the margin pairs (`_nomargin`). Settings: `sep_distance_bin_km`,
 per-bin statistics are vectorized (`group_prctile_rev1` gives the same
 values as `prctile` per bin with one sort).
 
+## Does the plan meet the I/N criterion (stage 3i)
+
+Step 3's separation check compares the plan with the separations the
+solver was given. A ceiling, or a cap at today's separation, lowers some of
+those, so a plan can pass that check and still exceed the I/N criterion.
+Stage 3i (`retune_plan_interference_rev1`, `plan_interference_check_rev1`)
+computes the single-entry I/N of every ordered radar pair at the planned
+frequencies and compares it with the criterion and with today's worst
+record pair. It adds an `interference check` line to the run and pipeline
+summaries and writes these files beside the plan:
+
+- `plan_interference_<run>.csv`: each radar pair above the criterion, by
+  how much, whether it's better or worse than today, and why
+- `plan_interference_radars_<run>.csv`: every receiving radar
+- `plan_interference_summary_<run>.csv`: the counts
+
+Scenarios get the same files, and `scenarios_summary.csv` gets the
+`i_n_*` columns. The check reports; it never stops a run.
+
 ## What goes here
 
 | Folder | Contents |

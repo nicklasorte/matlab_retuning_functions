@@ -34,6 +34,10 @@ function out = retune_pipeline_rev1(app, opts)
 %        (retune_step3_unblock_rev1, blocker_radar_types only) join step 1
 %        in the step-1 band, and the plan is solved again, up to
 %        max_blocker_rounds times.
+%     3i. I/N of the final plan at its own frequencies, against the
+%        criterion and today (retune_plan_interference_rev1): the pairs a
+%        ceiling or a cap at today's separation leaves above the criterion.
+%        A line in the summary and plan_interference_*.csv beside the plan.
 %
 %   Both Excel files are inputs. The inputs workbook has one sheet per
 %   input: radar_systems, tx_emission_masks, rx_selectivity, pair_inputs,
@@ -84,7 +88,7 @@ function out = retune_pipeline_rev1(app, opts)
 %
 %   out: rev_dir, clean_csv, maritime_compare_csv (step 1 records against
 %   the channel_limits sheet; "" without that sheet), link_budget_csv, plan_step1_csv,
-%   plan_step2_csv, kept_csv, blockers (added to step 1), summary,
+%   plan_step2_csv, kept_csv, blockers (added to step 1), interference_csv, summary,
 %   histogram_png (plot_plan_histogram_rev1, beside the plan).
 %
 %   Built-ins: the work is in the step functions and the functions they call.
@@ -491,7 +495,8 @@ if ps.run_scenarios
     if ~isfolder(d3s), mkdir(d3s); end
     vs = struct(scenarios_file=scen_csv, cpsat_file=cpsat_csv, lb_file=lb, case_files=case_files, ...
         margin_eval_file=margin_eval, gmf_file=clean, states=states, settings_file=ga_settings, ...
-        step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3s, lb_label=rel(lb), limits_file=limits_csv);
+        step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3s, lb_label=rel(lb), limits_file=limits_csv, ...
+        config_dir=cfg_dir);
     hs = in_hash(work, [lb; scen_csv; cpsat_csv; limits_csv(limits_csv ~= ""); clean; ga_settings; case_files.lb_file; case_files.eval_file; pins; ...
         code("retune_scenarios_rev1"); code("retune_step3_cpsat_rev1")], struct(states=states));
     stage(app, work, "2s_scenarios", hs, d3s, opts.force, @() call_plain(@retune_scenarios_rev1, vs), ...
@@ -582,10 +587,19 @@ end
 % ---- Summary -------------------------------------------------------------------
 final = strtrim(readlines(fullfile(rev_dir, "final_plan_run.txt"), EmptyLineRule="skip"));
 fd = fullfile(d3, final);
+% Step 3i: the final plan's I/N at its own frequencies. Step 3 checks the
+% separations it was given, which the ceiling and any cap at today's
+% separation lower, so a plan can pass there and still exceed the criterion.
+ev = replace(lb, ".csv", "_evaluated.csv");
+vi = struct(run_dir=fd, eval_csv=ev, gmf_file=clean, config_dir=cfg_dir);
+plan_files = string(fullfile(fd, {dir(fullfile(fd, "plan_" + final + "*.csv")).name}))';
+hi = in_hash(work, [ev; clean; cfg_files; plan_files; pins; code("retune_plan_interference_rev1"); code("plan_interference_check_rev1")], vi);
+int_csv = fullfile(fd, "plan_interference_summary_" + final + ".csv");
+stage(app, work, "3i_plan_interference", hi, fd, opts.force, @() call_plain(@retune_plan_interference_rev1, vi), int_csv);
 out = struct(rev_dir=rev_dir, clean_csv=clean, maritime_compare_csv=maritime_csv, link_budget_csv=lb, ...
     plan_step1_csv=fullfile(fd, "plan_" + final + "_step1.csv"), plan_step2_csv=fullfile(fd, "plan_" + final + "_step2.csv"), ...
     kept_csv=fullfile(fd, "kept_" + final + ".csv"), blockers=readtable(fullfile(fd, "extra_step1_" + final + ".csv"), TextType="string"), ...
-    summary=readlines(fullfile(fd, "run_summary.txt"), EmptyLineRule="skip"));
+    interference_csv=int_csv, summary=readlines(fullfile(fd, "run_summary.txt"), EmptyLineRule="skip"));
 % Histogram of the final assignments (Nick, December 15, 2026): saved beside the plan.
 hist_png = fullfile(fd, "plan_histogram_" + final + ".png");
 % Axis from the two steps' bands; split at the top of the band being cleared.
