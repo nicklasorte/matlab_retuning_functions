@@ -693,11 +693,54 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
         end
 
+        function firstGoalGuards(testCase)
+            % Red team 2026-12-22 RT-01, RT-02: the switch-first goal is
+            % solved on the one standard solve with mixed waves. With the
+            % two-stage baseline (margin rows solved in stage B) or with
+            % switch_waves_phase_order true, a credited radar could land
+            % after wave 1, so both stop.
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            L = readlines(f, EmptyLineRule="skip");
+            L = L(~startsWith(L, "baseline,"));
+            writelines([L; "first_goal,on"; "baseline,nexrad_clear_single_move"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+            writelines([L; "first_goal,on"; "switch_waves_phase_order,true"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+            writelines([L; "first_goal,on"; "switch_waves_phase_order,false"], f);
+            testCase.verifyEqual(read_cpsat_settings_rev1([], f).first_goal, "on");
+        end
+
+        function firstGoalFileChecks(testCase)
+            % Red team 2026-12-22 RT-04, RT-05: a groups file with no rows
+            % stops with a retune: error (not a MATLAB type error), and a
+            % group record that is neither in the solve nor released by
+            % drop-first stops (it would count as cleared without a check).
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            g = testCase.gmf;
+            g.agency = repmat("FAA", height(g), 1);
+            writetable(g, fullfile(d, "clean.csv"));
+            writetable(testCase.lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            f = fullfile(d, "cpsat_settings_rev1.csv");
+            writelines([readlines(f, EmptyLineRule="skip"); "nexrad_fixed,true"; "first_goal,on"], f);
+            gf = fullfile(d, "first_groups.csv");
+            run = @() retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", out_root=d, ...
+                first_groups_file=gf);
+            writelines("record_id,group,weight", gf);                    % header only
+            testCase.verifyError(run, "retune:cpsatStep3");
+            writetable(table(["A1"; "Z9"], ["U1"; "U1"], [5; 5], VariableNames=["record_id", "group", "weight"]), gf);
+            testCase.verifyError(run, "retune:cpsatStep3");               % Z9: not in the solve, not released
+        end
+
         function firstGoalLevels(testCase)
             % With first_goal on and the flexibility goals: the switch-first
             % level comes first (k0), then cross-agency (k0 + 1), then waves
-            % (k0 + 2). The groups file names A1 in group U1 (weight 5); a
-            % record not in the problem (Z9) is left out. By hand: A1 can
+            % (k0 + 2). The groups file names A1 in group U1 (weight 5).
+            % By hand: A1 can
             % clear N1 and N2 in 2800-2820 or 2880-2900 and has no rule to
             % wait on, so the level earns 5.
             pe = pyenv;
@@ -714,7 +757,7 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             f = fullfile(d, "cpsat_settings_rev1.csv");
             writelines([readlines(f, EmptyLineRule="skip"); "nexrad_fixed,true"; "first_goal,on"; "flex_goals,cross_agency_then_waves"], f);
             gf = fullfile(d, "first_groups.csv");
-            writetable(table(["A1"; "Z9"], ["U1"; "U1"], [5; 5], VariableNames=["record_id", "group", "weight"]), gf);
+            writetable(table("A1", "U1", 5, VariableNames=["record_id", "group", "weight"]), gf);
             % no groups file: stops
             testCase.verifyError(@() retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
                 settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", out_root=d), "retune:cpsatStep3");
@@ -734,7 +777,10 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(L([L.level] == kf).objective, 5);
             txt = readlines(fullfile(run_dir, "run_summary.txt"));
             testCase.verifyTrue(any(contains(txt, "switch-first goal")), strjoin(txt, newline));
-            testCase.verifyTrue(any(contains(txt, "1 record left out")), strjoin(txt, newline));
+            testCase.verifyTrue(any(contains(txt, "0 records left out")), strjoin(txt, newline));
+            % the credited record switches in wave 1 (red team 2026-12-22: no test checked the plan)
+            Pn = readtable(fullfile(run_dir, "plan_" + run_id + ".csv"), TextType="string", Delimiter=",");
+            testCase.verifyEqual(Pn.switch_wave(Pn.radar_id == "A1"), 1);
         end
     end
 end
