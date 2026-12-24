@@ -244,6 +244,18 @@ if ps.run_scenarios
         error("retune:inputsWorkbook", "run_scenarios needs step3_engine = cpsat and a scenarios sheet.");
     end
 end
+if ~isempty(ps.workbook_plans)     % stop now, not after the plan
+    if ps.step3_engine ~= "cpsat" || cps.separation ~= "calculated" || cps.gmf_cap == "radar_kept" || ps.stop_after_step == 2
+        error("retune:inputsWorkbook", "workbook_plans needs every step to run, step3_engine = cpsat, separation = calculated, and gmf_cap record or radar.");
+    end
+    named = ps.workbook_plans(ps.workbook_plans ~= "final");
+    listed = strings(0, 1);
+    if ps.run_scenarios, listed = strtrim(read_ga_settings_like(scen_csv).scenario); end
+    if ~all(ismember(named, listed))
+        error("retune:inputsWorkbook", "workbook_plans names %s, which this run doesn't solve (setting run_scenarios, inputs sheet scenarios).", ...
+            strjoin(setdiff(named, listed), ", "));
+    end
+end
 % Link budget cases this run computes (Nick, December 17, 2026, 23:07: run
 % them only when asked; stage 2a and 2g share one terrain run).
 need_ids = strings(0, 1);
@@ -614,6 +626,26 @@ axis_mhz = [min(axis_mhz(1), 10 * floor(min(f_all) / 10)), max(axis_mhz(2), 10 *
 hs = plot_plan_histogram_rev1([], out.plan_step1_csv, out.plan_step2_csv, hist_png, axis_mhz=axis_mhz, ...
     split_mhz=band(ps.step1_phase, "from_hi_mhz"), title="Rev " + opts.rev + ", " + states_tag + ": frequency assignments after the plan");
 out.histogram_png = hist_png;
+% Step 4: Excel workbook of the link budget pairs and the plans'
+% frequencies (setting workbook_plans).
+if ~isempty(ps.workbook_plans)
+    d4 = fullfile(rev_dir, "workbook");
+    if ~isfolder(d4), mkdir(d4); end
+    wx = fullfile(d4, "link_budget_and_frequencies_" + run2 + ".xlsx");
+    cap_from = Inf;
+    if cps.gmf_cap == "radar"
+        cap_from = max(0, cps.gmf_cap_from_mhz);      % NaN (every row) gives 0
+    end
+    vw = struct(file=wx, gmf_file=clean, lb_file=lb, gain_file=ms, config_dir=cfg_dir, sheets=ps.workbook_sheets', ...
+        run_dirs=workbook_run_dirs(ps.workbook_plans, fd, d3), groups=ps.workbook_groups, screen_in_db=ps.workbook_screen_in_db, ...
+        ceiling_mhz=cps.calculated_ceiling_mhz, cap_from_mhz=cap_from, margin_mhz=ps.workbook_margin_mhz, page_header=ps.workbook_page_header);
+    in4 = arrayfun(@(d) plan_outputs(d), vw.run_dirs, UniformOutput=false);
+    hw = in_hash(work, [clean; ev; replace(lb, ".csv", "_systems.csv"); split_files(ms, variant); cfg_files; vertcat(in4{:}); pins; ...
+        code("retune_workbook_rev1"); code("link_budget_pair_rows_rev1"); code("plan_frequency_rows_rev1"); ...
+        code("check_workbook_against_plan_rev1"); code("write_retune_workbook_rev1"); code("format_workbook_rev1")], vw);
+    stage(app, work, "4_workbook", hw, d4, opts.force, @() call_plain(@retune_workbook_rev1, vw), wx);
+    out.workbook = wx;
+end
 retune_say_rev1(app, "Plan histogram: " + rel(hist_png) + " (" + hs.n_stayed_low + " stayed below 2800 MHz, " + ...
     hs.n_stayed_high + " at or above 2800 MHz didn't move, " + hs.n_moved + " moved)");
 [~, gname, gext] = fileparts(opts.gmf_xlsx);
@@ -625,6 +657,35 @@ retune_say_rev1(app, "Done in " + took(toc(t_total)) + ". Final plan: " + rel(fd
 end
 
 % ---- local helpers ---------------------------------------------------------------
+
+function d = workbook_run_dirs(plans, final_dir, d3)
+% Step 3 run folder of each workbook plan: the final plan, or a scenario
+% that has a plan.
+d = strings(1, numel(plans));
+f = fullfile(d3, "scenarios", "scenarios_summary.csv");
+S = table(strings(0, 1), strings(0, 1), VariableNames=["scenario", "run_dir"]);
+if any(plans ~= "final") && isfile(f)
+    S = read_ga_settings_like(f);
+end
+for k = 1:numel(plans)      % a few plans
+    if plans(k) == "final"
+        d(k) = final_dir;
+        continue
+    end
+    i = find(S.scenario == plans(k));
+    if numel(i) ~= 1 || ismissing(S.run_dir(i)) || S.run_dir(i) == ""
+        error("retune:pipeline", "workbook_plans names %s, but this run has no plan for that scenario (setting run_scenarios, inputs sheet scenarios).", plans(k));
+    end
+    d(k) = S.run_dir(i);
+end
+end
+
+function f = plan_outputs(d)
+% The files of a run folder that the workbook reads.
+[~, r] = fileparts(d);
+f = fullfile(d, ["plan_"; "edges_"; "margin_"] + r + ".csv");
+f = f(isfile(f));
+end
 
 function call_plain(fn, v)
 % Call a function with the struct fields as name-value arguments (headless).

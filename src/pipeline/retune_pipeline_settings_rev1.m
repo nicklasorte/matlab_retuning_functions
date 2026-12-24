@@ -92,6 +92,21 @@ function s = retune_pipeline_settings_rev1(app, file)
 %                             (cpsat setting margin_case, a stage 2g case)
 %                             count at this separation
 %
+%     workbook_plans          after the plan, write an Excel workbook with
+%                             the link budget pairs and one frequency sheet
+%                             per item: "sheet name=final" (the final plan)
+%                             or "sheet name=<scenario>" (a row of the
+%                             scenarios sheet), ";" separated; absent or
+%                             "none": off (s.workbook_sheets,
+%                             s.workbook_plans). When on, these rows are
+%                             required too:
+%     workbook_screen_in_db   only pairs above this I/N on one channel get
+%                             a row; with a margin plan, the margin's I/N
+%     workbook_margin_mhz     separation shown for a margin pair, at least 0
+%     workbook_groups         "family/agency=group name" items, first match
+%                             wins, "*" for any agency (s.workbook_groups)
+%     workbook_page_header    optional: text at the top of printed pages
+%
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
 %
@@ -264,6 +279,27 @@ if any(T.setting == "baseline_bands_mhz") && lower(get("baseline_bands_mhz")) ~=
     end
     s.baseline_bands = get("baseline_bands_mhz");
     s.baseline_criteria = get("baseline_criteria");
+end
+s.workbook_sheets = strings(0, 1);
+s.workbook_plans = strings(0, 1);
+if any(T.setting == "workbook_plans") && lower(get("workbook_plans")) ~= "none"
+    need = ["workbook_screen_in_db", "workbook_margin_mhz", "workbook_groups"];
+    miss = setdiff(need, T.setting, "stable");
+    if ~isempty(miss)
+        error("retune:pipelineSettings", "workbook_plans needs these settings too: %s.", strjoin(miss, ", "));
+    end
+    [s.workbook_sheets, s.workbook_plans] = pairs(get("workbook_plans"), "workbook_plans");
+    s.workbook_screen_in_db = str2double(get("workbook_screen_in_db"));
+    s.workbook_margin_mhz = str2double(get("workbook_margin_mhz"));
+    if ~isfinite(s.workbook_screen_in_db) || ~isfinite(s.workbook_margin_mhz) || s.workbook_margin_mhz < 0
+        error("retune:pipelineSettings", "workbook_screen_in_db must be a number, and workbook_margin_mhz a number at or above 0.");
+    end
+    [g1, g2] = pairs(get("workbook_groups"), "workbook_groups");
+    s.workbook_groups = [g1, g2];
+    s.workbook_page_header = "";
+    if any(T.setting == "workbook_page_header")
+        s.workbook_page_header = get("workbook_page_header");
+    end
 end
 b = items(get("whatif_bands_mhz"), "whatif_bands_mhz");
 s.whatif_bands_mhz = cell(numel(b), 1);

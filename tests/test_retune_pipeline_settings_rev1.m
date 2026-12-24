@@ -118,6 +118,28 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_pipeline_settings_rev1([], f3), "retune:pipelineSettings");
         end
 
+        function workbookRows(testCase)
+            % Optional: absent or "none" is off; when on, three rows are required.
+            f = testCase.write(testCase.example());
+            c = onCleanup(@() delete(f));
+            testCase.verifyEmpty(retune_pipeline_settings_rev1([], f).workbook_plans);
+            rows = [testCase.example(); "workbook_plans", "Base plan=final;Other plan=S1"; "workbook_screen_in_db", "-3"
+                "workbook_margin_mhz", "2"; "workbook_groups", "F1/A=First;F1/*=Second"];
+            f2 = testCase.write(rows);
+            c2 = onCleanup(@() delete(f2));
+            s = retune_pipeline_settings_rev1([], f2);
+            testCase.verifyEqual([s.workbook_sheets, s.workbook_plans], ["Base plan", "final"; "Other plan", "S1"]);
+            testCase.verifyEqual([s.workbook_screen_in_db, s.workbook_margin_mhz], [-3 2]);
+            testCase.verifyEqual(s.workbook_groups, ["F1/A", "First"; "F1/*", "Second"]);
+            testCase.verifyEqual(s.workbook_page_header, "");
+            for drop = ["workbook_screen_in_db", "workbook_margin_mhz", "workbook_groups"]
+                f3 = testCase.write(rows(rows(:, 1) ~= drop, :));
+                c3 = onCleanup(@() delete(f3));
+                testCase.verifyError(@() retune_pipeline_settings_rev1([], f3), "retune:pipelineSettings");
+                clear c3
+            end
+        end
+
         function stopAfterStep(testCase)
             % Optional: absent runs every step (3); 2 stops after step 2.
             f = testCase.write(testCase.example());
