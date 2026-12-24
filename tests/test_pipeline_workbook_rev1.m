@@ -147,6 +147,36 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyFalse(isfile(fullfile(testCase.work, "data", "rev1", "step1", "clean_gmf_rev1.csv")));
         end
 
+        function display_settings_keep_the_plan(testCase)
+            % A new header reruns step 4 only. Turning the workbook off, or on
+            % for a finished run, doesn't solve again either. A family with no
+            % group stops the run after step 1, before path loss.
+            a = testCase.args;
+            retune_pipeline_rev1([], a{:});
+            rd = fullfile(testCase.work, "data", "rev1");
+            before = readlines(fullfile(rd, "final_plan_run.txt"));
+            x = a{find(cellfun(@(v) isequal(v, "inputs_xlsx"), a)) + 1};
+            P = readtable(x, Sheet="pipeline_settings", TextType="string");
+            Q = P;
+            Q.value(Q.setting == "workbook_page_header") = "OTHER";
+            writetable(Q, x, Sheet="pipeline_settings", WriteMode="overwritesheet");
+            txt = evalc("retune_pipeline_rev1([], a{:});");
+            testCase.verifySubstring(txt, "Step 3_plans: inputs unchanged, skipped");
+            testCase.verifySubstring(txt, "Step 4_workbook: running");
+            writetable(P(~startsWith(P.setting, "workbook_"), :), x, Sheet="pipeline_settings", WriteMode="overwritesheet");
+            txt = evalc("retune_pipeline_rev1([], a{:});");
+            testCase.verifySubstring(txt, "Step 3_plans: inputs unchanged, skipped");
+            testCase.verifyEqual(readlines(fullfile(rd, "final_plan_run.txt")), before);
+            Q = P;
+            Q.value(Q.setting == "workbook_groups") = "ATC/*=Airport";
+            writetable(Q, x, Sheet="pipeline_settings", WriteMode="overwritesheet");
+            b = a; b{find(cellfun(@(v) isequal(v, "rev"), a)) + 1} = 2;
+            testCase.verifyError(@() retune_pipeline_rev1([], b{:}), "retune:workbook");
+            rd2 = fullfile(testCase.work, "data", "rev2");
+            testCase.verifyTrue(isfile(fullfile(rd2, "step1", "clean_gmf_rev2.csv")));
+            testCase.verifyEmpty(dir(fullfile(rd2, "step2", "*.csv")));
+        end
+
         function some_states_only(testCase)
             G = testCase.args;
             % TESTVILLE B goes to another state, outside this run.

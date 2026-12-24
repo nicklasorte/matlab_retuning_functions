@@ -152,9 +152,32 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             e.tx_serial = "N1"; e.rx_serial = "N2"; e.tx_type = "WX"; e.rx_type = "WX";
             testCase.ev = [testCase.ev; e];
             testCase.verifyEqual(height(testCase.rows()), 9);
+            % The largest gain counts, not another pair's 30.
+            sys0 = testCase.sys;
+            testCase.gain.mag_dbi(1) = 100;         % 10 + 100 - 90 = 20 dB
+            testCase.ev.i_n_no_fdr_db(1) = testCase.ev.i_n_no_fdr_db(1) + 70;
+            testCase.verifyError(@() testCase.rows(), "retune:workbook");
+            testCase.gain.mag_dbi(1) = 30;
+            testCase.ev.i_n_no_fdr_db(1) = testCase.ev.i_n_no_fdr_db(1) - 70;
+            testCase.sys = sys0;
             testCase.sys.tx_mainbeam_gain_dbi(2) = 10; testCase.sys.rx_mainbeam_gain_dbi(2) = 10;
             testCase.sys.tx_mainbeam_gain_dbi(1) = 80; testCase.sys.rx_mainbeam_gain_dbi(1) = 80;
             testCase.verifyError(@() testCase.rows(), "retune:workbook");
+        end
+
+        function type_pair_uses_its_own_gain(testCase)
+            % A2>C1 (ASR>ASR) was left out: 10 + 30 - 68 = -28 dB, fine. The
+            % 100 dBi of A1>N1 (ASR>WX) isn't its gain; it would give 42 dB.
+            testCase.gain.mag_dbi(1) = 100;
+            testCase.ev.i_n_no_fdr_db(1) = testCase.ev.i_n_no_fdr_db(1) + 70;
+            testCase.verifyEqual(height(testCase.rows()), 9);
+        end
+
+        function interference_inside_one_radar_stops(testCase)
+            testCase.ev.i_n_no_fdr_db(11) = 0;      % A1>A2
+            msg = "";
+            try testCase.rows(); catch e, msg = string(e.message); end
+            testCase.verifySubstring(msg, "inside one radar");
         end
 
         function no_cap_keeps_the_ceiling(testCase)
@@ -234,6 +257,8 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifySubstring(s1, '<c r="B2" s="0"');
             testCase.verifySubstring(s1, '<c r="C2" s="3"');
             st = fileread(u(endsWith(u, "styles.xml")));
+            n = str2double(extractBetween(string(st), "<cellXfs count=""", """"));
+            testCase.verifyEqual(count(extractBetween(string(st), "<cellXfs", "</cellXfs>"), "<xf "), n);
             x3 = regexp(st, '<xf [^>]*?(?:/>|>.*?</xf>)', "match");
             testCase.verifySubstring(st, '<numFmt numFmtId="200" formatCode="0"/><numFmt numFmtId="201" formatCode="0.0"/>');
             testCase.verifySubstring(x3{2 + 4}, 'numFmtId="201"');      % after one cellStyleXfs entry
@@ -244,6 +269,19 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifySubstring(s1, 'state="frozen"');
             testCase.verifySubstring(s1, '<autoFilter ref="A1:C4"/>');
             testCase.verifySubstring(s1, 'MADE UP');
+        end
+
+        function sheet_name_with_a_greater_than_sign(testCase)
+            x = fullfile(string(testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder), "t.xlsx");
+            writetable(table(1, VariableNames="N"), x, Sheet="a>b");
+            format_workbook_rev1([], x, {8}, {0});
+            testCase.verifyEqual(readtable(x, Sheet="a>b").N, 1);
+        end
+
+        function long_header_of_ampersands_stops(testCase)
+            x = fullfile(string(testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder), "t.xlsx");
+            writetable(table(1, VariableNames="N"), x);
+            testCase.verifyError(@() format_workbook_rev1([], x, {8}, {0}, page_header=string(repmat('&', 1, 126))), "retune:workbook");
         end
 
         function whole_workbook(testCase)
@@ -257,6 +295,11 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(sheetnames(out), ["Link budget"; "Plan 1"; "Plan 2"]);
             R = readtable(out, Sheet="Link budget", TextType="string", VariableNamingRule="preserve");
             testCase.verifyEqual(height(R), 9);
+            % "I/N today", column AH (34), shows 1 decimal: style 4 (header 2,
+            % then 0, 1, 2 and 4 decimals).
+            testCase.verifyEqual(string(R.Properties.VariableNames{34}), "I/N today (dB)");
+            u = string(unzip(out, fullfile(f, "u")));
+            testCase.verifySubstring(fileread(u(endsWith(u, "sheet1.xml"))), '<c r="AH2" s="4"');
             testCase.verifyEqual(unique(R.("Interferer group"))', ["Civil", "Other", "Weather"]);
             r = R(R.("Interferer GMF serial") == "A1" & R.("Victim GMF serial") == "B1", :);
             testCase.verifyEqual(r.("Hybrid separation (MHz)"), 30);
@@ -291,12 +334,38 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyNumElements(dir(fullfile(f, "*.xlsx")), 1);
         end
 
+        function failed_final_move_keeps_the_old_file(testCase)
+            % The last step renames a finished copy, so a copy that can't be
+            % made leaves the old file. Here the folder takes no new files.
+            testCase.assumeTrue(isunix, "folder permissions");
+            f = string(testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder);
+            out = fullfile(f, "w.xlsx");
+            src = string(tempname) + ".xlsx";
+            writelines("new", src);
+            writelines("old", out);
+            replace_file_rev1([], src, out);
+            testCase.verifyEqual(readlines(out, EmptyLineRule="skip"), "new");
+            fileattrib(f, "-w");
+            testCase.addTeardown(@() fileattrib(f, "+w"));
+            writelines("newer", src);
+            testCase.verifyError(@() replace_file_rev1([], src, out), "retune:workbook");
+            testCase.verifyEqual(readlines(out, EmptyLineRule="skip"), "new");
+            testCase.verifyNumElements(dir(fullfile(f, "*.xlsx")), 1);
+            delete(src);
+        end
+
         function plan_checks_catch_a_mismatch(testCase)
             % The plan's own separations and margin pairs, by hand: records in
             % the plan are A1, N1, B1, C1.
             d = testCase.write_plan("p1", ["A1"; "N1"; "B1"; "C1"], [2850; 2910; 2800; 2950], [0; 0; 0; 0], ["A2"; ""; ""; ""]);
             E = table(["A1"; "B1"; "B1"; "N1"], ["B1"; "A1"; "C1"; "C1"], [30; 40; 100; 5], VariableNames=["tx", "rx", "required_mhz"]);
             writetable(E, fullfile(d, "edges_p1.csv"));
+            % A plan that keeps both channels of radar A also has their pair
+            % offset (A1>A2). It isn't a link budget pair, so it isn't compared:
+            % 30, 40, 100, 5 and nothing from A2 (its rows need 0 MHz).
+            d2 = testCase.write_plan("p2", ["A1"; "A2"; "N1"; "B1"; "C1"], [2850; 2890; 2910; 2800; 2950], zeros(5, 1), strings(5, 1));
+            writetable([E; {"A1", "A2", 40}], fullfile(d2, "edges_p2.csv"));
+            testCase.verifyEqual(check_workbook_against_plan_rev1([], testCase.rows(), testCase.gmf, d2).separations, 4);
             M = table("A1", "N1", 1, VariableNames=["a", "b", "soft_mhz"]);
             writetable(M, fullfile(d, "margin_p1.csv"));
             T = testCase.rows();

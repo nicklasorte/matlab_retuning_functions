@@ -32,11 +32,14 @@ arguments
     opts.page_header (1, 1) string = ""
 end
 names = ["Link budget", sheets];
-if numel(sheets) ~= numel(run_dirs) || any(strlength(names) == 0 | strlength(names) > 31) || numel(unique(lower(names))) ~= numel(names) ...
-        || any(contains(names, ["\", "/", "?", "*", "[", "]", ":"]))
-    error("retune:workbook", "Give one plan folder per sheet, and sheet names of 1 to 31 characters, all different, without \\ / ? * [ ] :.");
+if numel(sheets) ~= numel(run_dirs)
+    error("retune:workbook", "Give one plan folder per sheet.");
 end
-grp = group_names(gmf, opts.groups);
+msg = sheet_name_problem_rev1(app, names);
+if msg ~= ""
+    error("retune:workbook", "%s", msg);
+end
+grp = workbook_group_names_rev1(app, gmf, opts.groups);
 id = string(gmf.gmf_serial);
 [~, a] = ismember(T.tx_serial, id);
 [~, b] = ismember(T.rx_serial, id);
@@ -84,10 +87,7 @@ for k = 1:numel(sheets)
     [w{k + 1}, d{k + 1}] = write_sheet(C, tmp, names(k + 1));
 end
 format_workbook_rev1(app, tmp, w, d, page_header=opts.page_header);
-[ok, msg] = movefile(tmp, file, "f");
-if ~ok
-    error("retune:workbook", "Can't write %s (open in Excel?): %s", file, msg);
-end
+replace_file_rev1(app, tmp, file);
 
     function c = side(who, r, type)
         % Record, location and frequency today of the records r.
@@ -108,21 +108,4 @@ end
 
 function delete_if_there(f)
 if isfile(f), delete(f); end
-end
-
-function g = group_names(gmf, rules)
-g = strings(height(gmf), 1);
-f = string(gmf.family);
-a = string(gmf.agency);
-for k = size(rules, 1):-1:1     % last to first, so the first match wins
-    r = split(rules(k, 1), "/");
-    if numel(r) ~= 2
-        error("retune:workbook", "A group rule must be family/agency (got %s).", rules(k, 1));
-    end
-    g(f == r(1) & (a == r(2) | r(2) == "*")) = rules(k, 2);
-end
-if any(g == "")
-    k = find(g == "", 1);
-    error("retune:workbook", "%d records match no group rule (first: %s/%s).", nnz(g == ""), f(k), a(k));
-end
 end

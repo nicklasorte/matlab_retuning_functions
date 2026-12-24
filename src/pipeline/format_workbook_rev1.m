@@ -23,8 +23,8 @@ arguments
     decimals cell
     opts.page_header (1, 1) string = ""
 end
-if strlength(opts.page_header) > 250
-    error("retune:workbook", "The page header is longer than the 250 characters Excel has room for.");
+if strlength(opts.page_header) + count(opts.page_header, "&") > 250      % each & is written twice
+    error("retune:workbook", "The page header is longer than the 250 characters Excel has room for (each & counts twice).");
 end
 d = string(tempname);
 mkdir(d);
@@ -33,7 +33,7 @@ unzip(file, fullfile(d, "x"));
 root = fullfile(d, "x");
 wb = fileread(fullfile(root, "xl", "workbook.xml"));
 rl = fileread(fullfile(root, "xl", "_rels", "workbook.xml.rels"));
-rid = string(regexp(wb, '<sheet [^>]*r:id="([^"]+)"', "tokens"));
+rid = string(regexp(wb, '<sheet (?:[^">]|"[^"]*")*?r:id="([^"]+)"', "tokens"));
 if numel(rid) ~= numel(widths) || numel(rid) ~= numel(decimals)
     error("retune:workbook", "%s has %d sheets; widths has %d and decimals %d.", file, numel(rid), numel(widths), numel(decimals));
 end
