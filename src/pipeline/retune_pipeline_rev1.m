@@ -251,8 +251,13 @@ if ~isempty(ps.workbook_plans)     % stop now, not after the plan
     [Tsc, Tca] = deal(table());
     if scen_csv ~= "", Tsc = read_ga_settings_like(scen_csv); end
     if cases_csv ~= "", Tca = read_ga_settings_like(cases_csv); end
-    check_workbook_settings_rev1([], ps, read_ga_settings_like(cpsat_csv), Tsc, Tca);
+    check_workbook_settings_rev1([], ps, read_ga_settings_like(cpsat_csv), Tsc, Tca, cfg_dir);
 end
+% Step 3 hashes the settings without the workbook_* rows, which only step 4
+% reads: a new page header doesn't solve again and replace a finished plan.
+Tps = read_ga_settings_like(ps_file);
+ps_step3 = fullfile(d0, "pipeline_settings_step3_rev1.csv");
+writetable(Tps(~startsWith(strtrim(Tps.setting), "workbook_"), :), ps_step3);
 % Link budget cases this run computes (Nick, December 17, 2026, 23:07: run
 % them only when asked; stage 2a and 2g share one terrain run).
 need_ids = strings(0, 1);
@@ -365,6 +370,10 @@ else
     states_tag = retune_states_tag_rev1(states);         % "lower48", or the joined codes
     run2 = tag + "_partial_" + states_tag;
     pieces_states = states;
+end
+if ~isempty(ps.workbook_plans)     % stop now, before path loss, if a record has no group name
+    Tg = readtable(clean, TextType="string", Delimiter=",");
+    workbook_group_names_rev1([], Tg(ismember(Tg.state, states), :), ps.workbook_groups);
 end
 
 % ---- 2. Link budget ------------------------------------------------------------
@@ -529,7 +538,7 @@ b_hi = str2double(settings.value(settings.setting == ps.step1_phase + "_to_hi_mh
 if isempty(b_lo) || isempty(b_hi) || isnan(b_lo) || isnan(b_hi)
     error("retune:pipeline", "The GA settings have no band for phase %s.", ps.step1_phase);
 end
-h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_file; pins; ...
+h3 = in_hash(work, [lb; replace(lb, ".csv", "_evaluated.csv"); soft(soft ~= ""); clean; ga_settings; ps_step3; pins; ...
     cpsat_csv(cpsat_csv ~= ""); limits_csv(limits_csv ~= ""); margin_eval(margin_eval ~= ""); code("retune_step3_staged_rev1"); code("retune_step3_unblock_rev1")], ...
     struct(states=states));
 m3 = fullfile(rev_dir, "stage_3_plans.csv");
@@ -647,7 +656,8 @@ if ~isempty(ps.workbook_plans)
     in4 = arrayfun(@(d) plan_outputs(d), vw.run_dirs, UniformOutput=false);
     hw = in_hash(work, [clean; ev; replace(lb, ".csv", "_systems.csv"); split_files(ms, variant); cfg_files; vertcat(in4{:}); pins; ...
         code("retune_workbook_rev1"); code("link_budget_pair_rows_rev1"); code("plan_frequency_rows_rev1"); ...
-        code("check_workbook_against_plan_rev1"); code("write_retune_workbook_rev1"); code("format_workbook_rev1")], vw);
+        code("check_workbook_against_plan_rev1"); code("write_retune_workbook_rev1"); code("format_workbook_rev1"); ...
+        code("workbook_group_names_rev1"); code("sheet_name_problem_rev1"); code("replace_file_rev1")], vw);
     stage(app, work, "4_workbook", hw, d4, opts.force, @() call_plain(@retune_workbook_rev1, vw), wx);
     out.workbook = wx;
 end

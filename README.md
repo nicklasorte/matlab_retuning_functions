@@ -186,7 +186,9 @@ It needs `workbook_groups` (the group names shown), `workbook_margin_mhz`,
 and optionally `workbook_page_header`. Every plan shown must use the
 baseline's separation rule, and a margin plan's link budget case must be at
 `workbook_screen_in_db`; `check_workbook_settings_rev1` stops the run before
-step 1 otherwise. The step stops unless its separations and margin pairs
+step 1 otherwise, and a record with no group name stops it before path loss.
+The `workbook_*` rows aren't part of the step 3 hash, so changing them on a
+finished run writes the workbook again without solving again. The step stops unless its separations and margin pairs
 equal the ones each plan was solved with
 (`check_workbook_against_plan_rev1`). To build a workbook from a finished
 run, call `retune_workbook_rev1`. The workbook holds GMF data: share it only
