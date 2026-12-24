@@ -214,6 +214,18 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
                 strings(1, 0), strings(1, 0), groups=["ATC/*", "Radar"]), "retune:workbook");
         end
 
+        function radars_at_one_place_are_reported(testCase)
+            % D1 is a second radar at C1's coordinates: the plan keeps them
+            % 30 MHz apart in both directions, and the workbook has no row.
+            testCase.gmf = [testCase.gmf; testCase.gmf(5, :)];
+            testCase.gmf.gmf_serial(6) = "D1"; testCase.gmf.site_id(6) = 5; testCase.gmf.location_key(6) = "LD";
+            d = testCase.write_plan("p1", ["A1"; "N1"; "B1"; "C1"; "D1"], [2850; 2910; 2800; 2950; 2980], zeros(5, 1), ["A2"; ""; ""; ""; ""]);
+            E = table(["A1"; "B1"; "B1"; "N1"; "C1"; "D1"], ["B1"; "A1"; "C1"; "C1"; "D1"; "C1"], [30; 40; 100; 5; 30; 30], VariableNames=["tx", "rx", "required_mhz"]);
+            writetable(E, fullfile(d, "edges_p1.csv"));
+            n = check_workbook_against_plan_rev1([], testCase.rows(), testCase.gmf, d);
+            testCase.verifyEqual([n.separations, n.same_place], [4 2]);
+        end
+
         function plan_checks_catch_a_mismatch(testCase)
             % The plan's own separations and margin pairs, by hand: records in
             % the plan are A1, N1, B1, C1.

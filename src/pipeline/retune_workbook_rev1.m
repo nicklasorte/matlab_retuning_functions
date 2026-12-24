@@ -27,7 +27,7 @@ function out = retune_workbook_rev1(app, opts)
 %
 %   out  struct: file, n_pairs, n_margin_pairs (record pairs, either
 %        direction), checks (one per plan: sheet, separations,
-%        margin_pairs)
+%        margin_pairs, same_place)
 %
 %   Errors: retune:workbook.
 %
@@ -74,12 +74,17 @@ otr = fdr_type_pairs_rev1([], load_link_budget_config_rev1([], opts.config_dir))
 
 T = link_budget_pair_rows_rev1(app, gmf, ev, gain, otr, sys, screen_in_db=opts.screen_in_db, ceiling_mhz=opts.ceiling_mhz, ...
     cap_from_mhz=opts.cap_from_mhz, margin_mhz=opts.margin_mhz);
-checks = table(opts.sheets(:), NaN(numel(opts.sheets), 1), NaN(numel(opts.sheets), 1), VariableNames=["sheet", "separations", "margin_pairs"]);
+z = NaN(numel(opts.sheets), 1);
+checks = table(opts.sheets(:), z, z, z, VariableNames=["sheet", "separations", "margin_pairs", "same_place"]);
 if opts.check_plans
     for k = 1:numel(opts.run_dirs)     % one plan per sheet
         n = check_workbook_against_plan_rev1(app, T, gmf, opts.run_dirs(k));
         checks.separations(k) = n.separations;
         checks.margin_pairs(k) = n.margin_pairs;
+        checks.same_place(k) = n.same_place;
+        if n.same_place > 0
+            retune_say_rev1(app, "Workbook: " + n.same_place + " separations of plan " + opts.sheets(k) + " are between radars at the same coordinates; they have no I/N and no row");
+        end
     end
 end
 write_retune_workbook_rev1(app, opts.file, gmf, T, opts.sheets, opts.run_dirs, groups=opts.groups, page_header=opts.page_header);

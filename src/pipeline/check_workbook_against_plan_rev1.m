@@ -9,7 +9,9 @@ function n = check_workbook_against_plan_rev1(app, T, gmf, run_dir)
 %     margin_<run>.csv  (when the run has a margin) the same margin pairs
 %                       and the same separation
 %   n  struct: separations and margin_pairs, the numbers compared
-%      (margin_pairs is NaN with no margin file)
+%      (margin_pairs is NaN with no margin file), and same_place: plan
+%      separations between two radars at the same coordinates, which have
+%      no path loss or I/N and so no workbook row (not compared)
 %
 %   Errors: retune:workbook on any difference.
 %
@@ -32,6 +34,10 @@ if any(a == 0 | b == 0)
     error("retune:workbook", "%s names a record that isn't in the step 1 table.", run);
 end
 E = E(in(E.tx) & in(E.rx) & E.required_mhz > 0 & radar(a) ~= radar(b), :);
+[~, a] = ismember(E.tx, id);
+[~, b] = ismember(E.rx, id);
+here = gmf.lat_deg(a) == gmf.lat_deg(b) & gmf.lon_deg(a) == gmf.lon_deg(b);
+E = E(~here, :);
 H = T(in(T.tx_serial) & in(T.rx_serial) & T.hybrid_mhz > 0, :);
 ke = E.tx + "|" + E.rx;
 kh = H.tx_serial + "|" + H.rx_serial;
@@ -44,7 +50,7 @@ bad = abs(H.hybrid_mhz - E.required_mhz(k)) > 1e-6;
 if any(bad)
     error("retune:workbook", "%d separations differ from plan %s (first: %s).", nnz(bad), run, kh(find(bad, 1)));
 end
-n = struct(separations=numel(kh), margin_pairs=NaN);
+n = struct(separations=numel(kh), margin_pairs=NaN, same_place=nnz(here));
 mf = fullfile(run_dir, "margin_" + run + ".csv");
 if ~isfile(mf)
     return
