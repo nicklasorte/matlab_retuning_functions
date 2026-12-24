@@ -243,6 +243,15 @@ if ps.run_scenarios
     if scen_csv == "" || ps.step3_engine ~= "cpsat"
         error("retune:inputsWorkbook", "run_scenarios needs step3_engine = cpsat and a scenarios sheet.");
     end
+    % Every scenario's settings and cases, now: stage 2s reads them after
+    % path loss.
+    [ids_s, purpose_s] = case_ids(cases_csv);
+    scen_margins = check_scenarios_rev1([], read_ga_settings_like(scen_csv), read_ga_settings_like(cpsat_csv), ids_s, purpose_s, limits_csv ~= "");
+end
+if ~isempty(ps.sep_distance_tx) && ps.sep_distance_margin_mhz > 0
+    if ps.step3_engine ~= "cpsat" || ~ismember(cps.margin_case, case_ids(cases_csv))
+        error("retune:inputsWorkbook", "sep_distance_margin_mhz needs step3_engine = cpsat and a cpsat margin_case that link_budget_cases lists.");
+    end
 end
 if ~isempty(ps.workbook_plans)     % stop now, not after the plan
     if cpsat_csv == ""
@@ -272,11 +281,13 @@ if cases_csv ~= ""
             lb_named = fillmissing(Tsc.lb_case, "constant", "");
         end
     end
-    m_case = "";
-    if ps.step3_engine == "cpsat" && (cps.margin_mhz > 0 || scenarios_use_margin(scen_csv, ps.run_scenarios))
-        m_case = cps.margin_case;
+    if ps.run_scenarios
+        lb_named = [lb_named; scen_margins];
     end
-    need_ids = needed_case_ids_rev1([], ps.run_cases, all_ids, lb_named, m_case);
+    if ps.step3_engine == "cpsat" && (cps.margin_mhz > 0 || (~isempty(ps.sep_distance_tx) && ps.sep_distance_margin_mhz > 0))
+        lb_named = [lb_named; cps.margin_case];      % the baseline's margin, or stage 2h's margin pairs
+    end
+    need_ids = needed_case_ids_rev1([], ps.run_cases, all_ids, lb_named, "");
     Tcases = read_ga_settings_like(cases_csv);
     all_rels = unique(str2double(Tcases.itm_reliability_pct))';
     if ~isempty(need_ids)
@@ -903,18 +914,4 @@ if ~isfolder(f)
 end
 s = dir(f);
 f = s(1).folder;
-end
-
-function tf = scenarios_use_margin(scen_csv, run_scenarios)
-% True when a scenario row sets margin_mhz above 0 (it then needs the
-% margin case).
-tf = false;
-if ~run_scenarios || scen_csv == ""
-    return
-end
-T = read_ga_settings_like(scen_csv);
-if ismember("margin_mhz", string(T.Properties.VariableNames))
-    m = str2double(T.margin_mhz);
-    tf = any(m > 0);
-end
 end

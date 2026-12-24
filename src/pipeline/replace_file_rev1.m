@@ -17,7 +17,7 @@ arguments
 end
 part = fullfile(fileparts(file), "part_" + string(java.util.UUID.randomUUID) + ".tmp");
 c = onCleanup(@() delete_if_there(part));
-[ok, msg] = copyfile(src, part, "f");
+[ok, msg] = copyfile(src, part);          % no force: it would write into a read-only folder
 if ok && dir(part).bytes ~= dir(src).bytes
     ok = false; msg = "the copy is incomplete";
 end

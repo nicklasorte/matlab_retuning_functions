@@ -23,8 +23,8 @@ function check_workbook_settings_rev1(app, ps, base, scen, cases, config_dir)
 %     (release_first), so a record is either in the plan or released
 %   - Excel takes the sheet names, and each group rule is family/agency
 %
-%   The CP-SAT settings are read by read_cpsat_settings_rev1, as the solver
-%   reads them. The pipeline checks the group names after step 1, when it
+%   The CP-SAT settings are read as the solver reads them
+%   (scenario_settings_rev1). The pipeline checks the group names after step 1, when it
 %   has the records (workbook_group_names_rev1).
 %
 %   Errors: retune:inputsWorkbook.
@@ -39,13 +39,10 @@ arguments
     config_dir (1, 1) string
 end
 if isempty(ps.workbook_plans), return, end
-base = base(:, ["setting", "value"]);        % a real sheet also has unit and source columns
-base.setting = strtrim(base.setting);
-base.value = strtrim(fillmissing(base.value, "constant", ""));
 if ps.step3_engine ~= "cpsat" || ps.stop_after_step == 2
     error("retune:inputsWorkbook", "workbook_plans needs every step to run and step3_engine = cpsat.");
 end
-b = read_settings(base, "final");
+b = scenario_settings_rev1(app, base, table(), "final");
 if b.separation ~= "calculated" || b.gmf_cap == "radar_kept"
     error("retune:inputsWorkbook", "workbook_plans needs separation = calculated and gmf_cap record or radar.");
 end
@@ -73,7 +70,7 @@ for p = ps.workbook_plans(:)'
             error("retune:inputsWorkbook", "workbook_plans names %s, which this run doesn't solve (setting run_scenarios, inputs sheet scenarios).", p);
         end
         r = scen(k, :);
-        c = read_settings(overlay(base, r), p);
+        c = scenario_settings_rev1(app, base, r, p);
         for f = ["separation", "calculated_ceiling_mhz", "gmf_cap", "gmf_cap_from_mhz"]
             if ~isequaln(c.(f), b.(f))
                 error("retune:inputsWorkbook", "workbook_plans: scenario %s has its own %s; the workbook shows the baseline's separations.", p, f);
@@ -110,38 +107,11 @@ if str2double(cases.itm_reliability_pct(k)) ~= str2double(run.value(run.setting 
 end
 end
 
-function c = read_settings(T, p)
-% As the solver reads them: same defaults, spellings and checks.
-f = string(tempname) + ".csv";
-done = onCleanup(@() delete(f));
-writetable(T(:, ["setting", "value"]), f);
-try
-    c = read_cpsat_settings_rev1([], f);
-catch e
-    error("retune:inputsWorkbook", "workbook_plans: the CP-SAT settings of plan %s don't work: %s", p, e.message);
-end
-end
-
 function T = as_text(f)
 o = detectImportOptions(f, Delimiter=",", VariableNamingRule="preserve");
 o.VariableNamesLine = 1;
 o.DataLines = [2 Inf];
 T = readtable(f, setvartype(o, "string"));
-end
-
-function T = overlay(T, r)
-% The scenario row's CP-SAT settings over the base sheet's; blanks keep it.
-own = ["scenario", "group", "label", "source", "lb_case", "ceiling_mhz", "add_mhz", "looser"];     % retune_scenarios_rev1's columns
-for f = setdiff(string(r.Properties.VariableNames), own)
-    v = cell_text(r, f);
-    if v == "", continue, end
-    k = T.setting == f;
-    if any(k)
-        T.value(k) = v;
-    else
-        T = [T; table(f, v, VariableNames=["setting", "value"])]; %#ok<AGROW> a few rows
-    end
-end
 end
 
 function v = cell_text(r, f)

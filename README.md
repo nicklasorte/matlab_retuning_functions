@@ -100,6 +100,10 @@ scenario runs first, and the tighter one reuses it in two ways
   first stage can be nested: the second stage depends on the first stage's
   plan.
 
+Every scenario's settings, and the link budget case its margin or `lb_case`
+needs, are checked before step 1 (`check_scenarios_rev1`), not after path
+loss. A scenario's own `margin_case` is run too.
+
 A scenario with no plan (proven infeasible, implied infeasible, or none in
 the time limit) is a result in the summary, not a failure
 (`scenario_status_rev1`).

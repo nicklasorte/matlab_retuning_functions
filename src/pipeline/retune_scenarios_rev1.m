@@ -117,15 +117,15 @@ if ~isempty(opts.ids)
             end
             seen(end + 1) = lz; %#ok<AGROW> short chain
             lz = SC.looser(SC.scenario == lz);
-        end    % a name not in the sheet stays; order_by_looser reports it
+        end    % a name not in the sheet stays; order_by_looser_rev1 reports it
         SC.looser(k) = lz;
     end
     SC = SC(keep, :);
 end
-SC = order_by_looser(SC);
+SC = order_by_looser_rev1(app, SC);
 base = read_text_table(opts.cpsat_file);
 base.setting = strtrim(base.setting);
-known = [base.setting; known_optional_settings()];
+known = [base.setting; cpsat_optional_settings_rev1(app)];
 over = setdiff(v, reserved, "stable");
 bad = setdiff(over, known);
 if ~isempty(bad)
@@ -284,7 +284,7 @@ end
 S = vertcat(rows{:});
 summary_file = fullfile(opts.out_root, "scenarios_summary.csv");
 writetable(S, summary_file);
-say(app, "Scenarios: " + n + " solved or kept, " + numel(failed) + " stopped; summary " + summary_file);
+say(app, "Scenarios: " + (n - numel(failed)) + " solved or kept, " + numel(failed) + " stopped; summary " + summary_file);
 if ~isempty(failed)
     error("retune:scenarios", "%d scenarios stopped (summary %s): %s", numel(failed), summary_file, strjoin(failed, ", "));
 end
@@ -315,7 +315,7 @@ if run_dir ~= ""
         vals.core_cleared = nnz(core & ~left); vals.core_total = nnz(core);
         vals.core_left = strjoin(P.radar_id(left), "; ");
         vals.records_moved = nnz(mv);
-        vals.nexrad_mean_mhz = mean(fin(nex)); vals.nexrad_max_mhz = max(fin(nex));
+        vals.nexrad_mean_mhz = mean(fin(nex)); vals.nexrad_max_mhz = max([fin(nex); NaN]);    % NaN with no NEXRAD in the run
         vals.nexrad_above = nnz(nex & fin > top);
         atc_below = arrayfun(@(t) nnz(atc & fin < t), thr);    % every ATC below the edge (red team RT-03)
     end
@@ -376,13 +376,6 @@ else
 end
 end
 
-function k = known_optional_settings()
-% CP-SAT settings a scenario may set that the baseline sheet may lack.
-k = ["gmf_cap"; "baseline"; "margin_mhz"; "margin_case"; "margin_w"; "margin_rank"; "no_working_separation_mhz"
-    "nc_clear_ref_mhz"; "nc_nexrad_band_mhz"; "nc_nexrad_soft_top_mhz"; "nc_guard_thresholds_mhz"; "nc_floor_mhz"
-    "nc_keep_at_or_below_mhz"; "nc_stage_b_mode"; "separation"; "calculated_ceiling_mhz"; "gmf_cap_from_mhz"; "hybrid"; "two_freq_agencies"
-    "channel_limits"; "limits_floor_mhz"; "nexrad_fixed"; "first_goal"];
-end
 
 function T = read_text_table(f)
 % Every column as text, header on line 1.
@@ -401,35 +394,4 @@ end
 
 function say(app, msg)
 retune_say_rev1(app, msg);
-end
-
-function SC = order_by_looser(SC)
-% Each scenario after its looser neighbor; otherwise the sheet order.
-% Built-ins: digraph and toposort considered; a stable loop keeps the sheet
-% order where the graph allows it.
-names = SC.scenario;
-bad = SC.looser ~= "" & ~ismember(SC.looser, names);
-if any(bad)
-    error("retune:scenarios", "looser names a scenario not in the sheet: %s", strjoin(SC.looser(bad), ", "));
-end
-if any(SC.looser == names)
-    error("retune:scenarios", "A scenario can't be its own looser neighbor.");
-end
-placed = false(height(SC), 1);
-order = zeros(0, 1);
-while ~all(placed)
-    progress = false;
-    for k = find(~placed)'
-        if SC.looser(k) == "" || placed(names == SC.looser(k))
-            order(end + 1) = k; %#ok<AGROW>
-            placed(k) = true;
-            progress = true;
-            break
-        end
-    end
-    if ~progress
-        error("retune:scenarios", "The looser neighbors form a cycle: %s", strjoin(names(~placed), ", "));
-    end
-end
-SC = SC(order, :);
 end
