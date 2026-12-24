@@ -52,8 +52,8 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             wx = typ(tx(ok)) == "WX" | typ(rx(ok)) == "WX";
             m = repmat("synchronized rotation, made up", n, 1); m(wx) = "independent rotation";
             p = repmat(99.99, n, 1); p(wx) = 99;
-            testCase.gain = table(tx(ok), rx(ok), 100 + (1:n)', pl(ok), repmat(30, n, 1), p, m, ...
-                VariableNames=["tx_serial", "rx_serial", "distance_km", "pathloss_db", "mag_dbi", "pct", "mac_method"]);
+            testCase.gain = table(tx(ok), rx(ok), 100 + (1:n)', pl(ok), repmat(30, n, 1), p, m, (1:n)' / 10, -(1:n)' / 100, ...
+                VariableNames=["tx_serial", "rx_serial", "distance_km", "pathloss_db", "mag_dbi", "pct", "mac_method", "elev_tx_deg", "elev_rx_deg"]);
             testCase.otr = table(["ASR"; "ASR"; "WX"; "WX"], ["ASR"; "WX"; "ASR"; "WX"], [3; 4; 2; 1], VariableNames=["tx_type", "rx_type", "otr_db"]);
             testCase.sys = table(["ASR"; "WX"], [80; 90], [2; 1], [34; 45], [1; 0.6], [4; 3], [-110; -113], [2; 3], [34; 45], ...
                 VariableNames=["radar_type", "tx_peak_power_dbm", "tx_loss_db", "tx_mainbeam_gain_dbi", "rx_bandwidth_mhz", "rx_noise_figure_db", "rx_noise_dbm", "rx_loss_db", "rx_mainbeam_gain_dbi"]);
@@ -93,6 +93,11 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(testCase.row(T, "N1", "C1").i_n_on_tune_db, 12, AbsTol=1e-9);
             testCase.verifyEqual(testCase.row(T, "A1", "B1").i_n_on_tune_db, 113, AbsTol=1e-9);
             testCase.verifyEmpty(testCase.row(T, "C1", "B1"));
+            % Takeoff angles: row k of the gain table has k/10 and -k/100 deg.
+            % A1>N1 is row 1 and N1>A1 is row 3, whatever the sort order.
+            testCase.verifyEqual([a.elev_tx_deg a.elev_rx_deg], [0.1 -0.01], AbsTol=1e-12);
+            b = testCase.row(T, "N1", "A1");
+            testCase.verifyEqual([b.elev_tx_deg b.elev_rx_deg], [0.3 -0.03], AbsTol=1e-12);
             testCase.verifyEqual([a.tx_peak_power_dbm a.tx_loss_db a.rx_loss_db a.rx_noise_dbm a.otr_db], [80 2 3 -113 4]);
         end
 
@@ -132,7 +137,7 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             T = testCase.rows();
             r = testCase.row(T, "C1", "D1");
             testCase.verifyEqual([height(T), r.calculated_mhz, r.hybrid_mhz, r.with_margin_mhz], [11 30 30 30]);
-            testCase.verifyTrue(all(isnan([r.i_n_on_tune_db, r.pathloss_db, r.mag_dbi])));
+            testCase.verifyTrue(all(isnan([r.i_n_on_tune_db, r.pathloss_db, r.mag_dbi, r.elev_tx_deg, r.elev_rx_deg])));
             testCase.verifyEqual([r.set_by, r.gain_basis], ["Same place", "None: same place"]);
             testCase.verifyEqual(T.tx_serial(end - 1:end), ["C1"; "D1"]);       % after the rows with an I/N
             d = testCase.write_plan("p1", ["A1"; "N1"; "B1"; "C1"; "D1"], [2850; 2910; 2800; 2950; 2980], zeros(5, 1), ["A2"; ""; ""; ""; ""]);
@@ -295,22 +300,22 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(sheetnames(out), ["Link budget"; "Plan 1"; "Plan 2"]);
             R = readtable(out, Sheet="Link budget", TextType="string", VariableNamingRule="preserve");
             testCase.verifyEqual(height(R), 9);
-            % "I/N today", column AH (34), shows 1 decimal: style 4 (header 2,
+            % "I/N today", column AJ (36), shows 1 decimal: style 4 (header 2,
             % then 0, 1, 2 and 4 decimals).
-            testCase.verifyEqual(string(R.Properties.VariableNames{34}), "I/N today (dB)");
+            testCase.verifyEqual(string(R.Properties.VariableNames{36}), "I/N today (dB)");
             u = string(unzip(out, fullfile(f, "u")));
-            testCase.verifySubstring(fileread(u(endsWith(u, "sheet1.xml"))), '<c r="AH2" s="4"');
+            testCase.verifySubstring(fileread(u(endsWith(u, "sheet1.xml"))), '<c r="AJ2" s="4"');
             testCase.verifyEqual(unique(R.("Interferer group"))', ["Civil", "Other", "Weather"]);
             r = R(R.("Interferer GMF serial") == "A1" & R.("Victim GMF serial") == "B1", :);
             testCase.verifyEqual(r.("Hybrid separation (MHz)"), 30);
             testCase.verifyTrue(isnan(r.("Calculated separation (MHz); blank: none works")));
             % Every number column by its header: A1>B1, 80-2+30-100-2-3 = 3 dBm.
             h = ["Interferer frequency today (MHz)", "Victim frequency today (MHz)", "Victim latitude (deg)", "Victim longitude (deg)", "Victim antenna height (m)", ...
-                "Distance (km)", "Transmit peak power (dBm)", "Transmit loss (dB)", "Mutual antenna gain (dBi)", "Path loss (dB)", "Receive loss (dB)", "On-tune rejection (dB)", ...
+                "Distance (km)", "Transmit peak power (dBm)", "Transmit loss (dB)", "Mutual antenna gain (dBi)", "Path loss (dB)", "Transmitter takeoff angle (deg above horizontal)", "Receiver takeoff angle (deg above horizontal)", "Receive loss (dB)", "On-tune rejection (dB)", ...
                 "Interference on one channel (dBm)", "Receiver bandwidth (MHz)", "Receiver noise figure (dB)", "Receiver noise (dBm)", "I/N on one channel (dB)", ...
                 "Separation today (MHz)", "Frequency-dependent rejection today (dB)", "I/N today (dB)", "Calculated separation with the ceiling (MHz)", ...
                 "Hybrid, larger of both directions (MHz)", "Separation with the margin (MHz)"];
-            testCase.verifyEqual(r{1, h}, [2710 2780 42 -102 30 105 80 2 30 100 2 3 3 1 4 -110 113 70 50 66 100 40 40], AbsTol=1e-9);
+            testCase.verifyEqual(r{1, h}, [2710 2780 42 -102 30 105 80 2 30 100 0.5 -0.05 2 3 3 1 4 -110 113 70 50 66 100 40 40], AbsTol=1e-9);
             testCase.verifyEqual(r.("Victim city"), "B & Co");
             P = readtable(out, Sheet="Plan 1", TextType="string", VariableNamingRule="preserve");
             testCase.verifyEqual(P.("New frequency (MHz)"), [2850; NaN; 2910; 2800; 2950]);

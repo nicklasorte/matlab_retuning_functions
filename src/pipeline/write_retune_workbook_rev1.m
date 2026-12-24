@@ -52,6 +52,8 @@ C = [side("Interferer", a, T.tx_type); side("Victim", b, T.rx_type)
     "Mutual antenna gain (dBi)", T.mag_dbi, 11, 1
     "Mutual antenna gain basis", T.gain_basis, 24, NaN
     "Path loss (dB)", T.pathloss_db, 10, 1
+    "Transmitter takeoff angle (deg above horizontal)", T.elev_tx_deg, 13, 2
+    "Receiver takeoff angle (deg above horizontal)", T.elev_rx_deg, 13, 2
     "Receive loss (dB)", T.rx_loss_db, 10, 1
     "On-tune rejection (dB)", T.otr_db, 10, 1
     "Interference on one channel (dBm)", T.interference_dbm, 13, 1

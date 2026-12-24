@@ -17,7 +17,9 @@ function T = link_budget_pair_rows_rev1(app, gmf, ev, gain, otr, sys, opts)
 %         with a calculated separation, or left out by the link budget's
 %         screen, with 0), fdr_current_db, i_n_current_db
 %   gain  tx_serial, rx_serial, distance_km, pathloss_db, mag_dbi, pct,
-%         and optionally mac_method
+%         elev_tx_deg and elev_rx_deg (takeoff angle at each end, degrees
+%         above horizontal, that the gain was read at), and optionally
+%         mac_method
 %   otr   tx_type, rx_type, otr_db (fdr_type_pairs_rev1)
 %   sys   radar_type, tx_peak_power_dbm, tx_loss_db, tx_mainbeam_gain_dbi,
 %         rx_bandwidth_mhz, rx_noise_figure_db, rx_noise_dbm, rx_loss_db,
@@ -36,7 +38,7 @@ function T = link_budget_pair_rows_rev1(app, gmf, ev, gain, otr, sys, opts)
 %
 %   T  tx_serial, rx_serial, tx_type, rx_type, distance_km,
 %      tx_peak_power_dbm, tx_loss_db, mag_dbi, gain_basis, pathloss_db,
-%      rx_loss_db, otr_db, interference_dbm, rx_bandwidth_mhz,
+%      elev_tx_deg, elev_rx_deg, rx_loss_db, otr_db, interference_dbm, rx_bandwidth_mhz,
 %      rx_noise_figure_db, rx_noise_dbm, i_n_on_tune_db, current_mhz,
 %      fdr_current_db, i_n_current_db, calculated_mhz, ceiling_mhz,
 %      hybrid_mhz, set_by, pair_hybrid_mhz (larger of the two directions),
@@ -69,7 +71,7 @@ end
 need(gmf, ["gmf_serial", "site_id", "radar_type", "location_key", "gmf_freq_mhz"], "gmf");
 need(ev, ["tx_serial", "rx_serial", "tx_type", "rx_type", "delta_f_calculated_mhz", "delta_f_current_mhz", "in_db", ...
     "i_n_no_fdr_db", "fdr_current_db", "i_n_current_db"], "evaluated pairs");
-need(gain, ["tx_serial", "rx_serial", "distance_km", "pathloss_db", "mag_dbi", "pct"], "gain table");
+need(gain, ["tx_serial", "rx_serial", "distance_km", "pathloss_db", "mag_dbi", "pct", "elev_tx_deg", "elev_rx_deg"], "gain table");
 ser = string(gmf.gmf_serial);
 [a_ok, a] = ismember(ev.tx_serial, ser);
 [b_ok, b] = ismember(ev.rx_serial, ser);
@@ -90,8 +92,9 @@ n = ~here;
 
 rej = lookup(otr, ["tx_type", "rx_type"], ev(:, ["tx_type", "rx_type"]), "otr_db", "on-tune rejection");
 in = ev.i_n_no_fdr_db - rej;
-g = NaN(height(ev), 4);
-g(n, :) = lookup(gain, ["tx_serial", "rx_serial"], ev(n, ["tx_serial", "rx_serial"]), ["distance_km", "pathloss_db", "mag_dbi", "pct"], "path loss and gain");
+g = NaN(height(ev), 6);
+g(n, :) = lookup(gain, ["tx_serial", "rx_serial"], ev(n, ["tx_serial", "rx_serial"]), ["distance_km", "pathloss_db", "mag_dbi", "pct", "elev_tx_deg", "elev_rx_deg"], ...
+    "path loss, gain or takeoff angle");
 tx = lookup(sys, "radar_type", renamevars(ev(:, "tx_type"), "tx_type", "radar_type"), ["tx_peak_power_dbm", "tx_loss_db", "tx_mainbeam_gain_dbi"], "transmitter values");
 rx = lookup(sys, "radar_type", renamevars(ev(:, "rx_type"), "rx_type", "radar_type"), ...
     ["rx_loss_db", "rx_bandwidth_mhz", "rx_noise_figure_db", "rx_noise_dbm", "rx_mainbeam_gain_dbi"], "receiver values");
@@ -152,10 +155,10 @@ margin = pair_hyb == 0;
 with_margin = pair_hyb;
 with_margin(margin) = opts.margin_mhz;
 
-T = table(ev.tx_serial, ev.rx_serial, ev.tx_type, ev.rx_type, g(:, 1), tx(:, 1), tx(:, 2), g(:, 3), gb, g(:, 2), rx(:, 1), rej, i_dbm, ...
+T = table(ev.tx_serial, ev.rx_serial, ev.tx_type, ev.rx_type, g(:, 1), tx(:, 1), tx(:, 2), g(:, 3), gb, g(:, 2), g(:, 5), g(:, 6), rx(:, 1), rej, i_dbm, ...
     rx(:, 2), rx(:, 3), rx(:, 4), in, ev.delta_f_current_mhz, ev.fdr_current_db, ev.i_n_current_db, calc, ceil_mhz, hyb, set_by, pair_hyb, margin, with_margin, ...
     VariableNames=["tx_serial", "rx_serial", "tx_type", "rx_type", "distance_km", "tx_peak_power_dbm", "tx_loss_db", "mag_dbi", "gain_basis", "pathloss_db", ...
-    "rx_loss_db", "otr_db", "interference_dbm", "rx_bandwidth_mhz", "rx_noise_figure_db", "rx_noise_dbm", "i_n_on_tune_db", "current_mhz", "fdr_current_db", ...
+    "elev_tx_deg", "elev_rx_deg", "rx_loss_db", "otr_db", "interference_dbm", "rx_bandwidth_mhz", "rx_noise_figure_db", "rx_noise_dbm", "i_n_on_tune_db", "current_mhz", "fdr_current_db", ...
     "i_n_current_db", "calculated_mhz", "ceiling_mhz", "hybrid_mhz", "set_by", "pair_hybrid_mhz", "margin", "with_margin_mhz"]);
 T = sortrows(T(in > opts.screen_in_db | here, :), "i_n_on_tune_db", "descend", MissingPlacement="last");
 end
