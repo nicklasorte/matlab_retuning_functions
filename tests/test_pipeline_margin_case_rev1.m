@@ -62,7 +62,8 @@ classdef test_pipeline_margin_case_rev1 < matlab.unittest.TestCase
                 "margin_mhz", "0"; "margin_case", "in_m10"];
             cases = ["case_id,itm_reliability_pct,mac_pct_nexrad_end,in_db,source,purpose"
                 "base,20,99,,made up,criterion"
-                "in_m10,20,99,-10,made up,screen"];
+                "in_m10,20,99,-10,made up,screen"
+                "in_m6,20,99,-6,made up,criterion"];
             scen = ["scenario,group,label,margin_mhz,margin_rank,source"
                 "BASE,Baseline,made up,0,,made up"
                 "BASE_MARGIN,Margin,made up,1,before_floor,made up"];
@@ -99,6 +100,23 @@ classdef test_pipeline_margin_case_rev1 < matlab.unittest.TestCase
             rev = fullfile(testCase.work, "data", "rev1");
             testCase.verifyTrue(isfile(fullfile(rev, "stage_2g_cases.csv")), "stage 2g didn't run; the run stopped with " + why);
             testCase.verifyTrue(isfolder(fullfile(rev, "step2", "cases", "in_m10")), "no in_m10 case folder");
+            testCase.verifyFalse(isfolder(fullfile(rev, "step2", "cases", "in_m6")), "a case no scenario asks for ran");
+        end
+
+        function aScenarioWithItsOwnMarginCaseGetsIt(testCase)
+            % BASE_MARGIN takes the sheet's in_m10; OWN names in_m6. Both run.
+            a = testCase.args; %#ok<NASGU> used inside the evalc text
+            x = testCase.args{find(cellfun(@(v) isequal(v, "inputs_xlsx"), testCase.args)) + 1};
+            S = table(["BASE"; "BASE_MARGIN"; "OWN"], repmat("Margin", 3, 1), repmat("made up", 3, 1), ["0"; "1"; "1"], [""; ""; "in_m6"], ...
+                [""; "before_floor"; "last"], repmat("made up", 3, 1), ...
+                VariableNames=["scenario", "group", "label", "margin_mhz", "margin_case", "margin_rank", "source"]);
+            writetable(S, x, Sheet="scenarios", WriteMode="overwritesheet");
+            evalc("retune_pipeline_rev1([], a{:});");
+            rev = fullfile(testCase.work, "data", "rev1");
+            testCase.verifyTrue(isfolder(fullfile(rev, "step2", "cases", "in_m10")), "no in_m10 case folder");
+            testCase.verifyTrue(isfolder(fullfile(rev, "step2", "cases", "in_m6")), "no in_m6 case folder");
+            R = readtable(fullfile(rev, "step3", "scenarios", "scenarios_summary.csv"), TextType="string", Delimiter=",");
+            testCase.verifyEqual(sort(R.scenario), ["BASE"; "BASE_MARGIN"; "OWN"]);
         end
     end
 end

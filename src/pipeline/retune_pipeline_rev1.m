@@ -272,11 +272,10 @@ if cases_csv ~= ""
             lb_named = fillmissing(Tsc.lb_case, "constant", "");
         end
     end
-    m_case = "";
-    if ps.step3_engine == "cpsat" && (cps.margin_mhz > 0 || scenarios_use_margin(scen_csv, ps.run_scenarios))
-        m_case = cps.margin_case;
+    if ps.step3_engine == "cpsat"
+        lb_named = [lb_named; margin_cases(scen_csv, ps.run_scenarios, cps)];
     end
-    need_ids = needed_case_ids_rev1([], ps.run_cases, all_ids, lb_named, m_case);
+    need_ids = needed_case_ids_rev1([], ps.run_cases, all_ids, lb_named, "");
     Tcases = read_ga_settings_like(cases_csv);
     all_rels = unique(str2double(Tcases.itm_reliability_pct))';
     if ~isempty(need_ids)
@@ -905,16 +904,26 @@ s = dir(f);
 f = s(1).folder;
 end
 
-function tf = scenarios_use_margin(scen_csv, run_scenarios)
-% True when a scenario row sets margin_mhz above 0 (it then needs the
-% margin case).
-tf = false;
+function ids = margin_cases(scen_csv, run_scenarios, cps)
+% Margin cases the run needs: the CP-SAT sheet's when it has a margin, and
+% each scenario's own (a blank margin_mhz or margin_case is the sheet's).
+ids = strings(0, 1);
+if cps.margin_mhz > 0
+    ids = cps.margin_case;
+end
 if ~run_scenarios || scen_csv == ""
     return
 end
 T = read_ga_settings_like(scen_csv);
+m = repmat(cps.margin_mhz, height(T), 1);
+c = repmat(cps.margin_case, height(T), 1);
 if ismember("margin_mhz", string(T.Properties.VariableNames))
-    m = str2double(T.margin_mhz);
-    tf = any(m > 0);
+    v = str2double(T.margin_mhz);
+    m(~isnan(v)) = v(~isnan(v));
 end
+if ismember("margin_case", string(T.Properties.VariableNames))
+    v = strtrim(fillmissing(T.margin_case, "constant", ""));
+    c(v ~= "") = v(v ~= "");
+end
+ids = unique([ids; c(m > 0)]);
 end
