@@ -178,7 +178,8 @@ the summary:
 
 - `Link budget`: one row per transmitter and receiver record above
   `workbook_screen_in_db` I/N on one channel, with both locations and
-  frequencies, every link budget term, and the calculated, ceiling, hybrid
+  frequencies, every link budget term, the takeoff angle at each end
+  (degrees above horizontal), and the calculated, ceiling, hybrid
   and margin separations. The hybrid separation is the one the plan was
   solved with (`gmf_cap`, `gmf_cap_from_mhz`). Two radars at one place have
   a separation but no I/N; their rows are last.
