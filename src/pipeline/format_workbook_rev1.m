@@ -23,10 +23,13 @@ arguments
     decimals cell
     opts.page_header (1, 1) string = ""
 end
+if strlength(opts.page_header) > 250
+    error("retune:workbook", "The page header is longer than the 250 characters Excel has room for.");
+end
 d = string(tempname);
 mkdir(d);
 c = onCleanup(@() rmdir(d, "s"));
-u = string(unzip(file, fullfile(d, "x")));
+unzip(file, fullfile(d, "x"));
 root = fullfile(d, "x");
 wb = fileread(fullfile(root, "xl", "workbook.xml"));
 rl = fileread(fullfile(root, "xl", "_rels", "workbook.xml.rels"));
@@ -79,6 +82,7 @@ for s = 1:numel(rid)       % one file per sheet
     x = string(head) + body;
     x = put(x, '<sheetView workbookViewId="0"/>', "<sheetView workbookViewId=""0""><pane ySplit=""1"" topLeftCell=""A2"" activePane=""bottomLeft"" state=""frozen""/></sheetView>");
     w = compose("<col min=""%d"" max=""%d"" width=""%g"" customWidth=""1""/>", [1:numel(widths{s}); 1:numel(widths{s}); widths{s}(:)']');
+    x = regexprep(x, "<cols>.*?</cols>", "", "once");        % writetable's own widths; Excel takes one block
     x = put(x, '<sheetData>', "<cols>" + join(w, "") + "</cols><sheetData>");
     x = put(x, '<row r="1">', '<row r="1" ht="62" customHeight="1">');
     tail = "</sheetData><autoFilter ref=""A1:" + ref{1} + ref{2} + """/><pageMargins left=""0.5"" right=""0.5"" top=""0.75"" bottom=""0.75"" header=""0.3"" footer=""0.3""/><pageSetup orientation=""landscape""/>";
@@ -89,7 +93,8 @@ for s = 1:numel(rid)       % one file per sheet
     write_text(p, put(x, '</sheetData>', tail));
 end
 z = fullfile(d, "out.zip");
-zip(z, cellstr(extractAfter(u, strlength(root) + 1)), root);
+top = string({dir(root).name});
+zip(z, cellstr(top(~ismember(top, [".", ".."]))), root);      % folders are zipped whole
 movefile(z, file, "f");
 end
 

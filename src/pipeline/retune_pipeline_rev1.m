@@ -245,16 +245,13 @@ if ps.run_scenarios
     end
 end
 if ~isempty(ps.workbook_plans)     % stop now, not after the plan
-    if ps.step3_engine ~= "cpsat" || cps.separation ~= "calculated" || cps.gmf_cap == "radar_kept" || ps.stop_after_step == 2
-        error("retune:inputsWorkbook", "workbook_plans needs every step to run, step3_engine = cpsat, separation = calculated, and gmf_cap record or radar.");
+    if cpsat_csv == ""
+        error("retune:inputsWorkbook", "workbook_plans needs step3_engine = cpsat and a cpsat_settings sheet.");
     end
-    named = ps.workbook_plans(ps.workbook_plans ~= "final");
-    listed = strings(0, 1);
-    if ps.run_scenarios, listed = strtrim(read_ga_settings_like(scen_csv).scenario); end
-    if ~all(ismember(named, listed))
-        error("retune:inputsWorkbook", "workbook_plans names %s, which this run doesn't solve (setting run_scenarios, inputs sheet scenarios).", ...
-            strjoin(setdiff(named, listed), ", "));
-    end
+    [Tsc, Tca] = deal(table());
+    if scen_csv ~= "", Tsc = read_ga_settings_like(scen_csv); end
+    if cases_csv ~= "", Tca = read_ga_settings_like(cases_csv); end
+    check_workbook_settings_rev1([], ps, read_ga_settings_like(cpsat_csv), Tsc, Tca);
 end
 % Link budget cases this run computes (Nick, December 17, 2026, 23:07: run
 % them only when asked; stage 2a and 2g share one terrain run).
@@ -626,8 +623,16 @@ axis_mhz = [min(axis_mhz(1), 10 * floor(min(f_all) / 10)), max(axis_mhz(2), 10 *
 hs = plot_plan_histogram_rev1([], out.plan_step1_csv, out.plan_step2_csv, hist_png, axis_mhz=axis_mhz, ...
     split_mhz=band(ps.step1_phase, "from_hi_mhz"), title="Rev " + opts.rev + ", " + states_tag + ": frequency assignments after the plan");
 out.histogram_png = hist_png;
+retune_say_rev1(app, "Plan histogram: " + rel(hist_png) + " (" + hs.n_stayed_low + " stayed below 2800 MHz, " + ...
+    hs.n_stayed_high + " at or above 2800 MHz didn't move, " + hs.n_moved + " moved)");
+[~, gname, gext] = fileparts(opts.gmf_xlsx);
+[~, iname, iext] = fileparts(opts.inputs_xlsx);
+writelines(["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; GMF " + gname + gext + "; inputs " + iname + iext + ...
+    "; pipeline code " + extractBefore(env.code_commit + "       ", 8); "final plan: " + final; out.summary], ...
+    fullfile(rev_dir, "pipeline_summary.txt"));
 % Step 4: Excel workbook of the link budget pairs and the plans'
-% frequencies (setting workbook_plans).
+% frequencies (setting workbook_plans). After the summary, so a workbook
+% that can't be written doesn't hide a finished plan.
 if ~isempty(ps.workbook_plans)
     d4 = fullfile(rev_dir, "workbook");
     if ~isfolder(d4), mkdir(d4); end
@@ -638,7 +643,7 @@ if ~isempty(ps.workbook_plans)
     end
     vw = struct(file=wx, gmf_file=clean, lb_file=lb, gain_file=ms, config_dir=cfg_dir, sheets=ps.workbook_sheets', ...
         run_dirs=workbook_run_dirs(ps.workbook_plans, fd, d3), groups=ps.workbook_groups, screen_in_db=ps.workbook_screen_in_db, ...
-        ceiling_mhz=cps.calculated_ceiling_mhz, cap_from_mhz=cap_from, margin_mhz=ps.workbook_margin_mhz, page_header=ps.workbook_page_header);
+        ceiling_mhz=cps.calculated_ceiling_mhz, cap_from_mhz=cap_from, margin_mhz=ps.workbook_margin_mhz, states=states, page_header=ps.workbook_page_header);
     in4 = arrayfun(@(d) plan_outputs(d), vw.run_dirs, UniformOutput=false);
     hw = in_hash(work, [clean; ev; replace(lb, ".csv", "_systems.csv"); split_files(ms, variant); cfg_files; vertcat(in4{:}); pins; ...
         code("retune_workbook_rev1"); code("link_budget_pair_rows_rev1"); code("plan_frequency_rows_rev1"); ...
@@ -646,13 +651,6 @@ if ~isempty(ps.workbook_plans)
     stage(app, work, "4_workbook", hw, d4, opts.force, @() call_plain(@retune_workbook_rev1, vw), wx);
     out.workbook = wx;
 end
-retune_say_rev1(app, "Plan histogram: " + rel(hist_png) + " (" + hs.n_stayed_low + " stayed below 2800 MHz, " + ...
-    hs.n_stayed_high + " at or above 2800 MHz didn't move, " + hs.n_moved + " moved)");
-[~, gname, gext] = fileparts(opts.gmf_xlsx);
-[~, iname, iext] = fileparts(opts.inputs_xlsx);
-writelines(["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; GMF " + gname + gext + "; inputs " + iname + iext + ...
-    "; pipeline code " + extractBefore(env.code_commit + "       ", 8); "final plan: " + final; out.summary], ...
-    fullfile(rev_dir, "pipeline_summary.txt"));
 retune_say_rev1(app, "Done in " + took(toc(t_total)) + ". Final plan: " + rel(fd));
 end
 
@@ -660,10 +658,12 @@ end
 
 function d = workbook_run_dirs(plans, final_dir, d3)
 % Step 3 run folder of each workbook plan: the final plan, or a scenario
-% that has a plan.
+% that has a plan. scenarios_summary.csv records the folder as it was when
+% the scenario ran; in a rev folder that has moved, the run is in
+% step3/scenarios/<scenario> under its own name.
 d = strings(1, numel(plans));
 f = fullfile(d3, "scenarios", "scenarios_summary.csv");
-S = table(strings(0, 1), strings(0, 1), VariableNames=["scenario", "run_dir"]);
+S = table(strings(0, 1), strings(0, 1), strings(0, 1), VariableNames=["scenario", "run_dir", "status"]);
 if any(plans ~= "final") && isfile(f)
     S = read_ga_settings_like(f);
 end
@@ -673,10 +673,15 @@ for k = 1:numel(plans)      % a few plans
         continue
     end
     i = find(S.scenario == plans(k));
-    if numel(i) ~= 1 || ismissing(S.run_dir(i)) || S.run_dir(i) == ""
-        error("retune:pipeline", "workbook_plans names %s, but this run has no plan for that scenario (setting run_scenarios, inputs sheet scenarios).", plans(k));
+    if ~isscalar(i)
+        error("retune:pipeline", "workbook_plans names %s, but scenarios_summary.csv doesn't list it once.", plans(k));
     end
-    d(k) = S.run_dir(i);
+    r = fillmissing(S.run_dir(i), "constant", "");
+    name = split(replace(r, "\", "/"), "/");
+    d(k) = fullfile(d3, "scenarios", plans(k), name(end));
+    if name(end) == "" || ~isfile(fullfile(d(k), "plan_" + name(end) + ".csv"))
+        error("retune:pipeline", "workbook_plans names %s, but that scenario has no plan (status: %s).", plans(k), fillmissing(S.status(i), "constant", "none"));
+    end
 end
 end
 

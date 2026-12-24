@@ -102,6 +102,8 @@ function s = retune_pipeline_settings_rev1(app, file)
 %                             required too:
 %     workbook_screen_in_db   only pairs above this I/N on one channel get
 %                             a row; with a margin plan, the margin's I/N
+%                             (check_workbook_settings_rev1 checks the
+%                             workbook_* rows together with the plans)
 %     workbook_margin_mhz     separation shown for a margin pair, at least 0
 %     workbook_groups         "family/agency=group name" items, first match
 %                             wins, "*" for any agency (s.workbook_groups)

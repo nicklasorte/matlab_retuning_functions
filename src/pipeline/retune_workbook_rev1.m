@@ -8,7 +8,7 @@ function out = retune_workbook_rev1(app, opts)
 %   "Link budget" and one sheet per plan. No propagation and no solver
 %   runs.
 %
-%   Name-value options (all required except the last two):
+%   Name-value options (all required except the last three):
 %     file          workbook to write (.xlsx); replaced if it exists
 %     gmf_file      step 1 table
 %     lb_file       link budget CSV; its _evaluated.csv (or .csv.gz) and
@@ -22,12 +22,13 @@ function out = retune_workbook_rev1(app, opts)
 %     screen_in_db  only pairs above this I/N on one channel get a row
 %     ceiling_mhz, cap_from_mhz, margin_mhz   the plans' separation rule
 %                   (link_budget_pair_rows_rev1)
+%     states        only these states (as step 3 took them; empty: all)
 %     check_plans   false skips the check against the plans (true)
 %     page_header   text at the top of every printed page ("")
 %
 %   out  struct: file, n_pairs, n_margin_pairs (record pairs, either
 %        direction), checks (one per plan: sheet, separations,
-%        margin_pairs, same_place)
+%        margin_pairs)
 %
 %   Errors: retune:workbook.
 %
@@ -46,6 +47,7 @@ arguments
     opts.ceiling_mhz (1, 1) double
     opts.cap_from_mhz (1, 1) double
     opts.margin_mhz (1, 1) double
+    opts.states (1, :) string = string.empty(1, 0)
     opts.check_plans (1, 1) logical = true
     opts.page_header (1, 1) string = ""
 end
@@ -64,6 +66,9 @@ gmf = read_cols(opts.gmf_file, ["gmf_serial", "radar_type", "location_key", "fam
     ["site_id", "lat_deg", "lon_deg", "ant_height_m", "gmf_freq_mhz"]);
 ev = read_cols(ev_file, ["tx_serial", "rx_serial", "tx_type", "rx_type"], ["delta_f_calculated_mhz", "delta_f_current_mhz", ...
     "in_db", "i_n_no_fdr_db", "fdr_current_db", "i_n_current_db"]);
+if ~isempty(opts.states)
+    gmf = gmf(ismember(gmf.state, opts.states), :);
+end
 sys = read_cols(base + "_systems.csv", "radar_type", ["tx_peak_power_dbm", "tx_loss_db", "tx_mainbeam_gain_dbi", ...
     "rx_bandwidth_mhz", "rx_noise_figure_db", "rx_noise_dbm", "rx_loss_db", "rx_mainbeam_gain_dbi"]);
 if ~isfile(opts.gain_file)
@@ -75,16 +80,12 @@ otr = fdr_type_pairs_rev1([], load_link_budget_config_rev1([], opts.config_dir))
 T = link_budget_pair_rows_rev1(app, gmf, ev, gain, otr, sys, screen_in_db=opts.screen_in_db, ceiling_mhz=opts.ceiling_mhz, ...
     cap_from_mhz=opts.cap_from_mhz, margin_mhz=opts.margin_mhz);
 z = NaN(numel(opts.sheets), 1);
-checks = table(opts.sheets(:), z, z, z, VariableNames=["sheet", "separations", "margin_pairs", "same_place"]);
+checks = table(opts.sheets(:), z, z, VariableNames=["sheet", "separations", "margin_pairs"]);
 if opts.check_plans
     for k = 1:numel(opts.run_dirs)     % one plan per sheet
         n = check_workbook_against_plan_rev1(app, T, gmf, opts.run_dirs(k));
         checks.separations(k) = n.separations;
         checks.margin_pairs(k) = n.margin_pairs;
-        checks.same_place(k) = n.same_place;
-        if n.same_place > 0
-            retune_say_rev1(app, "Workbook: " + n.same_place + " separations of plan " + opts.sheets(k) + " are between radars at the same coordinates; they have no I/N and no row");
-        end
     end
 end
 write_retune_workbook_rev1(app, opts.file, gmf, T, opts.sheets, opts.run_dirs, groups=opts.groups, page_header=opts.page_header);

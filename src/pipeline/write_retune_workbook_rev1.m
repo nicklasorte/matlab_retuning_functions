@@ -15,7 +15,7 @@ function write_retune_workbook_rev1(app, file, gmf, T, sheets, run_dirs, opts)
 %   groups  n x 2 string: "family/agency" ("*" for any agency) and the
 %           group name shown; the first match wins
 %   Option page_header: text at the top of every printed page.
-%   An existing file is replaced.
+%   An existing file is replaced only when the new one is complete.
 %
 %   Errors: retune:workbook (a record with no group, a sheet name that
 %   Excel doesn't take or that repeats).
@@ -59,27 +59,35 @@ C = [side("Interferer", a, T.tx_type); side("Victim", b, T.rx_type)
     "Separation today (MHz)", T.current_mhz, 11, 1
     "Frequency-dependent rejection today (dB)", T.fdr_current_db, 14, 1
     "I/N today (dB)", T.i_n_current_db, 10, 1
-    "Calculated separation (MHz)", T.calculated_mhz, 12, 0
+    "Calculated separation (MHz); blank: none works", T.calculated_mhz, 14, 0
     "Calculated separation with the ceiling (MHz)", T.ceiling_mhz, 14, 0
     "Hybrid separation (MHz)", T.hybrid_mhz, 11, 1
     "Hybrid set by", T.set_by, 19, NaN
     "Hybrid, larger of both directions (MHz)", T.pair_hybrid_mhz, 14, 1
     "Margin pair", yn(1 + T.margin), 9, NaN
     "Separation with the margin (MHz)", T.with_margin_mhz, 13, 1}];
-if isfile(file), delete(file); end
+F = cell(1, numel(sheets));
+for k = 1:numel(sheets)    % one plan per sheet; read them all before writing
+    F{k} = plan_frequency_rows_rev1(app, gmf, run_dirs(k));
+end
+tmp = string(tempname) + ".xlsx";
+c = onCleanup(@() delete_if_there(tmp));
 w = cell(1, numel(names));
 d = cell(1, numel(names));
-[w{1}, d{1}] = write_sheet(C, file, names(1));
-for k = 1:numel(sheets)    % one plan per sheet
-    F = plan_frequency_rows_rev1(app, gmf, run_dirs(k));
+[w{1}, d{1}] = write_sheet(C, tmp, names(1));
+for k = 1:numel(sheets)
     C = [side("", (1:height(gmf))', string(gmf.radar_type))
-        {"New frequency (MHz)", F.new_freq_mhz, 12, 1
-        "Change (MHz)", F.change_mhz, 10, 1
-        "Status", F.status, 11, NaN
-        "Switch wave", F.switch_wave, 9, 0}];
-    [w{k + 1}, d{k + 1}] = write_sheet(C, file, names(k + 1));
+        {"New frequency (MHz)", F{k}.new_freq_mhz, 12, 1
+        "Change (MHz)", F{k}.change_mhz, 10, 1
+        "Status", F{k}.status, 11, NaN
+        "Switch wave", F{k}.switch_wave, 9, 0}];
+    [w{k + 1}, d{k + 1}] = write_sheet(C, tmp, names(k + 1));
 end
-format_workbook_rev1(app, file, w, d, page_header=opts.page_header);
+format_workbook_rev1(app, tmp, w, d, page_header=opts.page_header);
+[ok, msg] = movefile(tmp, file, "f");
+if ~ok
+    error("retune:workbook", "Can't write %s (open in Excel?): %s", file, msg);
+end
 
     function c = side(who, r, type)
         % Record, location and frequency today of the records r.
@@ -96,6 +104,10 @@ function [w, d] = write_sheet(C, file, sheet)
 writetable(table(C{:, 2}, VariableNames=string(C(:, 1))), file, Sheet=sheet, AutoFitWidth=false);
 w = [C{:, 3}];
 d = [C{:, 4}];
+end
+
+function delete_if_there(f)
+if isfile(f), delete(f); end
 end
 
 function g = group_names(gmf, rules)

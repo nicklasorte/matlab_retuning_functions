@@ -14,7 +14,7 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
     %     B1>C1  the same              = 113, calculated 150 MHz
     %     C1>B1  80-2+30-219-2-3+110 =  -6      at the level, not above: left out
     %     N1>C1  90-1+30-213-2-2+110 =  12, calculated 5 MHz
-    %     C1>N1  80-2+30-224-3-4+113 = -10      left out
+    %     C1>N1  80-2+30-215-3-4+113 =  -1      needs 0 MHz, its reverse 5
 
     properties
         gmf
@@ -40,10 +40,10 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
                 VariableNames=["gmf_serial", "site_id", "radar_type", "location_key", "family", "agency", "city", "state", "lat_deg", "lon_deg", "ant_height_m", "gmf_freq_mhz"]);
             tx = ["A1"; "A2"; "N1"; "N1"; "A1"; "B1"; "B1"; "C1"; "N1"; "C1"; "A1"; "A2"];
             rx = ["N1"; "N1"; "A1"; "A2"; "B1"; "A1"; "C1"; "B1"; "C1"; "N1"; "A2"; "C1"];
-            pl = [214; 214; 229; 229; 100; 100; 100; 219; 213; 224; NaN; NaN];
+            pl = [214; 214; 229; 229; 100; 100; 100; 219; 213; 215; NaN; NaN];
             calc = [0; 0; 0; 0; NaN; 40; 150; 0; 5; 0; 30; 0];   % A1>A2 is one radar, A2>C1 is outside the screen
             % I/N before rejection: the hand values above plus the rejection.
-            no_fdr = [4; 4; -2; -2; 116; 116; 116; -3; 14; -6; NaN; NaN];
+            no_fdr = [4; 4; -2; -2; 116; 116; 116; -3; 14; 3; NaN; NaN];
             df = abs([10; 30; 10; 30; 70; 70; 170; 170; 230; 230; 40; 200]);
             testCase.ev = table(tx, rx, typ(tx), typ(rx), calc, df, repmat(10, 12, 1), no_fdr, repmat(50, 12, 1), no_fdr - 50, ...
                 VariableNames=["tx_serial", "rx_serial", "tx_type", "rx_type", "delta_f_calculated_mhz", "delta_f_current_mhz", "in_db", "i_n_no_fdr_db", "fdr_current_db", "i_n_current_db"]);
@@ -84,7 +84,8 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
     methods (Test)
         function interference_by_hand(testCase)
             T = testCase.rows();
-            testCase.verifyEqual(height(T), 8);       % 10 screened pairs less C1>B1 (at -6) and C1>N1 (-10)
+            testCase.verifyEqual(height(T), 9);       % 10 screened pairs less C1>B1 (at -6)
+            testCase.verifyEqual(a_today(T), 0 + 4 - 50);    % A1>N1: 0 + rejection 4 - FDR today 50
             a = testCase.row(T, "A1", "N1");
             testCase.verifyEqual(a.i_n_on_tune_db, 0, AbsTol=1e-9);
             testCase.verifyEqual(a.interference_dbm, -113, AbsTol=1e-9);    % 80-2+30-214-3-4
@@ -107,9 +108,53 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(v(g("B1", "C1")), [150 100 100 100 100]);
             testCase.verifyEqual(v(g("N1", "C1")), [5 5 5 5 5]);
             testCase.verifyEqual(v(g("A1", "N1")), [0 0 0 0 1]);
+            testCase.verifyEqual(v(g("C1", "N1")), [0 0 0 5 5]);     % not a margin pair: N1>C1 needs 5
+            testCase.verifyFalse(g("C1", "N1").margin);
             testCase.verifyEqual([g("A1", "B1").set_by, g("B1", "A1").set_by, g("B1", "C1").set_by, g("A1", "N1").set_by], ...
                 ["Today's separation", "Calculated", "Ceiling", "None needed"]);
             testCase.verifyEqual(sort(T.tx_serial(T.margin) + T.rx_serial(T.margin))', ["A1N1", "A2N1", "N1A1", "N1A2"]);
+        end
+
+        function separation_at_the_ceiling_is_calculated(testCase)
+            % B1>C1 calculated at exactly 100 MHz; today's 170 is no cap.
+            testCase.ev.delta_f_calculated_mhz(7) = 100;
+            testCase.verifyEqual(testCase.row(testCase.rows(), "B1", "C1").set_by, "Calculated");
+        end
+
+        function radars_at_one_place_get_a_row(testCase)
+            % D1 is a second radar at C1's spot: the link budget gives 30 MHz
+            % and no I/N. The two channels of radar A (A1>A2) get no row.
+            testCase.gmf = [testCase.gmf; testCase.gmf(5, :)];
+            testCase.gmf.gmf_serial(6) = "D1"; testCase.gmf.site_id(6) = 5; testCase.gmf.location_key(6) = "LD";
+            e = testCase.ev([11; 11], :);
+            e.tx_serial = ["C1"; "D1"]; e.rx_serial = ["D1"; "C1"];
+            testCase.ev = [testCase.ev; e];
+            T = testCase.rows();
+            r = testCase.row(T, "C1", "D1");
+            testCase.verifyEqual([height(T), r.calculated_mhz, r.hybrid_mhz, r.with_margin_mhz], [11 30 30 30]);
+            testCase.verifyTrue(all(isnan([r.i_n_on_tune_db, r.pathloss_db, r.mag_dbi])));
+            testCase.verifyEqual([r.set_by, r.gain_basis], ["Same place", "None: same place"]);
+            testCase.verifyEqual(T.tx_serial(end - 1:end), ["C1"; "D1"]);       % after the rows with an I/N
+            d = testCase.write_plan("p1", ["A1"; "N1"; "B1"; "C1"; "D1"], [2850; 2910; 2800; 2950; 2980], zeros(5, 1), ["A2"; ""; ""; ""; ""]);
+            E = table(["A1"; "B1"; "B1"; "N1"; "C1"; "D1"], ["B1"; "A1"; "C1"; "C1"; "D1"; "C1"], [30; 40; 100; 5; 30; 30], VariableNames=["tx", "rx", "required_mhz"]);
+            writetable(E, fullfile(d, "edges_p1.csv"));
+            testCase.verifyEqual(check_workbook_against_plan_rev1([], T, testCase.gmf, d).separations, 6);
+        end
+
+        function type_pair_with_no_row_uses_the_largest_gain(testCase)
+            % A WX>WX pair was left out and no WX>WX pair has a gain. With 90
+            % dBi of main beams and the table's largest gain, 30, it reaches
+            % 10 + 30 - 90 = -50 dB: fine. With main beams of 10 dBi each it
+            % could reach 20 dB.
+            testCase.gmf = [testCase.gmf; testCase.gmf(3, :)];
+            testCase.gmf.gmf_serial(6) = "N2"; testCase.gmf.site_id(6) = 9; testCase.gmf.location_key(6) = "LQ";
+            e = testCase.ev(12, :);
+            e.tx_serial = "N1"; e.rx_serial = "N2"; e.tx_type = "WX"; e.rx_type = "WX";
+            testCase.ev = [testCase.ev; e];
+            testCase.verifyEqual(height(testCase.rows()), 9);
+            testCase.sys.tx_mainbeam_gain_dbi(2) = 10; testCase.sys.rx_mainbeam_gain_dbi(2) = 10;
+            testCase.sys.tx_mainbeam_gain_dbi(1) = 80; testCase.sys.rx_mainbeam_gain_dbi(1) = 80;
+            testCase.verifyError(@() testCase.rows(), "retune:workbook");
         end
 
         function no_cap_keeps_the_ceiling(testCase)
@@ -181,6 +226,21 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             d = fullfile(f, "u");
             u = string(unzip(x, d));
             s1 = fileread(u(endsWith(u, "sheet1.xml")));
+            u2 = extractAfter(u, "/u/"); if ispc, u2 = extractAfter(u, "\u\"); end
+            testCase.verifyTrue(all(ismember(["[Content_Types].xml", fullfile("_rels", ".rels"), fullfile("xl", "workbook.xml")], u2)));
+            % Styles 0 and 1 are writetable's, 2 the header, 3 no decimals, 4 one decimal.
+            testCase.verifySubstring(s1, '<c r="A1" s="2"');
+            testCase.verifySubstring(s1, '<c r="A2" s="4"');
+            testCase.verifySubstring(s1, '<c r="B2" s="0"');
+            testCase.verifySubstring(s1, '<c r="C2" s="3"');
+            st = fileread(u(endsWith(u, "styles.xml")));
+            x3 = regexp(st, '<xf [^>]*?(?:/>|>.*?</xf>)', "match");
+            testCase.verifySubstring(st, '<numFmt numFmtId="200" formatCode="0"/><numFmt numFmtId="201" formatCode="0.0"/>');
+            testCase.verifySubstring(x3{2 + 4}, 'numFmtId="201"');      % after one cellStyleXfs entry
+            % Element order of the worksheet schema.
+            p = cellfun(@(t) strfind(s1, t), {'<sheetViews>', '<sheetFormatPr', '<cols>', '<sheetData>', '<autoFilter', '<pageMargins', '<pageSetup', '<headerFooter>'});
+            testCase.verifyTrue(issorted(p, "strictascend"));
+            testCase.verifyEqual(count(string(s1), "<col "), 3);
             testCase.verifySubstring(s1, 'state="frozen"');
             testCase.verifySubstring(s1, '<autoFilter ref="A1:C4"/>');
             testCase.verifySubstring(s1, 'MADE UP');
@@ -196,11 +256,18 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
                 groups=["ATC/X", "Civil"; "ATC/*", "Other"; "NEXRAD/*", "Weather"], page_header="MADE UP");
             testCase.verifyEqual(sheetnames(out), ["Link budget"; "Plan 1"; "Plan 2"]);
             R = readtable(out, Sheet="Link budget", TextType="string", VariableNamingRule="preserve");
-            testCase.verifyEqual(height(R), 8);
+            testCase.verifyEqual(height(R), 9);
             testCase.verifyEqual(unique(R.("Interferer group"))', ["Civil", "Other", "Weather"]);
             r = R(R.("Interferer GMF serial") == "A1" & R.("Victim GMF serial") == "B1", :);
             testCase.verifyEqual(r.("Hybrid separation (MHz)"), 30);
-            testCase.verifyTrue(isnan(r.("Calculated separation (MHz)")));
+            testCase.verifyTrue(isnan(r.("Calculated separation (MHz); blank: none works")));
+            % Every number column by its header: A1>B1, 80-2+30-100-2-3 = 3 dBm.
+            h = ["Interferer frequency today (MHz)", "Victim frequency today (MHz)", "Victim latitude (deg)", "Victim longitude (deg)", "Victim antenna height (m)", ...
+                "Distance (km)", "Transmit peak power (dBm)", "Transmit loss (dB)", "Mutual antenna gain (dBi)", "Path loss (dB)", "Receive loss (dB)", "On-tune rejection (dB)", ...
+                "Interference on one channel (dBm)", "Receiver bandwidth (MHz)", "Receiver noise figure (dB)", "Receiver noise (dBm)", "I/N on one channel (dB)", ...
+                "Separation today (MHz)", "Frequency-dependent rejection today (dB)", "I/N today (dB)", "Calculated separation with the ceiling (MHz)", ...
+                "Hybrid, larger of both directions (MHz)", "Separation with the margin (MHz)"];
+            testCase.verifyEqual(r{1, h}, [2710 2780 42 -102 30 105 80 2 30 100 2 3 3 1 4 -110 113 70 50 66 100 40 40], AbsTol=1e-9);
             testCase.verifyEqual(r.("Victim city"), "B & Co");
             P = readtable(out, Sheet="Plan 1", TextType="string", VariableNamingRule="preserve");
             testCase.verifyEqual(P.("New frequency (MHz)"), [2850; NaN; 2910; 2800; 2950]);
@@ -214,16 +281,14 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
                 strings(1, 0), strings(1, 0), groups=["ATC/*", "Radar"]), "retune:workbook");
         end
 
-        function radars_at_one_place_are_reported(testCase)
-            % D1 is a second radar at C1's coordinates: the plan keeps them
-            % 30 MHz apart in both directions, and the workbook has no row.
-            testCase.gmf = [testCase.gmf; testCase.gmf(5, :)];
-            testCase.gmf.gmf_serial(6) = "D1"; testCase.gmf.site_id(6) = 5; testCase.gmf.location_key(6) = "LD";
-            d = testCase.write_plan("p1", ["A1"; "N1"; "B1"; "C1"; "D1"], [2850; 2910; 2800; 2950; 2980], zeros(5, 1), ["A2"; ""; ""; ""; ""]);
-            E = table(["A1"; "B1"; "B1"; "N1"; "C1"; "D1"], ["B1"; "A1"; "C1"; "C1"; "D1"; "C1"], [30; 40; 100; 5; 30; 30], VariableNames=["tx", "rx", "required_mhz"]);
-            writetable(E, fullfile(d, "edges_p1.csv"));
-            n = check_workbook_against_plan_rev1([], testCase.rows(), testCase.gmf, d);
-            testCase.verifyEqual([n.separations, n.same_place], [4 2]);
+        function failed_write_keeps_the_old_file(testCase)
+            f = string(testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder);
+            out = fullfile(f, "w.xlsx");
+            writelines("old", out);
+            testCase.verifyError(@() write_retune_workbook_rev1([], out, testCase.gmf, testCase.rows(), "P", fullfile(f, "none"), ...
+                groups=["ATC/*", "A"; "NEXRAD/*", "N"]), "retune:workbook");
+            testCase.verifyEqual(readlines(out, EmptyLineRule="skip"), "old");
+            testCase.verifyNumElements(dir(fullfile(f, "*.xlsx")), 1);
         end
 
         function plan_checks_catch_a_mismatch(testCase)
@@ -246,6 +311,10 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() check_workbook_against_plan_rev1([], T, testCase.gmf, d), "retune:workbook");
         end
     end
+end
+
+function v = a_today(T)
+v = round(T.i_n_current_db(T.tx_serial == "A1" & T.rx_serial == "N1"), 9);
 end
 
 function t = typ(s)

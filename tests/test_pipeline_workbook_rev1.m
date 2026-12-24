@@ -2,13 +2,14 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
     %TEST_PIPELINE_WORKBOOK_REV1 With the workbook_* settings the pipeline
     %   writes the link budget and frequency workbook after the final plan
     %   (step 4), and stops before step 1 when a setting can't work.
-    %   Made-up laydown. The rows are checked by the function itself against
+    %   A run on some states lists only their records, and a scenario's plan
+    %   can be a sheet. Made-up laydown. The rows are checked by the function itself against
     %   the separations the plan was solved with.
 
     properties
         work
         args
-        plans = "Final plan=final"
+        plans = "Final plan=final;Scenario=OTHER"
     end
 
     methods (TestMethodSetup)
@@ -41,7 +42,7 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
                 "nexrad_pattern", "roc_spec"; "gain_models", "ASR-9=asr9;ASR-11=asr11;WSR-88D=nexrad"
                 "sync_radar_types", "ASR-9;ASR-11"; "sync_variant", "sync"; "sync_check_type", "ASR-11"
                 "sync_check_dbi", "NaN"; "lb_in_kind", "made-up kind"; "lb_notes", "made-up note"
-                "stop_after_step", "3"; "step3_engine", "cpsat"; "run_cases", "none"
+                "stop_after_step", "3"; "step3_engine", "cpsat"; "run_cases", "none"; "run_scenarios", "true"
                 "workbook_plans", testCase.plans; "workbook_screen_in_db", "0"; "workbook_margin_mhz", "1"
                 "workbook_groups", "ATC/*=Airport;NEXRAD/*=Weather"; "workbook_page_header", "MADE UP"];
             ga = ["setting", "value"
@@ -66,9 +67,8 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
             cases = ["case_id,itm_reliability_pct,mac_pct_nexrad_end,in_db,source,purpose"
                 "base,20,99,,made up,criterion"
                 "in_m10,20,99,-10,made up,screen"];
-            scen = ["scenario,group,label,margin_mhz,margin_rank,source"
-                "BASE,Baseline,made up,0,,made up"
-                "BASE_MARGIN,Margin,made up,1,before_floor,made up"];
+            scen = ["scenario,group,label,seconds,source"
+                "OTHER,Made up,made up,15,made up"];
             f_ps = fullfile(in, "ps_m.csv"); f_ga = fullfile(in, "ga.csv");
             f_ca = fullfile(in, "cases.csv"); f_sc = fullfile(in, "scen.csv"); f_cp = fullfile(in, "cps.csv");
             f_li = fullfile(in, "limits.csv");
@@ -98,7 +98,9 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
             x = dir(fullfile(rd, "workbook", "*.xlsx"));
             testCase.assertNumElements(x, 1);
             x = string(fullfile(x.folder, x.name));
-            testCase.verifyEqual(sheetnames(x), ["Link budget"; "Final plan"]);
+            testCase.verifyEqual(sheetnames(x), ["Link budget"; "Final plan"; "Scenario"]);
+            % The summary doesn't wait for the workbook.
+            testCase.verifyTrue(isfile(fullfile(rd, "pipeline_summary.txt")));
             testCase.verifyTrue(isfile(fullfile(rd, "stage_4_workbook.csv")));
             L = readtable(x, Sheet="Link budget", TextType="string", VariableNamingRule="preserve");
             testCase.verifyGreaterThan(height(L), 0);
@@ -115,6 +117,49 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(P.("New frequency (MHz)")(k(on)), F.new_freq_mhz(on));
             out = evalc("retune_pipeline_rev1([], testCase.args{:});");
             testCase.verifyTrue(contains(out, "Step 4_workbook: inputs unchanged, skipped"));
+            % A changed plan file reruns the step; a moved rev folder still
+            % finds the scenario's plan beside its summary.
+            sf = fullfile(rd, "step3", "scenarios", "scenarios_summary.csv");
+            S = readlines(sf);
+            testCase.assertTrue(any(contains(S, extractBefore(rd, strlength(rd) - 3))));
+            S = replace(S, extractBefore(rd, strlength(rd) - 3), "/no/such/place/");
+            writelines(S, sf);
+            pf = fullfile(rd, "step3", run, "plan_" + run + ".csv");
+            old = dir(x);
+            pause(1.1);
+            F.switch_wave(1) = F.switch_wave(1) + 1;
+            writetable(F, pf);
+            txt = evalc("retune_pipeline_rev1([], testCase.args{:});");
+            testCase.verifyTrue(contains(txt, "Step 4_workbook: running"));
+            now_ = dir(x);
+            testCase.verifyGreaterThan(now_.datenum, old.datenum);
+        end
+
+        function a_bad_setting_stops_before_step_1(testCase)
+            a = testCase.args;
+            k = find(cellfun(@(v) isequal(v, "states"), a));
+            testCase.assertNotEmpty(k);
+            x = a{find(cellfun(@(v) isequal(v, "inputs_xlsx"), a)) + 1};
+            P = readtable(x, Sheet="pipeline_settings", TextType="string");
+            P.value(P.setting == "workbook_plans") = "Final plan=NOT_THERE";
+            writetable(P, x, Sheet="pipeline_settings", WriteMode="overwritesheet");
+            testCase.verifyError(@() retune_pipeline_rev1([], a{:}), "retune:inputsWorkbook");
+            testCase.verifyFalse(isfile(fullfile(testCase.work, "data", "rev1", "step1", "clean_gmf_rev1.csv")));
+        end
+
+        function some_states_only(testCase)
+            G = testCase.args;
+            % TESTVILLE B goes to another state, outside this run.
+            x = G{find(cellfun(@(v) isequal(v, "gmf_xlsx"), G)) + 1};
+            R = readtable(x, TextType="string");
+            R.XSC(R.XAL == "TESTVILLE B") = "MD";
+            writetable(R, x, WriteMode="overwritesheet");
+            G{find(cellfun(@(v) isequal(v, "states"), G)) + 1} = "VA";
+            retune_pipeline_rev1([], G{:});
+            x = dir(fullfile(testCase.work, "data", "rev1", "workbook", "*.xlsx"));
+            P = readtable(fullfile(x.folder, x.name), Sheet="Final plan", TextType="string", VariableNamingRule="preserve");
+            testCase.verifyEqual(unique(P.State), "VA");
+            testCase.verifyEqual(height(P), 3);
         end
     end
 end
