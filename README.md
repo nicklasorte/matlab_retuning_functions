@@ -72,6 +72,7 @@ The stages (`src/pipeline/retune_pipeline_rev1.m`):
 | 2c | `retune_step2_sync_gain_rev1`: worst-case gain for radars that rotate in step | `step2/step2_mag_*_<variant>.csv` |
 | 2d, 2e | `retune_step2_link_budget_rev1`: required separation per directed pair, and the optional-separation pairs | `step2/link_budget_*.csv` |
 | 3 | `retune_step3_staged_rev1` and `retune_step3_unblock_rev1`: two steps solved together; blockers added in rounds | `step3/<run>/plan_*.csv`, `kept_*.csv` |
+| 4 | `retune_workbook_rev1` (off unless the setting `workbook_plans` is on): Excel workbook of the link budget and the plans' frequencies | `workbook/link_budget_and_frequencies_*.xlsx` |
 
 Every study value comes from the inputs workbook; the code has no study
 defaults, and a missing setting stops the run. Each stage records a hash
@@ -164,6 +165,32 @@ summaries and writes these files beside the plan:
 
 Scenarios get the same files, and `scenarios_summary.csv` gets the
 `i_n_*` columns. The check reports; it never stops a run.
+
+## Link budget and frequency workbook (stage 4)
+
+With the pipeline setting `workbook_plans` (for example `Base plan=final;Two
+frequencies=S1`), the pipeline writes one Excel workbook after the plan and
+the summary:
+
+- `Link budget`: one row per transmitter and receiver record above
+  `workbook_screen_in_db` I/N on one channel, with both locations and
+  frequencies, every link budget term, and the calculated, ceiling, hybrid
+  and margin separations. The hybrid separation is the one the plan was
+  solved with (`gmf_cap`, `gmf_cap_from_mhz`). Two radars at one place have
+  a separation but no I/N; their rows are last.
+- One sheet per plan (`final`, or a scenario of the scenarios sheet): the
+  frequency today and in the plan of every step 1 record, and whether it is
+  retuned, stays, or is released.
+
+It needs `workbook_groups` (the group names shown), `workbook_margin_mhz`,
+and optionally `workbook_page_header`. Every plan shown must use the
+baseline's separation rule, and a margin plan's link budget case must be at
+`workbook_screen_in_db`; `check_workbook_settings_rev1` stops the run before
+step 1 otherwise. The step stops unless its separations and margin pairs
+equal the ones each plan was solved with
+(`check_workbook_against_plan_rev1`). To build a workbook from a finished
+run, call `retune_workbook_rev1`. The workbook holds GMF data: share it only
+with people who may have the GMF pull.
 
 ## What goes here
 
