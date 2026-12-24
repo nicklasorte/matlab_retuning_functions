@@ -351,6 +351,17 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() replace_file_rev1([], src, out), "retune:workbook");
             testCase.verifyEqual(readlines(out, EmptyLineRule="skip"), "new");
             testCase.verifyNumElements(dir(fullfile(f, "*.xlsx")), 1);
+            % A copy that works and a rename that doesn't (the old file is
+            % locked): no part file stays.
+            fileattrib(f, "+w");
+            if ismac
+                system("chflags uchg """ + out + """");
+                testCase.addTeardown(@() system("chflags nouchg """ + out + """"));
+                testCase.verifyError(@() replace_file_rev1([], src, out), "retune:workbook");
+                testCase.verifyEqual(readlines(out, EmptyLineRule="skip"), "new");
+                testCase.verifyEmpty(dir(fullfile(f, "part_*")));
+                system("chflags nouchg """ + out + """");
+            end
             delete(src);
         end
 

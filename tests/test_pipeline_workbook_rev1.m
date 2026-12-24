@@ -167,6 +167,15 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
             txt = evalc("retune_pipeline_rev1([], a{:});");
             testCase.verifySubstring(txt, "Step 3_plans: inputs unchanged, skipped");
             testCase.verifyEqual(readlines(fullfile(rd, "final_plan_run.txt")), before);
+            % The filtered copy loses only the workbook rows, and a real setting
+            % still solves again.
+            T3 = readtable(fullfile(rd, "inputs", "pipeline_settings_step3_rev1.csv"), TextType="string", Delimiter=",");
+            testCase.verifyEqual(sort(string(T3.setting)), sort(P.setting(~startsWith(P.setting, "workbook_"))));
+            Q = P;
+            Q.value(Q.setting == "max_blocker_rounds") = "2";
+            writetable(Q, x, Sheet="pipeline_settings", WriteMode="overwritesheet");
+            txt = evalc("retune_pipeline_rev1([], a{:});");
+            testCase.verifySubstring(txt, "Step 3: CP-SAT plan");
             Q = P;
             Q.value(Q.setting == "workbook_groups") = "ATC/*=Airport";
             writetable(Q, x, Sheet="pipeline_settings", WriteMode="overwritesheet");
@@ -179,17 +188,22 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
 
         function some_states_only(testCase)
             G = testCase.args;
-            % TESTVILLE B goes to another state, outside this run.
+            % WXTOWN goes to another state, outside this run: the weather radar
+            % then needs no group. The four TESTVILLE records stay.
+            xi = G{find(cellfun(@(v) isequal(v, "inputs_xlsx"), G)) + 1};
+            Q = readtable(xi, Sheet="pipeline_settings", TextType="string");
+            Q.value(Q.setting == "workbook_groups") = "ATC/*=Airport";
+            writetable(Q, xi, Sheet="pipeline_settings", WriteMode="overwritesheet");
             x = G{find(cellfun(@(v) isequal(v, "gmf_xlsx"), G)) + 1};
             R = readtable(x, TextType="string");
-            R.XSC(R.XAL == "TESTVILLE B") = "MD";
+            R.XSC(R.XAL == "WXTOWN") = "MD";
             writetable(R, x, WriteMode="overwritesheet");
             G{find(cellfun(@(v) isequal(v, "states"), G)) + 1} = "VA";
             retune_pipeline_rev1([], G{:});
             x = dir(fullfile(testCase.work, "data", "rev1", "workbook", "*.xlsx"));
             P = readtable(fullfile(x.folder, x.name), Sheet="Final plan", TextType="string", VariableNamingRule="preserve");
             testCase.verifyEqual(unique(P.State), "VA");
-            testCase.verifyEqual(height(P), 3);
+            testCase.verifyEqual(height(P), 4);
         end
     end
 end

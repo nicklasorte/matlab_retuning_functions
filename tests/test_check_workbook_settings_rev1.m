@@ -104,12 +104,23 @@ classdef test_check_workbook_settings_rev1 < matlab.unittest.TestCase
         function margin_from_another_link_budget(testCase)
             testCase.set_base("margin_case", "rel"); testCase.stops();       % 1 percent, not 20
             testCase.set_base("margin_case", "pct"); testCase.stops();       % 99.9 percent, not 99
+            % One pair with a WSR-88D end at another percentile is enough.
+            testCase.set_base("margin_case", "m6");
+            f = fullfile(testCase.config, "pair_inputs_rev1.csv");
+            writelines(replace(readlines(f, EmptyLineRule="skip"), "ASR,WSR-88D,99,", "ASR,WSR-88D,98,"), f);
+            testCase.stops();
         end
 
         function screen_above_the_criterion(testCase)
             % At 11 dB, pairs between 10 and 11 dB have a separation and no row.
             testCase.ps.workbook_plans = "final"; testCase.ps.workbook_sheets = "Base";
             testCase.ps.workbook_screen_in_db = 11; testCase.stops();
+            % The lowest criterion counts: with one pair at 3 dB, 5 dB is too high.
+            f = fullfile(testCase.config, "pair_inputs_rev1.csv");
+            old = readlines(f, EmptyLineRule="skip");
+            writelines(replace(old, "ASR,ASR,99.99,10", "ASR,ASR,99.99,3"), f);
+            testCase.ps.workbook_screen_in_db = 5; testCase.stops();
+            writelines(old, f);
             testCase.ps.workbook_screen_in_db = 10;
             testCase.verifyWarningFree(@() testCase.check_all());
         end
@@ -135,7 +146,7 @@ classdef test_check_workbook_settings_rev1 < matlab.unittest.TestCase
             testCase.ps.workbook_page_header = string(repmat('x', 1, 251)); testCase.stops();
             testCase.ps.workbook_page_header = string(repmat('&', 1, 126)); testCase.stops();     % written as 252
             testCase.ps.workbook_page_header = string(repmat('&', 1, 125)); testCase.verifyWarningFree(@() testCase.check_all());
-            for s = ["'Base", "Base'", "History", string(repmat('n', 1, 32)), ""]
+            for s = ["'Base", "Base'", "History", "history", string(repmat('n', 1, 32)), ""]
                 testCase.ps.workbook_sheets(2) = s; testCase.stops();
             end
             testCase.ps.workbook_sheets(2) = string(repmat('n', 1, 31)); testCase.verifyWarningFree(@() testCase.check_all());
