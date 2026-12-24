@@ -63,7 +63,7 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
     methods
         function T = rows(testCase, varargin)
             T = link_budget_pair_rows_rev1([], testCase.gmf, testCase.ev, testCase.gain, testCase.otr, testCase.sys, ...
-                screen_in_db=-6, ceiling_mhz=100, cap_from_mhz=100, margin_mhz=1, varargin{:});
+                "screen_in_db", -6, "ceiling_mhz", 100, "cap_from_mhz", 100, "margin_mhz", 1, varargin{:});
         end
 
         function r = row(~, T, a, b)
