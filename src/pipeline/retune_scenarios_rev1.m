@@ -297,7 +297,7 @@ top = c.nexrad_soft_top_mhz;
 if isfield(c, "nc_keep_at_or_below_mhz"), top = c.nc_keep_at_or_below_mhz; end
 r = table(s.scenario, s.group, s.label, s.lb_case, status, VariableNames=["scenario", "group", "label", "lb_case", "status"]);
 vals = struct(core_cleared=NaN, core_total=NaN, core_left="", records_moved=NaN, nexrad_mean_mhz=NaN, ...
-    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", ...
+    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", goals_not_solved="", ...
     looser=s.looser, neighbor_note="", bounds_applied=NaN, waves=NaN, wave_sizes="", free_radars=NaN, ...
     switch_rules=NaN, cross_agency_rules=NaN, forced_pairs=NaN, clusters=NaN, largest_cluster=NaN, ...
     i_n_radars_above=NaN, i_n_pairs_above=NaN, i_n_pairs_worse_than_today=NaN, i_n_max_excess_db=NaN);
@@ -332,6 +332,10 @@ if run_dir ~= ""
     jf = fullfile(run_dir, "cpsat_status_" + rid + ".json");
     if isfile(jf)
         J = jsondecode(fileread(jf));
+        if isfield(J, "stage_a") && string(J.stage_a.status) ~= "OPTIMAL" && vals.cpsat_status == "OPTIMAL"
+            vals.cpsat_status = string(J.stage_a.status);    % the weaker of the two stages (red team 2026-12-25 F2)
+        end
+        if isfield(J, "goals_not_solved"), vals.goals_not_solved = strjoin(string(J.goals_not_solved(:)'), "; "); end
         if isfield(J, "neighbor_note"), vals.neighbor_note = string(J.neighbor_note); end
         if isfield(J, "bounds_applied"), vals.bounds_applied = numel(J.bounds_applied); end
         if isfield(J, "switch_waves")

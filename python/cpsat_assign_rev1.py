@@ -740,6 +740,7 @@ def main():
             smv = {i: bool(s.Value(mv[i])) and not srel[i] for i in mover}
             state['rel'] = srel
             state['met'] = [bool(s.Value(u)) for u in soft_lit]
+            state['sol'] = list(s.response_proto.solution)
             if mode == 'any':
                 return s, st, sf, smv, [], None
             order, cyc = order_from(sf, smv, state['met'])
@@ -772,8 +773,19 @@ def main():
             return 'wall_limit'
         return 'work_limit'
 
-    def set_hints(sf, smv):
+    def set_hints(sf, smv, full=False):
+        """Start the next solve from the last plan. full: hint every variable
+        of the last solution, which still meets every row when only a goal is
+        added, so a level starts with a plan in hand (red team 2026-12-25
+        F1: with the frequencies alone, a level could run out of time
+        without a plan, and every later level was skipped)."""
         m.ClearHints()
+        if full:
+            hint = m.Proto().solution_hint
+            for ix, val in enumerate(state['sol']):
+                hint.vars.append(ix)
+                hint.values.append(val)
+            return
         for i in mover:
             m.AddHint(f[i], sf[i])
         for i in act:
@@ -789,7 +801,7 @@ def main():
         # hold the first goal at its best value, then maximize the second
         m.Add(obj1 >= int(round(obj1_val)))
         m.Maximize(sum(terms2))
-        set_hints(sf, smv)
+        set_hints(sf, smv, full=True)
         after_goal(1, obj1_val)
         add_bound(2, sum(terms2))
         s, st, sf, smv, order, cyc = solve_loop()
@@ -810,7 +822,7 @@ def main():
         for tt, vv in held:
             m.Add(tt >= int(round(vv)))
         m.Maximize(sum(lvl_terms[k]))
-        set_hints(sf, smv)
+        set_hints(sf, smv, full=True)
         add_bound(k, sum(lvl_terms[k]))
         saved = (dict(state['rel']), list(state['met']))
         t_lv = time.time()

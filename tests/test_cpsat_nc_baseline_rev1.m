@@ -444,6 +444,81 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(any(contains(txt, "ATC-ATC 1 of 1, NEXRAD-NEXRAD 1 of 1")));
         end
 
+        function goalLevelsAsWritten(testCase)
+            % The exact goal levels handed to the solver, per rank. One
+            % guard band threshold (2820). Flagged: A1-B1 (ATC to ATC),
+            % N2-N3 (NEXRAD to NEXRAD), and A1 with N2, whose serial here
+            % (A0) sorts before A1's. By hand, stage A without a margin has
+            % level 3 (NEXRAD clear), 4 (below 2820), 5 (over 3020):
+            %   same_family_first: A margin 4, below 5, over 6, flex 7 8;
+            %     B margin 4 (ATC), 5 (NEXRAD), 6 (unlike), floor 7
+            %   before_floor: A margin 6, flex 7 8; B margin 4, floor 5
+            %   last:         A margin 6, flex 7 8; B margin 5, floor 4
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            g = testCase.gmf;
+            g.agency = ["FAA"; "FAA"; "Air Force"; "Commerce"; "Commerce"; "Commerce"];
+            g.gmf_serial(g.gmf_serial == "N2") = "A0";
+            writetable(g, fullfile(d, "clean.csv"));
+            keep = ~(ismember(testCase.lb.tx_gmf_serial, ["A1", "B1"]) & ismember(testCase.lb.rx_gmf_serial, ["A1", "B1"]));
+            writetable(testCase.lb(keep, :), fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            ev = fullfile(d, "ev.csv");
+            writetable(table(["A1"; "A0"; "A1"], ["B1"; "N3"; "A0"], [4; 4; 4], VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz"]), ev);
+            T = read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            T.value(T.setting == "nc_guard_thresholds_mhz") = "2820";
+            ranks = ["same_family_first", "before_floor", "last"];
+            soft_a = [4 6 6]; below_a = [5 4 4]; over_a = [6 5 5];
+            soft_b = {[4 5 6], [4 4], [5 5]};    % ATC, NEXRAD, unlike; the older ranks give stage B no ATC pair
+            floor_b = [7 5 4];
+            for k = 1:3
+                X = [T; cell2table({"margin_mhz", "1"; "margin_case", "strict"; "margin_rank", ranks(k); ...
+                    "flex_goals", "cross_agency_then_waves"}, VariableNames=T.Properties.VariableNames)];
+                f = fullfile(d, "g" + k + ".csv"); writetable(X, f);
+                run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                    settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", ...
+                    out_root=fullfile(d, "q" + k), margin_eval_file=ev);
+                [~, rid] = fileparts(run_dir);
+                va = string(readtable(fullfile(run_dir, "records_" + rid + "_stage_a.csv"), TextType="string").Properties.VariableNames);
+                vb = string(readtable(fullfile(run_dir, "records_" + rid + ".csv"), TextType="string").Properties.VariableNames);
+                lev = @(v, tail) str2double(extractBetween(v(endsWith(v, tail) & startsWith(v, "L")), "L", "_"));
+                testCase.verifyEqual(lev(va, "_below_mhz"), [3 below_a(k)]);
+                testCase.verifyEqual(lev(va, "_over_mhz"), over_a(k));
+                testCase.verifyEqual([lev(va, "_w_cross"), lev(va, "_w_waves")], [7 8]);
+                testCase.verifyEqual(lev(vb, "_over_mhz"), floor_b(k));
+                SA = readtable(fullfile(run_dir, "work_stage_a", "soft_rows.csv"), TextType="string");
+                testCase.verifyEqual(SA.level, soft_a(k));
+                SB = readtable(fullfile(run_dir, "work", "soft_rows.csv"), TextType="string");
+                testCase.verifyEqual(sort(SB.level)', soft_b{k});
+                M = readtable(fullfile(run_dir, "margin_" + rid + ".csv"), TextType="string");
+                testCase.verifyEqual(M.pair_type(M.a == "A0" & M.b == "A1"), "ATC-NEXRAD");
+                if k == 1
+                    testCase.verifyEqual(SB.level(SB.a == "A0" & SB.b == "N3"), 5);
+                    testCase.verifyEqual(SB.level(SB.a == "A0" & SB.b == "A1"), 6);
+                end
+                txt = readlines(fullfile(run_dir, "run_summary.txt"));
+                testCase.verifyTrue(any(startsWith(txt, "goals not solved") & endsWith(txt, ": none")));
+            end
+        end
+
+        function unsolvedLevelsAreNamed(testCase)
+            % Levels 3, 4 (margin), 5 (below 2820), 6 (cross-agency rules).
+            % Level 5 stopped without a plan, so 6 was never tried: both are
+            % named. Level 7 has its weight on a record that doesn't move
+            % and level 8's pair has no mover: the solver drops both.
+            R = table(["A"; "B"], [2; 0], ["1"; ""], ["2900"; ""], ["1"; ""], ["2820"; ""], ["1"; ""], [""; "1"], ...
+                VariableNames=["record_id", "step", "L3_w_below", "L3_below_mhz", "L5_w_below", "L5_below_mhz", "L6_w_cross", "L7_w_waves"]);
+            soft = table(["A"; "B"], ["B"; "C"], [4; 8], VariableNames=["a", "b", "level"]);
+            lv = struct(level={3, 4, 5}, status={'OPTIMAL', 'FEASIBLE', 'UNKNOWN'});
+            testCase.verifyEqual(cpsat_unsolved_levels_rev1([], R, soft, lv), ...
+                ["level 5 (records below 2820 MHz)"; "level 6 (switch rules across agencies)"]);
+            lv = struct(level={3, 4, 5, 6}, status={'OPTIMAL', 'FEASIBLE', 'OPTIMAL', 'OPTIMAL'});
+            testCase.verifyEmpty(cpsat_unsolved_levels_rev1([], R, soft, lv));
+            testCase.verifyEmpty(cpsat_unsolved_levels_rev1([], R(:, 1:2), table(), struct(level={}, status={})));
+        end
+
         function marginOrderInStageB(testCase)
             % NEXRAD to NEXRAD before ATC to NEXRAD. Both ATC (A1, B1; B1
             % at 2720 today) take 2899 or 2900 MHz, and the guard band goal

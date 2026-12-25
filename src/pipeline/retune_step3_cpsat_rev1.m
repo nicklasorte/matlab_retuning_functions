@@ -236,6 +236,11 @@ if height(M) > 0
     Mf = M;
     if nc
         Mf = M(M.stage == "B", :);
+        if c.margin_rank == "same_family_first"
+            % the pairs between ATC records too: their frequencies are set,
+            % but this solve sets the switch order (red team 2026-12-25 F4)
+            Mf = M;
+        end
     end
     lv = top_level(R) + 1;
     if nc && ismember(c.margin_rank, ["before_floor", "same_family_first"])
@@ -245,9 +250,10 @@ if height(M) > 0
     end
     soft_f = soft_of(Mf, lv);
     if nc && c.margin_rank == "same_family_first"
-        % NEXRAD to NEXRAD pairs first, then the pairs of unlike radars
-        R = cpsat_insert_level_rev1(app, R, lv + 1);
-        soft_f.level(Mf.pair_type ~= c.nexrad_family + "-" + c.nexrad_family) = lv + 1;
+        % ATC to ATC, then NEXRAD to NEXRAD, then the pairs of unlike radars
+        R = cpsat_insert_level_rev1(app, cpsat_insert_level_rev1(app, R, lv), lv);
+        soft_f.level(Mf.pair_type == c.nexrad_family + "-" + c.nexrad_family) = lv + 1;
+        soft_f.level(Mf.stage == "B" & Mf.pair_type ~= c.nexrad_family + "-" + c.nexrad_family) = lv + 2;
     end
 end
 if (c.flex_goals ~= "off" || c.first_goal == "on") && ~nc
@@ -342,7 +348,11 @@ for f = unique(fam(~ismissing(fam)))'
 end
 writetable(wv_t, fullfile(run_dir, "waves_" + run_id + ".csv"));
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
-st = struct(status=S.status, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
+unsolved = cpsat_unsolved_levels_rev1(app, R, soft_f, S.levels);
+if nc
+    unsolved = [("stage A " + cpsat_unsolved_levels_rev1(app, Ra, soft_a, Sa.levels)); ("stage B " + unsolved)];
+end
+st = struct(status=S.status, goals_not_solved={cellstr(unsolved)}, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
     cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
     neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used, ...
     switch_waves=Sv, workers=n_workers, seed=seed, dtime=dtime, ...
@@ -375,6 +385,7 @@ summary = ["run_id: " + run_id
         c.separation, c.gmf_cap, from_text(c), info.n_radar_capped)
     sprintf("status: %s in %.0f s, %d cycle cuts", S.status, toc(t0), S.cuts)
     solver_line(n_workers, seed, dtime, st.wall_capped)
+    "goals not solved (out of time; they had no say in the plan): " + strjoin([unsolved; repmat("none", isempty(unsolved), 1)], "; ")
     sprintf("core cleared: %d of %d (moved or released); core left: %s", nnz(m.core & (moved | rel)), nnz(m.core), ...
         strjoin(plan.radar_id(left), ", "))
     sprintf("records moved: %d; released: %d; ATC in guard band: %d; NEXRAD above %g MHz: %d", ...
