@@ -154,6 +154,9 @@ if c.margin_mhz > 0
         error("retune:cpsatStep3", "margin_mhz is %g but no margin link budget list was given (case %s).", c.margin_mhz, c.margin_case);
     end
     M = cpsat_margin_rows_rev1(app, P, E, opts.margin_eval_file, c.margin_mhz, c.margin_w, c.nexrad_family);
+    [~, pa] = ismember(M.a, string(P.radar_id)); [~, pb] = ismember(M.b, string(P.radar_id));
+    fam = sort([string(P.family(pa)), string(P.family(pb))], 2);
+    M.pair_type = fam(:, 1) + "-" + fam(:, 2);
 end
 soft_of = @(T, lv) addvars(T(:, ["a", "b", "soft_mhz", "w_soft"]), lv * ones(height(T), 1), NewVariableNames="level");
 nc = c.baseline == "nexrad_clear_single_move";
@@ -194,14 +197,21 @@ if nc
     [Ra, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c);
     soft_a = table();
     if height(M) > 0
-        soft_a = soft_of(M(M.stage == "A", :), top_level(Ra) + 1);
+        lv_a = top_level(Ra) + 1;
+        if c.margin_rank == "same_family_first"
+            % margin between ATC records right after the NEXRAD-clear goal
+            % (level 3), before the guard band levels
+            lv_a = 4;
+            Ra = cpsat_insert_level_rev1(app, Ra, lv_a);
+        end
+        soft_a = soft_of(M(M.stage == "A", :), lv_a);
     end
     if c.flex_goals ~= "off" || c.first_goal == "on"
         if c.mode ~= "ordered"
             error("retune:cpsatSettings", "flex_goals and first_goal need stage A in mode ordered (got %s).", c.mode);
         end
         % after every other stage A goal, the margin included (Nick, December 17, 2026)
-        [Ra, flex_lv, first_note] = add_flex_levels(Ra, gmf, m.atc & m.mv, top_level(Ra) + 1 + double(height(soft_a) > 0), c, first, P);
+        [Ra, flex_lv, first_note] = add_flex_levels(Ra, gmf, m.atc & m.mv, max([top_level(Ra); soft_a_level(soft_a)]) + 1, c, first, P);
     end
     fa = fullfile(run_dir, "records_" + run_id + "_stage_a.csv");
     writetable(Ra, fa);
@@ -228,12 +238,17 @@ if height(M) > 0
         Mf = M(M.stage == "B", :);
     end
     lv = top_level(R) + 1;
-    if nc && c.margin_rank == "before_floor"
+    if nc && ismember(c.margin_rank, ["before_floor", "same_family_first"])
         % margin before pushing NEXRAD toward the floor: the floor level moves after it
-        R = renamevars(R, ["L4_over_mhz", "L4_w_over"], ["L5_over_mhz", "L5_w_over"]);
         lv = 4;
+        R = cpsat_insert_level_rev1(app, R, lv);
     end
     soft_f = soft_of(Mf, lv);
+    if nc && c.margin_rank == "same_family_first"
+        % NEXRAD to NEXRAD pairs first, then the pairs of unlike radars
+        R = cpsat_insert_level_rev1(app, R, lv + 1);
+        soft_f.level(Mf.pair_type ~= c.nexrad_family + "-" + c.nexrad_family) = lv + 1;
+    end
 end
 if (c.flex_goals ~= "off" || c.first_goal == "on") && ~nc
     if mode_final ~= "ordered"
@@ -385,7 +400,9 @@ if height(M) > 0
         sprintf("margin %g MHz (pairs at 0 MHz flagged by link budget case %s, rank %s): %d pairs (%d stage A, %d stage B); " + ...
             "met at the end %d, met at the end and during the switch %d; pairs whose records both stay: %d (%d met)", ...
             c.margin_mhz, c.margin_case, c.margin_rank, height(M), nnz(M.stage == "A"), nnz(M.stage == "B"), ...
-            nnz(M.met_end), nnz(M.met), nnz(both_stay), nnz(both_stay & M.met))];
+            nnz(M.met_end), nnz(M.met), nnz(both_stay), nnz(both_stay & M.met))
+        "margin met by pair type: " + strjoin(arrayfun(@(t) sprintf("%s %d of %d", t, nnz(M.met & M.pair_type == t), ...
+            nnz(M.pair_type == t)), unique(M.pair_type, "sorted")'), ", ")];
 end
 if c.first_goal == "on"
     Sx = S; if nc, Sx = Sa; end
@@ -436,6 +453,14 @@ t = t(~cellfun(@isempty, t));
 k = 2;
 if ~isempty(t)
     k = max(cellfun(@(x) str2double(x{1}), t));
+end
+end
+
+function k = soft_a_level(T)
+% The soft rows' goal level (0 for no soft rows).
+k = 0;
+if height(T) > 0
+    k = max(T.level);
 end
 end
 

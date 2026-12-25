@@ -107,7 +107,13 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %     margin_rank                   last (default: after every other goal)
 %                                   or before_floor (nexrad_clear_single_move
 %                                   stage B: before pushing NEXRAD toward
-%                                   nc_floor_mhz)
+%                                   nc_floor_mhz) or same_family_first (that
+%                                   baseline only). same_family_first ranks
+%                                   the pairs by family: ATC to ATC right
+%                                   after stage A's NEXRAD-clear goal, before
+%                                   the guard band levels; then, in stage B
+%                                   and before nc_floor_mhz, NEXRAD to
+%                                   NEXRAD, then ATC to NEXRAD
 %     no_working_separation_mhz     separation for a row the link budget
 %                                   found unsolvable, used only by a scenario
 %                                   with its own ceiling (retune_scenarios_rev1)
@@ -321,8 +327,8 @@ end
 if any(strtrim(T.setting) == "margin_rank")
     c.margin_rank = get("margin_rank");
 end
-if ~ismember(c.margin_rank, ["last", "before_floor"])
-    error("retune:cpsatSettings", "margin_rank must be last or before_floor (got %s).", c.margin_rank);
+if ~ismember(c.margin_rank, ["last", "before_floor", "same_family_first"])
+    error("retune:cpsatSettings", "margin_rank must be last, before_floor or same_family_first (got %s).", c.margin_rank);
 end
 c.no_working_separation_mhz = NaN;
 if any(strtrim(T.setting) == "no_working_separation_mhz")
@@ -334,6 +340,9 @@ if any(strtrim(T.setting) == "baseline")
 end
 if ~ismember(c.baseline, ["standard", "nexrad_clear_single_move"])
     error("retune:cpsatSettings", "baseline must be standard or nexrad_clear_single_move (got %s).", c.baseline);
+end
+if c.margin_rank == "same_family_first" && c.baseline ~= "nexrad_clear_single_move"
+    error("retune:cpsatSettings", "margin_rank same_family_first needs baseline nexrad_clear_single_move (got %s).", c.baseline);
 end
 % NEXRAD on today's frequencies; only the ATC retune (Nick, December 21,
 % 2026: "We keep the nexrad in their current gmf frequency and then just

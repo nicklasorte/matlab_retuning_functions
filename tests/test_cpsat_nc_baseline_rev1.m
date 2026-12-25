@@ -376,11 +376,11 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
         end
 
         function marginFirstNeedsTheBaseline(testCase)
-            % margin_rank first is defined only for the two-stage baseline.
+            % margin_rank same_family_first is defined only for the two-stage baseline.
             T = read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
-            T = [T; cell2table({"margin_mhz", "1"; "margin_case", "strict"; "margin_rank", "first"}, VariableNames=T.Properties.VariableNames)];
+            T = [T; cell2table({"margin_mhz", "1"; "margin_case", "strict"; "margin_rank", "same_family_first"}, VariableNames=T.Properties.VariableNames)];
             f = fullfile(testCase.tmp, "first.csv"); writetable(T, f);
-            testCase.verifyEqual(read_cpsat_settings_rev1([], f).margin_rank, "first");
+            testCase.verifyEqual(read_cpsat_settings_rev1([], f).margin_rank, "same_family_first");
             T.value(T.setting == "baseline") = "standard";
             writetable(T, f);
             testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
@@ -388,14 +388,15 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
 
         function marginFirstBeatsTheGuardBand(testCase)
             % ATC band cut to one channel above the 2820 MHz threshold:
-            % 2819-2820 MHz. A1 and B1 need no hard separation here and the
-            % stricter list flags them. By hand:
+            % 2819-2820 MHz. B1 sits at 2720 MHz today, so it must move like
+            % A1. A1 and B1 need no hard separation here and the stricter
+            % list flags them. By hand:
             %   before_floor: level 4 (threshold 2820) puts both ATC at
             %     2820, so they share it and the margin (0 of 1) loses;
-            %   first: the margin comes before that level, so one ATC is at
+            %   same_family_first: the margin comes before that level, so one ATC is at
             %     2819 and the other at 2820 (1 of 1 met, 1 ATC below 2820).
             % N2-N3 (NEXRAD, stage B) is met in both. The flexibility goals
-            % still come last: with first, stage A solves the same number
+            % still come last: with either rank, stage A solves the same number
             % of levels.
             pe = pyenv;
             [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
@@ -403,6 +404,7 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             d = testCase.tmp;
             g = testCase.gmf;
             g.agency = ["FAA"; "FAA"; "Air Force"; "Commerce"; "Commerce"; "Commerce"];
+            g.gmf_freq_mhz(g.gmf_serial == "B1") = 2720;
             writetable(g, fullfile(d, "clean.csv"));
             keep = ~(ismember(testCase.lb.tx_gmf_serial, ["A1", "B1"]) & ismember(testCase.lb.rx_gmf_serial, ["A1", "B1"]));
             writetable(testCase.lb(keep, :), fullfile(d, "lb.csv"));
@@ -413,7 +415,7 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             T.value(T.setting == "atc_band_mhz") = "2819-2820";
             T.value(T.setting == "nc_guard_thresholds_mhz") = "2820";
             n_levels = zeros(1, 2);
-            ranks = ["before_floor", "first"];
+            ranks = ["before_floor", "same_family_first"];
             for k = 1:2
                 X = [T; cell2table({"margin_mhz", "1"; "margin_case", "strict"; "margin_rank", ranks(k); ...
                     "flex_goals", "cross_agency_then_waves"}, VariableNames=T.Properties.VariableNames)];
@@ -438,7 +440,56 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             lv = [J.stage_a.levels.level];
             testCase.verifyEqual(J.stage_a.levels(lv == 4).objective, 1);
             testCase.verifyEqual(J.stage_a.levels(lv == 5).objective, -1);
-            testCase.verifyTrue(any(contains(txt, "rank first")));
+            testCase.verifyTrue(any(contains(txt, "rank same_family_first")));
+            testCase.verifyTrue(any(contains(txt, "ATC-ATC 1 of 1, NEXRAD-NEXRAD 1 of 1")));
+        end
+
+        function marginOrderInStageB(testCase)
+            % NEXRAD to NEXRAD before ATC to NEXRAD. Both ATC (A1, B1; B1
+            % at 2720 today) take 2899 or 2900 MHz, and the guard band goal
+            % (fewest below 2900) puts both at 2900; every NEXRAD takes 2900 or 2901 MHz (N3
+            % sits at 2860 today, so it moves). Flagged: N2-N3 and each of
+            % N2, N3 with each of A1, B1 (5 pairs). By hand:
+            %   N2 and N3 both at 2901: 4 mixed pairs met, N2-N3 not (4);
+            %   one at 2900, one at 2901: N2-N3 and 2 mixed pairs met (3).
+            % before_floor counts pairs, so it takes the first;
+            % same_family_first takes the second.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            d = testCase.tmp;
+            g = testCase.gmf;
+            g.gmf_freq_mhz(g.gmf_serial == "N3") = 2860;
+            g.gmf_freq_mhz(g.gmf_serial == "B1") = 2720;
+            writetable(g, fullfile(d, "clean.csv"));
+            lb1 = testCase.lb(1:2, :);    % A1-N1 only, 1 MHz: N1 at 2901
+            lb1.delta_f_required_mhz(:) = 1;
+            writetable(lb1, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            ev = fullfile(d, "ev.csv");
+            writetable(table(["N2"; "A1"; "B1"; "A1"; "B1"], ["N3"; "N2"; "N2"; "N3"; "N3"], 4 * ones(5, 1), ...
+                VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz"]), ev);
+            T = read_settings(fullfile(d, "cpsat_settings_rev1.csv"));
+            T.value(T.setting == "atc_band_mhz") = "2899-2900";
+            T.value(T.setting == "nc_guard_thresholds_mhz") = "2900";
+            T.value(T.setting == "nc_nexrad_band_mhz") = "2900-2901";
+            ranks = ["before_floor", "same_family_first"];
+            met = [0 4; 1 2];    % N2-N3, mixed
+            fq = [2901 2901; 2900 2901];
+            for k = 1:2
+                X = [T; cell2table({"margin_mhz", "1"; "margin_case", "strict"; "margin_rank", ranks(k)}, VariableNames=T.Properties.VariableNames)];
+                f = fullfile(d, "r" + k + ".csv"); writetable(X, f);
+                run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                    settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", ...
+                    out_root=fullfile(d, "o" + k), margin_eval_file=ev);
+                [~, rid] = fileparts(run_dir);
+                M = readtable(fullfile(run_dir, "margin_" + rid + ".csv"), TextType="string");
+                P = readtable(fullfile(run_dir, "plan_" + rid + ".csv"), TextType="string");
+                nn = M.pair_type == "NEXRAD-NEXRAD";
+                testCase.verifyEqual([sum(M.met(nn)), sum(M.met(~nn))], met(k, :));
+                testCase.verifyEqual(unique(M.pair_type(~nn)), "ATC-NEXRAD");
+                testCase.verifyEqual(sort(P.new_freq_mhz(ismember(P.radar_id, ["N2", "N3"])))', fq(k, :));
+            end
         end
     end
 
