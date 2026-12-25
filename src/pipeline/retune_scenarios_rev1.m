@@ -57,7 +57,9 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %   run's status json),
 %   check_failing (separations, not I/N), i_n_radars_above,
 %   i_n_pairs_above, i_n_pairs_worse_than_today, i_n_max_excess_db (the
-%   plan's I/N against the criterion; NaN without config_dir), margin_pairs, margin_met, cpsat_status, atc_below_<t>
+%   plan's I/N against the criterion; NaN without config_dir), margin_pairs, margin_met,
+%   cpsat_status (the weaker stage), goals_not_solved, stay_pairs_short
+%   (plan_exempt_pairs_rev1), atc_below_<t>
 %   (every ATC record ending below t, any left in the core band included)
 %   for each guard band threshold of the first scenario, seconds,
 %   run_dir, source).
@@ -297,7 +299,7 @@ top = c.nexrad_soft_top_mhz;
 if isfield(c, "nc_keep_at_or_below_mhz"), top = c.nc_keep_at_or_below_mhz; end
 r = table(s.scenario, s.group, s.label, s.lb_case, status, VariableNames=["scenario", "group", "label", "lb_case", "status"]);
 vals = struct(core_cleared=NaN, core_total=NaN, core_left="", records_moved=NaN, nexrad_mean_mhz=NaN, ...
-    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", goals_not_solved="", ...
+    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", goals_not_solved="", stay_pairs_short=NaN, ...
     looser=s.looser, neighbor_note="", bounds_applied=NaN, waves=NaN, wave_sizes="", free_radars=NaN, ...
     switch_rules=NaN, cross_agency_rules=NaN, forced_pairs=NaN, clusters=NaN, largest_cluster=NaN, ...
     i_n_radars_above=NaN, i_n_pairs_above=NaN, i_n_pairs_worse_than_today=NaN, i_n_max_excess_db=NaN);
@@ -335,6 +337,7 @@ if run_dir ~= ""
         if isfield(J, "stage_a") && string(J.stage_a.status) ~= "OPTIMAL" && vals.cpsat_status == "OPTIMAL"
             vals.cpsat_status = string(J.stage_a.status);    % the weaker of the two stages (red team 2026-12-25 F2)
         end
+        if isfield(J, "stay_pairs_short"), vals.stay_pairs_short = J.stay_pairs_short; end
         if isfield(J, "goals_not_solved"), vals.goals_not_solved = strjoin(string(J.goals_not_solved(:)'), "; "); end
         if isfield(J, "neighbor_note"), vals.neighbor_note = string(J.neighbor_note); end
         if isfield(J, "bounds_applied"), vals.bounds_applied = numel(J.bounds_applied); end

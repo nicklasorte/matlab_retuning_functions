@@ -69,7 +69,7 @@ C = [side("Interferer", a, T.tx_type); side("Victim", b, T.rx_type)
     "Hybrid separation (MHz)", T.hybrid_mhz, 11, 1
     "Hybrid set by", T.set_by, 19, NaN
     "Hybrid, larger of both directions (MHz)", T.pair_hybrid_mhz, 14, 1
-    "Margin pair", yn(1 + T.margin), 9, NaN
+    "Margin pair (released records included)", yn(1 + T.margin), 12, NaN
     "Separation with the margin (MHz)", T.with_margin_mhz, 13, 1}];
 F = cell(1, numel(sheets));
 for k = 1:numel(sheets)    % one plan per sheet; read them all before writing
@@ -81,11 +81,13 @@ w = cell(1, numel(names));
 d = cell(1, numel(names));
 [w{1}, d{1}] = write_sheet(C, tmp, names(1));
 for k = 1:numel(sheets)
+    wave = F{k}.switch_wave;
+    wave(F{k}.status == "Released") = 0;    % off before any radar retunes: the plan's separations don't cover it
     C = [side("", (1:height(gmf))', string(gmf.radar_type))
         {"New frequency (MHz)", F{k}.new_freq_mhz, 12, 1
         "Change (MHz)", F{k}.change_mhz, 10, 1
         "Status", F{k}.status, 11, NaN
-        "Switch wave", F{k}.switch_wave, 9, 0}];
+        "Switch wave (0: off before wave 1)", wave, 11, 0}];
     [w{k + 1}, d{k + 1}] = write_sheet(C, tmp, names(k + 1));
 end
 format_workbook_rev1(app, tmp, w, d, page_header=opts.page_header);

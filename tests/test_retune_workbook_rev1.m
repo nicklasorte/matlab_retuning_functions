@@ -225,6 +225,21 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(F.switch_wave, [1; NaN; 1; NaN; NaN]);
         end
 
+        function released_records_go_off_before_wave_1(testCase)
+            % The plan sheet: A2 (released before the plan) and B1 (released
+            % in it) show 0; retuned records show wave 1; C1 stays: blank.
+            d = testCase.write_plan("p1", ["A1"; "N1"; "B1"; "C1"], [2850; 2910; 2780; 2950], [0; 0; 1; 0], ["A2"; ""; ""; ""]);
+            x = fullfile(d, "w.xlsx");
+            fam = unique(string(testCase.gmf.family)) + "/*";
+            write_retune_workbook_rev1([], x, testCase.gmf, testCase.rows(), "Plan", d, groups=[fam, repmat("All", numel(fam), 1)]);
+            R = readtable(x, Sheet="Plan", TextType="string", VariableNamingRule="preserve");
+            w = R.("Switch wave (0: off before wave 1)");
+            [~, k] = ismember(["A1"; "A2"; "N1"; "B1"; "C1"], R.("GMF serial"));
+            testCase.verifyEqual(w(k), [1; 0; 1; 0; NaN]);
+            L = readtable(x, Sheet="Link budget", TextType="string", VariableNamingRule="preserve");
+            testCase.verifyTrue(ismember("Margin pair (released records included)", string(L.Properties.VariableNames)));
+        end
+
         function plan_must_cover_every_record(testCase)
             d = testCase.write_plan("p1", ["A1"; "N1"; "B1"], [2850; 2910; 2800], [0; 0; 0], ["A2"; ""; ""]);
             testCase.verifyError(@() plan_frequency_rows_rev1([], testCase.gmf, d), "retune:workbook");
