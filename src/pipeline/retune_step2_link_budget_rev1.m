@@ -64,7 +64,7 @@ diary(fullfile(opts.out_folder, "link_budget_log_" + run_id + sfx + ".txt"));
 cleanup = onCleanup(@() diary("off"));
 fprintf("Path loss: %s\nGain: %s\n", pathloss_csv, mag_csv);
 
-radars = readtable(opts.radar_csv, TextType="string", Delimiter=",");
+radars = read_radar_table_rev1(app, opts.radar_csv);
 pl = read_split_csv_rev1(app, pathloss_csv);    % whole tables, companions joined back
 mg = read_split_csv_rev1(app, mag_csv);
 cfg = load_link_budget_config_rev1(app, opts.config_dir);
@@ -76,7 +76,6 @@ deps = env.deps;
 if ~isempty(opts.states)
     radars = radars(ismember(radars.state, opts.states), :);
 end
-radars.not_simultaneous_group = fillmissing(string(radars.not_simultaneous_group), "constant", "");
 % Stop on misaligned records (serials, both ends), a stale screen (any
 % change to records, systems, pair inputs, settings, or dependencies), or
 % gain computed at another percentile.

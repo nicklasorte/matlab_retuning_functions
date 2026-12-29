@@ -60,6 +60,24 @@ classdef test_retune_step2_pathloss_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(height(itm), 0);
         end
 
+        function radarsThatNeverRunTogetherHaveNoPair(testCase)
+            % A1, A2, B1, B2 in one group: 4*3 = 12 of the 20 directed
+            % pairs drop out, leaving C with each of the four, both ways: 8.
+            % 700 records of another state come first, so the group column
+            % looks blank to readtable, as it does with a real table.
+            T = readtable(testCase.clean, setvartype(detectImportOptions(testCase.clean, Delimiter=","), "not_simultaneous_group", "string"));
+            T.not_simultaneous_group = repmat("", height(T), 1);
+            T.not_simultaneous_group(startsWith(string(T.gmf_serial), "FAA")) = "ATC|VA|MADE UP";
+            F = repmat(T(string(T.gmf_serial) == "C   000105", :), 700, 1);
+            F.state = repmat({'ZZ'}, 700, 1);
+            F.gmf_serial = cellstr("Z   " + (1000:1699)');
+            f = fullfile(testCase.tmp, "clean_group.csv");
+            writetable([F; T], f);
+            p = read_split_csv_rev1([], testCase.run_pl("g", radar_csv=f, states="VA"));
+            testCase.verifyEqual(height(p), 8);
+            testCase.verifyTrue(all(xor(p.tx_serial == "C   000105", p.rx_serial == "C   000105")));
+        end
+
         function statesNameTheRun(testCase)
             % A state list adds _partial_<states> to the run id.
             f = testCase.run_pl("b", states="VA");

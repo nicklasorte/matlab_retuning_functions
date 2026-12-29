@@ -83,8 +83,7 @@ end
 diary(fullfile(opts.out_folder, "step2_pieces_log_" + run_id + ".txt"));
 cleanup = onCleanup(@() diary("off"));
 
-radars = readtable(opts.radar_csv, TextType="string", Delimiter=",");
-radars.not_simultaneous_group = fillmissing(string(radars.not_simultaneous_group), "constant", "");
+radars = read_radar_table_rev1(app, opts.radar_csv);
 if ~isempty(opts.states)
     radars = radars(ismember(radars.state, opts.states), :);
 end
