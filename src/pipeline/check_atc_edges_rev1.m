@@ -1,7 +1,7 @@
-function V = check_atc_edges_rev1(app, P, curves, band_mhz, level_db)
+function V = check_atc_edges_rev1(app, P, curves, band_mhz, level_db, may_stay)
 %check_atc_edges_rev1  Whether each radar's fundamental is inside a band at its final frequency.
 %
-%   V = check_atc_edges_rev1(app, P, curves, band_mhz, level_db) returns
+%   V = check_atc_edges_rev1(app, P, curves, band_mhz, level_db, may_stay) returns
 %   one row per record of P (radar_id, radar_type, final_freq_mhz; NaN for
 %   a released record, which gets no row): radar_id, radar_type,
 %   final_freq_mhz, edge_lo_mhz, edge_hi_mhz (the edges of the
@@ -12,6 +12,9 @@ function V = check_atc_edges_rev1(app, P, curves, band_mhz, level_db)
 %   given: the tuned frequency is in the band, and at and beyond each band
 %   edge the curve is at least level_db down.
 %
+%   may_stay  record ids that may be outside (core records the plan left in
+%   place). Errors: retune:cpsatStep3 when any other record is outside.
+%
 %   Built-ins: interp1, groupsummary, ismember.
 arguments
     app
@@ -19,6 +22,7 @@ arguments
     curves table
     band_mhz (1, 2) double {mustBeFinite}
     level_db (1, 1) double {mustBePositive, mustBeFinite}
+    may_stay (:, 1) string
 end
 P = P(isfinite(P.final_freq_mhz), :);
 typ = string(P.radar_type); f = P.final_freq_mhz;
@@ -38,6 +42,11 @@ end
 V = table(string(P.radar_id), typ, f, f - W.half_lo_mhz(k), f + W.half_hi_mhz(k), lo, hi, ...
     f >= band_mhz(1) & f <= band_mhz(2) & lo >= level_db - 1e-6 & hi >= level_db - 1e-6, ...
     VariableNames=["radar_id", "radar_type", "final_freq_mhz", "edge_lo_mhz", "edge_hi_mhz", "att_lo_db", "att_hi_db", "inside"]);
+bad = setdiff(V.radar_id(~V.inside), may_stay);
+if ~isempty(bad)
+    error("retune:cpsatStep3", "%d ATC records end outside %g-%g MHz but aren't core records left in place (first: %s).", ...
+        numel(bad), band_mhz(1), band_mhz(2), bad(1));
+end
 end
 
 function a = least(x, y, d, s)

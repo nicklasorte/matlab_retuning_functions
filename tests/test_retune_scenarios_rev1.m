@@ -137,6 +137,13 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S.status, ["ok"; "ok"]);
             testCase.verifyEqual(S.atc_outside_band, [NaN; 0]);
             testCase.verifyEqual(S.core_cleared, S.core_total);
+            testCase.verifyEqual(S.core_edge_total, [NaN; 0]);      % no ATC is at 2800 MHz or the top edge
+            % Changed emission curves solve ON again and keep OFF.
+            f_e = fullfile(L.config_dir, "tx_emission_masks_rev1.csv");
+            T = readlines(f_e, EmptyLineRule="skip");
+            writelines([T; replace(T(end), extractBefore(T(end), ","), "OTHER")], f_e);
+            S = readtable(run("oe", "config_dir", L.config_dir), TextType="string");
+            testCase.verifyEqual(S.status, ["ok (kept)"; "ok"]);
         end
 
         function badColumnStopsBeforeAnySolve(testCase)

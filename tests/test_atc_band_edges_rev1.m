@@ -147,8 +147,35 @@ classdef test_atc_band_edges_rev1 < matlab.unittest.TestCase
             [R, m] = cpsat_records_rev1([], P, c);
             at = @(id) find(R.record_id == id);
             testCase.verifyEqual(sort(R.record_id(m.core))', ["A1", "B1", "C1"]);
-            testCase.verifyEqual(R.w_move([at("A1") at("B1") at("C1") at("D1")])', [1e6 1e6 1e6 0]);
+            % One record (C1) is only over the edge, so a record in 2700-2800
+            % weighs 1e6 * (1 + 1): more than every edge-only record together.
+            testCase.verifyEqual(R.w_move([at("A1") at("B1") at("C1") at("D1")])', [2e6 2e6 1e6 0]);
+            testCase.verifyEqual(R.record_id(m.edge_only), "C1");
             testCase.verifyEqual([R.cand_lo_mhz(m.atc) R.cand_hi_mhz(m.atc)], repmat([2802 2899], 4, 1));
+        end
+
+        function a_radar_inside_on_a_half_channel_may_stay(testCase)
+            % D1 at 2801.5: edges 2801.0 and 2802.0, inside, though its
+            % lowest whole channel is 2802. At 2801.4 the edge is 2800.9.
+            c = testCase.with_range("atc_emission_band_mhz", "2801-2900", "atc_edge_att_db", "3");
+            for f = [2801.5 2801.4]
+                testCase.gmf.gmf_freq_mhz(5) = f;
+                P = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c, "n1", "n2");
+                [R, m] = cpsat_records_rev1([], P, c);
+                testCase.verifyEqual(m.core(R.record_id == "D1"), f == 2801.4);
+            end
+        end
+
+        function a_radar_in_the_band_isnt_traded_for_one_at_its_edge(testCase)
+            % A1 (2710) and C1 (2800) need 98 MHz and only one can leave
+            % (97 MHz of channels): A1 leaves, C1 stays on 2800.
+            testCase.lb = table(["A1"; "C1"], ["C1"; "A1"], [98; 98], VariableNames=["tx_gmf_serial", "rx_gmf_serial", "delta_f_required_mhz"]);
+            [plan, txt, J] = testCase.solve("atc_emission_band_mhz", "2801-2900", "atc_edge_att_db", "3");
+            f = @(id) plan.new_freq_mhz(plan.radar_id == id);
+            testCase.verifyGreaterThanOrEqual(f("A1"), 2898);
+            testCase.verifyEqual(f("C1"), 2800);
+            testCase.verifyEqual([J.core_edge_total, J.core_edge_left], [1 1]);
+            testCase.verifyTrue(any(contains(txt, "2700-2800 MHz: 2 core records, 0 left") & contains(txt, "band edge only: 1, 1 left")));
         end
 
         function an_atc_on_the_top_edge_must_leave(testCase)
@@ -203,10 +230,38 @@ classdef test_atc_band_edges_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() f("A1|B1"), "retune:cpsatProblem");
         end
 
-        function a_listed_pair_outside_the_run_is_skipped(testCase)
-            c = read_cpsat_settings_rev1([], testCase.settings("todays_separation_pairs", "Y1|Y2"));    % a run of some states
-            [~, ~, info] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, c, "n1", "n2");
-            testCase.verifyEqual(info.n_listed_rows, 0);
+        function listed_pairs_outside_the_run_are_skipped(testCase)
+            % Records X, Y, Z in the step 1 table; the run has X and Y.
+            p = ["X  1", "Y 1"; "Y 1", "Z 1"];
+            [q, skipped] = listed_pairs_in_run_rev1([], p, ["X  1"; "Y 1"; "Z 1"], ["X  1"; "Y 1"], "retune:cpsatStep3");
+            testCase.verifyEqual(q, p(1, :));
+            testCase.verifyEqual(skipped, p(2, :));
+            % An id that isn't in the step 1 table (one space lost) stops.
+            testCase.verifyError(@() listed_pairs_in_run_rev1([], ["X 1", "Y 1"], ["X  1"; "Y 1"], ["X  1"; "Y 1"], "retune:cpsatStep3"), "retune:cpsatStep3");
+            q = listed_pairs_in_run_rev1([], strings(0, 2), "A", "A", "retune:cpsatStep3");
+            testCase.verifySize(q, [0 2]);
+        end
+
+        function the_solve_stops_on_a_mistyped_pair(testCase)
+            testCase.verifyError(@() testCase.solve("todays_separation_pairs", "A1|ZZ"), "retune:cpsatStep3");
+            testCase.verifyError(@() testCase.solve("todays_separation_pairs", "YY|ZZ"), "retune:cpsatStep3");
+        end
+
+        function the_edge_rule_needs_released_records_gone(testCase)
+            f = testCase.settings("atc_emission_band_mhz", "2801-2900", "atc_edge_att_db", "3");
+            T = readlines(f);
+            T(startsWith(T, "release_first")) = "release_first,false";
+            writelines(T, f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+        end
+
+        function the_edge_check_stops_a_bad_plan(testCase)
+            % R1 at 2801 is outside. Fine if it's a radar left in place; a stop if not.
+            P = table(["R1"; "R2"], ["ASR-9"; "ASR-9"], [2801; 2850], VariableNames=["radar_id", "radar_type", "final_freq_mhz"]);
+            V = check_atc_edges_rev1([], P, testCase.curves, [2801 2900], 3, "R1");
+            testCase.verifyEqual(V.inside', [false true]);
+            testCase.verifyError(@() check_atc_edges_rev1([], P, testCase.curves, [2801 2900], 3, "R2"), "retune:cpsatStep3");
+            testCase.verifyError(@() check_atc_edges_rev1([], P, testCase.curves, [2801 2900], 3, strings(0, 1)), "retune:cpsatStep3");
         end
 
         function the_edge_check_uses_the_curve(testCase)
@@ -217,7 +272,7 @@ classdef test_atc_band_edges_rev1 < matlab.unittest.TestCase
             t = ["ASR-9"; "ASR-9"; "ASR-9"; "ASR-9"; "ASR-9"; "SKEW"; "SKEW"; "ASR-9"];
             f = [2801; 2802; 2899; 2900; 2710; 2803; 2804; NaN];
             V = check_atc_edges_rev1([], table("R" + (1:8)', t, f, VariableNames=["radar_id", "radar_type", "final_freq_mhz"]), ...
-                testCase.curves, [2801 2900], 3);
+                testCase.curves, [2801 2900], 3, "R" + (1:8)');
             testCase.verifyEqual(V.radar_id', "R" + (1:7));      % the released record has no row
             testCase.verifyEqual(V.inside', [false true true false false false true]);
             testCase.verifyEqual([V.edge_lo_mhz(2) V.edge_hi_mhz(2)], [2801.5 2802.5], AbsTol=1e-12);

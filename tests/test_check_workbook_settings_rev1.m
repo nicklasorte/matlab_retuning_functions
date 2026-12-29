@@ -95,6 +95,13 @@ classdef test_check_workbook_settings_rev1 < matlab.unittest.TestCase
             testCase.scen.add_mhz = ["0"; missing]; testCase.verifyWarningFree(@() testCase.check_all());
         end
 
+        function scenario_with_its_own_listed_pairs(testCase)
+            testCase.scen.todays_separation_pairs = ["A 1|B 1"; missing];
+            testCase.stops();
+            testCase.base = [testCase.base; table("todays_separation_pairs", "A 1|B 1", "made up", VariableNames=testCase.base.Properties.VariableNames)];
+            testCase.check_all();      % the same pairs as the base: fine
+        end
+
         function margin_level_and_size(testCase)
             testCase.set_base("margin_case", "m10"); testCase.stops();       % S2's margin is at -10 dB, the screen at -6
             testCase.set_base("margin_case", "m6");

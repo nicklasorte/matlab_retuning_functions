@@ -132,6 +132,13 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function a_listed_pair_never_gets_more(testCase)
+            % A1>N1 needs 0 MHz; the radars are 10 MHz apart today: still 0.
+            r = testCase.row(testCase.rows("todays_pairs", ["A1", "N1"]), "A1", "N1");
+            testCase.verifyEqual(r.hybrid_mhz, 0);
+            testCase.verifyEqual(r.set_by, "None needed");
+        end
+
         function separation_at_the_ceiling_is_calculated(testCase)
             % B1>C1 calculated at exactly 100 MHz; today's 170 is no cap.
             testCase.ev.delta_f_calculated_mhz(7) = 100;

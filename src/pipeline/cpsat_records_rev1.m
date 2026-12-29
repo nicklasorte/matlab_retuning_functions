@@ -13,7 +13,10 @@ function [R, m] = cpsat_records_rev1(app, P, c)
 %   With c.atc_emission_band_mhz, each ATC record's band is its radar
 %   type's row of c.atc_range (atc_channel_range_rev1) within
 %   c.atc_band_mhz, and an ATC record outside its range today moves and
-%   counts as core.
+%   counts as core
+%   (m.core; m.edge_only for the ones outside c.core_band_mhz). Clearing
+%   one record of c.core_band_mhz outweighs clearing every edge-only
+%   record, so a radar isn't left in that band to move one off its edge.
 %   First goal, ranked by weights: core records cleared (w_core); with
 %   c.hybrid, second records kept (w_keep_hybrid); NEXRAD at or above
 %   c.bonus_at_mhz (w_bonus); fewest ATC below c.avoid_below_mhz (w_below).
@@ -48,6 +51,7 @@ end
 core = mv & cur >= c.core_band_mhz(1) & cur < c.core_band_mhz(2);
 lo = c.atc_band_mhz(1) * atc + c.nexrad_band_mhz(1) * nex;
 hi = c.atc_band_mhz(2) * atc + c.nexrad_band_mhz(2) * nex;
+edge_only = false(n, 1);
 if isfield(c, "atc_emission_band_mhz") && all(isfinite(c.atc_emission_band_mhz))
     if ~isfield(c, "atc_range") || height(c.atc_range) == 0
         error("retune:cpsatRecords", "atc_emission_band_mhz needs the channel range of each radar type (atc_range).");
@@ -58,7 +62,10 @@ if isfield(c, "atc_emission_band_mhz") && all(isfinite(c.atc_emission_band_mhz))
     end
     r_lo = c.atc_range.lo_mhz(k); r_hi = c.atc_range.hi_mhz(k);
     out = false(n, 1);
-    out(atc) = cur(atc) < r_lo | cur(atc) > r_hi;
+    % from the edges, not the whole-MHz range: a radar on a half channel can be inside
+    out(atc) = cur(atc) - c.atc_range.half_lo_mhz(k) < c.atc_emission_band_mhz(1) - 1e-9 | ...
+        cur(atc) + c.atc_range.half_hi_mhz(k) > c.atc_emission_band_mhz(2) + 1e-9;
+    edge_only = out & ~core;
     mv = mv | out;
     core = core | out;
     lo(atc) = max(lo(atc), r_lo);
@@ -81,7 +88,7 @@ if any(mv & stp == 0)
 end
 R = table(P.radar_id, g, stp .* mv, cur, lo, hi, ...
     VariableNames=["record_id", "group", "step", "current_freq_mhz", "cand_lo_mhz", "cand_hi_mhz"]);
-R.w_move = w_core * core;
+R.w_move = w_core * (core * (1 + nnz(edge_only)) - edge_only * nnz(edge_only));    % core band records above every edge-only one together
 R.bonus_at_or_above_mhz = NaN(n, 1); R.bonus_at_or_above_mhz(nex & mv) = c.bonus_at_mhz;
 R.w_bonus = c.w_bonus * (nex & mv);
 R.penalty_below_mhz = NaN(n, 1); R.penalty_below_mhz(atc & mv) = c.avoid_below_mhz;
@@ -126,5 +133,5 @@ if ~ok
     error("retune:cpsatRecords", "First-goal weights don't rank strictly (%d optional records, %d NEXRAD and %d ATC movers).", ...
         n_opt, nnz(nex & mv), nnz(atc & mv));
 end
-m = struct(core=core, nex=nex, atc=atc, mv=mv, w_core=w_core);
+m = struct(core=core, edge_only=edge_only, nex=nex, atc=atc, mv=mv, w_core=w_core);
 end

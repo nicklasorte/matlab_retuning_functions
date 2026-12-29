@@ -41,7 +41,8 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %   checked on the curve (check_atc_edges_rev1) and written to
 %   atc_edges_<run>.csv and the plan's edge_lo_mhz and edge_hi_mhz. Only a
 %   core record left in place may be outside the band; the summary and the
-%   status json (atc_outside_band) count those.
+%   status json (atc_outside_band) count those. The summary counts the core records of
+%   core_band_mhz and the ones only over the band edge apart.
 %
 %   neighbor_dir ("" for none): the run folder of a finished or failed run
 %   (a scenario's looser neighbor). Its plans become solver hints (stage A
@@ -123,9 +124,11 @@ if ~isempty(text_cols)
     gio = setvartype(gio, text_cols, "string");
 end
 gmf = readtable(opts.gmf_file, gio);
+all_ids = string(gmf.gmf_serial);
 if ~isempty(opts.states)
     gmf = gmf(ismember(gmf.state, opts.states), :);
 end
+[c.todays_separation_pairs, pairs_out] = listed_pairs_in_run_rev1(app, c.todays_separation_pairs, all_ids, string(gmf.gmf_serial), "retune:cpsatStep3");
 if c.separation == "calculated"
     % The calculated separation only, at most the ceiling, with no GMF cap
     % (Nick, December 18, 2026); rows from the link budget's evaluated
@@ -312,31 +315,32 @@ plan.kept = double(kept);
 plan.released = double(rel);
 plan.new_freq_mhz = fin;
 plan.switch_seq = S.plan.switch_seq;
-edge_text = strings(0, 1); n_outside = NaN;
+edge_text = strings(0, 1); n_outside = NaN; n_edge = [NaN NaN];
 if edge_rule
     % Independent check of the ATC edges on the final frequencies, which
     % reads the curves, not the channel ranges the solver had.
     fe = plan.current_freq_mhz; fe(moved) = fin(moved); fe(rel) = NaN;
     a = m.atc & ~rel;
+    writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));    % saved before the check, which can stop
     Ve = check_atc_edges_rev1(app, table(plan.radar_id(a), plan.radar_type(a), fe(a), VariableNames=["radar_id", "radar_type", "final_freq_mhz"]), ...
-        curves, c.atc_emission_band_mhz, c.atc_edge_att_db);
+        curves, c.atc_emission_band_mhz, c.atc_edge_att_db, plan.radar_id(m.core & kept));
     writetable(Ve, fullfile(run_dir, "atc_edges_" + run_id + ".csv"));
     plan.edge_lo_mhz = NaN(height(plan), 1); plan.edge_hi_mhz = NaN(height(plan), 1);
     plan.edge_lo_mhz(a) = Ve.edge_lo_mhz; plan.edge_hi_mhz(a) = Ve.edge_hi_mhz;
-    out_id = Ve.radar_id(~Ve.inside);
-    n_outside = numel(out_id);
-    bad_id = setdiff(out_id, plan.radar_id(m.core & kept));
-    if ~isempty(bad_id)
-        writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
-        error("retune:cpsatStep3", "%d ATC records end outside %g-%g MHz but aren't core records left in place (first: %s; %s).", ...
-            numel(bad_id), c.atc_emission_band_mhz(1), c.atc_emission_band_mhz(2), bad_id(1), run_dir);
-    end
+    n_outside = nnz(~Ve.inside);
     edge_text = sprintf("ATC emission band %g-%g MHz (fundamental to %g dB down): %d records checked, outside: %d (core records left in place)", ...
         c.atc_emission_band_mhz, c.atc_edge_att_db, height(Ve), n_outside);
+    in_band = m.core & ~m.edge_only;
+    n_edge = [nnz(m.edge_only), nnz(m.edge_only & kept)];
+    edge_text = [edge_text; sprintf("%g-%g MHz: %d core records, %d left; ATC outside the emission band at the band edge only: %d, %d left", ...
+        c.core_band_mhz, nnz(in_band), nnz(in_band & kept), n_edge)];
 end
 if ~isempty(c.todays_separation_pairs)
     edge_text = [edge_text; "pairs kept at today's separation: " + strjoin(join(c.todays_separation_pairs, "|", 2), "; ") + ...
         " (" + info.n_listed_rows + " rows lowered)"];
+end
+if ~isempty(pairs_out)
+    edge_text = [edge_text; "listed pairs outside this run: " + strjoin(join(pairs_out, "|", 2), "; ")];
 end
 % Independent check: the switch order replayed with every row, released
 % records dropped (they bind nothing).
@@ -402,7 +406,7 @@ end
 st = struct(status=S.status, goals_not_solved={cellstr(unsolved)}, stay_pairs_short=Xs.n, stay_worst_short_mhz=Xs.worst_mhz, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
     cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
     neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used, ...
-    atc_outside_band=n_outside, switch_waves=Sv, workers=n_workers, seed=seed, dtime=dtime, ...
+    atc_outside_band=n_outside, core_edge_total=n_edge(1), core_edge_left=n_edge(2), switch_waves=Sv, workers=n_workers, seed=seed, dtime=dtime, ...
     wall_capped=S.wall_capped || (~isempty(Sa) && Sa.wall_capped));
 if nc
     st.stage_a = struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...

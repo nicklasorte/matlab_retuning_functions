@@ -68,6 +68,7 @@ gmf = read_cols(opts.gmf_file, ["gmf_serial", "radar_type", "location_key", "fam
     ["site_id", "lat_deg", "lon_deg", "ant_height_m", "gmf_freq_mhz"]);
 ev = read_cols(ev_file, ["tx_serial", "rx_serial", "tx_type", "rx_type"], ["delta_f_calculated_mhz", "delta_f_current_mhz", ...
     "in_db", "i_n_no_fdr_db", "fdr_current_db", "i_n_current_db"]);
+all_ids = gmf.gmf_serial;
 if ~isempty(opts.states)
     gmf = gmf(ismember(gmf.state, opts.states), :);
 end
@@ -79,6 +80,7 @@ end
 gain = read_split_csv_rev1([], opts.gain_file);
 otr = fdr_type_pairs_rev1([], load_link_budget_config_rev1([], opts.config_dir));
 
+opts.todays_pairs = listed_pairs_in_run_rev1(app, opts.todays_pairs, all_ids, gmf.gmf_serial, "retune:workbook");
 T = link_budget_pair_rows_rev1(app, gmf, ev, gain, otr, sys, screen_in_db=opts.screen_in_db, ceiling_mhz=opts.ceiling_mhz, ...
     cap_from_mhz=opts.cap_from_mhz, margin_mhz=opts.margin_mhz, todays_pairs=opts.todays_pairs);
 z = NaN(numel(opts.sheets), 1);
