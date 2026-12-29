@@ -120,6 +120,18 @@ classdef test_retune_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(sort(T.tx_serial(T.margin) + T.rx_serial(T.margin))', ["A1N1", "A2N1", "N1A1", "N1A2"]);
         end
 
+        function a_listed_pair_takes_todays_separation(testCase)
+            % A and B are 30 MHz apart today: B1>A1 (calculated 40, below the
+            % ceiling) becomes 30 when the pair is listed, in either order.
+            for p = {["A2", "B1"], ["B1", "A1"]}
+                T = testCase.rows("todays_pairs", p{1});
+                r = testCase.row(T, "B1", "A1");
+                testCase.verifyEqual([r.calculated_mhz r.ceiling_mhz r.hybrid_mhz r.pair_hybrid_mhz], [40 40 30 30]);
+                testCase.verifyEqual(r.set_by, "Today's separation (listed pair)");
+                testCase.verifyEqual(testCase.row(T, "B1", "C1").hybrid_mhz, 100);
+            end
+        end
+
         function separation_at_the_ceiling_is_calculated(testCase)
             % B1>C1 calculated at exactly 100 MHz; today's 170 is no cap.
             testCase.ev.delta_f_calculated_mhz(7) = 100;
