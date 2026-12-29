@@ -135,6 +135,36 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyGreaterThan(now_.datenum, old.datenum);
         end
 
+        function the_band_edges_and_a_listed_pair_reach_every_step(testCase)
+            % The rule in the CP-SAT sheet, and the ATC radars A (2705 and
+            % 2715 MHz) and B (2750 and 2760 MHz) as a listed pair: 35 MHz
+            % apart today, 40 MHz (the ceiling) without the list, since
+            % gmf_cap is record here. The plan, the scenario, and the
+            % workbook (which checks itself against both plans) agree.
+            a = testCase.args;
+            rd = fullfile(testCase.work, "data", "rev1");
+            x = a{find(cellfun(@(v) isequal(v, "inputs_xlsx"), a)) + 1};
+            C = readtable(x, Sheet="cpsat_settings", TextType="string");
+            C.value(C.setting == "gmf_cap") = "record";
+            C.value(C.setting == "gmf_cap_from_mhz") = "none";
+            C = [C; table(["atc_emission_band_mhz"; "atc_edge_att_db"; "todays_separation_pairs"], ...
+                ["2801-2900"; "3"; "FAA 000102|FAA 000103"], VariableNames=["setting", "value"])];
+            writetable(C, x, Sheet="cpsat_settings", WriteMode="overwritesheet");
+            retune_pipeline_rev1([], a{:});
+            run = strtrim(readlines(fullfile(rd, "final_plan_run.txt"), EmptyLineRule="skip"));
+            V = readtable(fullfile(rd, "step3", run, "atc_edges_" + run + ".csv"), TextType="string", Delimiter=",");
+            testCase.verifyTrue(all(V.inside == 1));
+            F = readtable(fullfile(rd, "step3", run, "edges_" + run + ".csv"), TextType="string", Delimiter=",");
+            r = ismember(F.tx, ["FAA 000101", "FAA 000102"]) & ismember(F.rx, ["FAA 000103", "FAA 000104"]);
+            testCase.verifyEqual(unique(F.required_mhz(r)), 35);
+            testCase.verifyEqual(unique(F.required_lb_mhz(r)), 40);
+            S = readtable(fullfile(rd, "step3", "scenarios", "scenarios_summary.csv"), TextType="string", Delimiter=",");
+            testCase.verifyEqual(S.atc_outside_band, 0);
+            w = dir(fullfile(rd, "workbook", "*.xlsx"));
+            W = readtable(fullfile(w.folder, w.name), Sheet="Link budget", TextType="string", VariableNamingRule="preserve");
+            testCase.verifyTrue(any(W.("Hybrid set by") == "Today's separation (listed pair)"));
+        end
+
         function a_bad_setting_stops_before_step_1(testCase)
             a = testCase.args;
             k = find(cellfun(@(v) isequal(v, "states"), a));

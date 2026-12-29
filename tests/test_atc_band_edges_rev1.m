@@ -252,6 +252,14 @@ classdef test_atc_band_edges_rev1 < matlab.unittest.TestCase
             testCase.verifyTrue(isnan(plan.edge_lo_mhz(plan.radar_id == "N1")));
         end
 
+        function without_the_rule_the_solve_reports_no_edges(testCase)
+            [plan, txt, J] = testCase.solve();
+            testCase.verifyFalse(ismember("edge_lo_mhz", string(plan.Properties.VariableNames)));
+            testCase.verifyFalse(any(contains(txt, "ATC emission band")));
+            testCase.verifyEmpty(J.atc_outside_band);     % NaN is null in JSON
+            testCase.verifyEqual(plan.new_freq_mhz(plan.radar_id == "C1") >= 2800, true);
+        end
+
         function the_rule_needs_the_curves(testCase)
             d = testCase.tmp;
             writetable(testCase.gmf, fullfile(d, "clean.csv")); writetable(testCase.lb, fullfile(d, "lb.csv")); writetable(testCase.ga, fullfile(d, "ga.csv"));

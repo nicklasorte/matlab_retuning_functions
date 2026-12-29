@@ -71,7 +71,7 @@ for p = ps.workbook_plans(:)'
         end
         r = scen(k, :);
         c = scenario_settings_rev1(app, base, r, p);
-        for f = ["separation", "calculated_ceiling_mhz", "gmf_cap", "gmf_cap_from_mhz"]
+        for f = ["separation", "calculated_ceiling_mhz", "gmf_cap", "gmf_cap_from_mhz", "todays_separation_pairs"]
             if ~isequaln(c.(f), b.(f))
                 error("retune:inputsWorkbook", "workbook_plans: scenario %s has its own %s; the workbook shows the baseline's separations.", p, f);
             end

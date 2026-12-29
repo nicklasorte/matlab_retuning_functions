@@ -20,6 +20,7 @@ function out = retune_workbook_rev1(app, opts)
 %     run_dirs      step 3 run folder of each plan sheet
 %     groups        n x 2: "family/agency" ("*": any) and the group shown
 %     screen_in_db  only pairs above this I/N on one channel get a row
+%     todays_pairs  optional; pairs that keep today's separation (link_budget_pair_rows_rev1)
 %     ceiling_mhz, cap_from_mhz, margin_mhz   the plans' separation rule
 %                   (link_budget_pair_rows_rev1)
 %     states        only these states (as step 3 took them; empty: all)
@@ -50,6 +51,7 @@ arguments
     opts.states (1, :) string = string.empty(1, 0)
     opts.check_plans (1, 1) logical = true
     opts.page_header (1, 1) string = ""
+    opts.todays_pairs (:, 2) string = strings(0, 2)
 end
 for f = ["file", "gmf_file", "lb_file", "gain_file", "config_dir", "sheets", "run_dirs", "groups", "screen_in_db", "ceiling_mhz", "cap_from_mhz", "margin_mhz"]
     if ~isfield(opts, f)
@@ -78,7 +80,7 @@ gain = read_split_csv_rev1([], opts.gain_file);
 otr = fdr_type_pairs_rev1([], load_link_budget_config_rev1([], opts.config_dir));
 
 T = link_budget_pair_rows_rev1(app, gmf, ev, gain, otr, sys, screen_in_db=opts.screen_in_db, ceiling_mhz=opts.ceiling_mhz, ...
-    cap_from_mhz=opts.cap_from_mhz, margin_mhz=opts.margin_mhz);
+    cap_from_mhz=opts.cap_from_mhz, margin_mhz=opts.margin_mhz, todays_pairs=opts.todays_pairs);
 z = NaN(numel(opts.sheets), 1);
 checks = table(opts.sheets(:), z, z, VariableNames=["sheet", "separations", "margin_pairs"]);
 if opts.check_plans

@@ -112,6 +112,33 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual([S.i_n_radars_above, S.i_n_pairs_above, S.check_failing], [2, 2, 0]);
         end
 
+        function aScenarioCanUseTheAtcBandEdges(testCase)
+            % OFF is the sheet; ON keeps the ATC fundamental in 2801-2900
+            % MHz: no ATC outside. Without config_dir nothing solves.
+            pe = pyenv;
+            [st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+            testCase.assumeEqual(st, 0, "no ortools");
+            L = retune_test_laydown_rev1(testCase, fullfile(testCase.tmp, "lay"));
+            f = testCase.files;
+            g = readtable(f.gmf, TextType="string");
+            g.lat_deg = 40*ones(height(g), 1); g.lon_deg = -(100:99 + height(g))';
+            writetable(g, f.gmf);
+            n = [NaN; NaN];
+            writetable(table(["A1"; "N1"], ["N1"; "A1"], ["ASR-9"; "WSR-88D"], ["WSR-88D"; "ASR-9"], n, [50; 50], [10; 10], [5; 5], n, n, ...
+                VariableNames=["tx_serial", "rx_serial", "tx_type", "rx_type", "delta_f_calculated_mhz", "delta_f_current_mhz", ...
+                "in_db", "i_n_no_fdr_db", "fdr_current_db", "i_n_current_db"]), replace(f.lb, ".csv", "_evaluated.csv"));
+            sc = fullfile(testCase.tmp, "scen.csv");
+            writelines(["scenario,atc_emission_band_mhz,atc_edge_att_db,todays_separation_pairs"; "OFF,,,"; "ON,2801-2900,3,A1|B1"], sc);
+            run = @(o, varargin) retune_scenarios_rev1([], varargin{:}, scenarios_file=sc, cpsat_file=f.cpsat, lb_file=f.lb, ...
+                gmf_file=f.gmf, settings_file=f.ga, step1_phase="n1", step2_phase="n2", out_root=fullfile(testCase.tmp, o));
+            testCase.verifyError(@() run("oe"), "retune:scenarios");
+            testCase.verifyFalse(isfile(fullfile(testCase.tmp, "oe", "scenarios_summary.csv")));
+            S = readtable(run("oe", "config_dir", L.config_dir), TextType="string");
+            testCase.verifyEqual(S.status, ["ok"; "ok"]);
+            testCase.verifyEqual(S.atc_outside_band, [NaN; 0]);
+            testCase.verifyEqual(S.core_cleared, S.core_total);
+        end
+
         function badColumnStopsBeforeAnySolve(testCase)
             % "speed" is neither a scenario field nor a CP-SAT setting.
             sc = fullfile(testCase.tmp, "scen.csv");

@@ -49,6 +49,19 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %     gmf_cap_from_mhz              with gmf_cap radar or radar_kept, cap only
 %                                   rows that need at least this many MHz
 %                                   (absent or none: every row)
+%     atc_emission_band_mhz         none (also when absent) or lo-hi: every ATC
+%                                   that moves keeps its fundamental inside
+%                                   this band (atc_channel_range_rev1), and an
+%                                   ATC record whose fundamental is outside it
+%                                   today must leave, like a core record; needs
+%                                   release_first with single_freq_atc
+%     atc_edge_att_db               required with atc_emission_band_mhz: the
+%                                   fundamental ends where the emission curve
+%                                   is this many dB down
+%     todays_separation_pairs       none (also when absent) or pairs of records,
+%                                   "id1|id2" separated by ";": the two radars
+%                                   need at most today's smallest separation
+%                                   between any of their records
 %     baseline                      standard (the one solve above; also when
 %                                   the row is absent) or
 %                                   nexrad_clear_single_move: stage A plans
@@ -228,6 +241,35 @@ if c.channel_limits == "on" && ~isfinite(c.limits_floor_mhz)
     error("retune:cpsatSettings", "channel_limits on needs limits_floor_mhz (MHz).");
 end
 c.limits = table();
+% The ATC fundamental, not only its center, inside a band, and pairs of
+% radars that keep the separation they work at today.
+c.atc_emission_band_mhz = [NaN NaN]; c.atc_edge_att_db = NaN; c.atc_range = table();
+if any(strtrim(T.setting) == "atc_emission_band_mhz") && lower(get("atc_emission_band_mhz")) ~= "none"
+    b = str2double(split(get("atc_emission_band_mhz"), "-"))';
+    if numel(b) ~= 2 || any(~isfinite(b)) || b(1) >= b(2)
+        error("retune:cpsatSettings", "atc_emission_band_mhz must be lo-hi in MHz, or none (got %s).", get("atc_emission_band_mhz"));
+    end
+    c.atc_emission_band_mhz = b;
+    c.atc_edge_att_db = str2double(get("atc_edge_att_db"));
+    if ~(isfinite(c.atc_edge_att_db) && c.atc_edge_att_db > 0)
+        error("retune:cpsatSettings", "atc_edge_att_db must be a number above 0 dB (got %s).", get("atc_edge_att_db"));
+    end
+    if c.single_freq_atc && ~c.release_first
+        error("retune:cpsatSettings", "atc_emission_band_mhz needs release_first true with single_freq_atc.");
+    end
+end
+c.todays_separation_pairs = strings(0, 2);
+if any(strtrim(T.setting) == "todays_separation_pairs") && lower(get("todays_separation_pairs")) ~= "none"
+    s = split(get("todays_separation_pairs"), ";");
+    if any(count(s, "|") ~= 1)
+        error("retune:cpsatSettings", "todays_separation_pairs must be id1|id2 pairs separated by "";"", or none (got %s).", get("todays_separation_pairs"));
+    end
+    p = strtrim([extractBefore(s(:), "|"), extractAfter(s(:), "|")]);
+    if any(p == "", "all") || any(p(:, 1) == p(:, 2)) || height(unique(sort(p, 2), "rows")) ~= height(p)
+        error("retune:cpsatSettings", "todays_separation_pairs has a blank id, a record paired with itself, or a pair listed twice (%s).", get("todays_separation_pairs"));
+    end
+    c.todays_separation_pairs = p;
+end
 c.flex_goals = "off";
 if any(strtrim(T.setting) == "flex_goals")
     c.flex_goals = get("flex_goals");

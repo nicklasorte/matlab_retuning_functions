@@ -58,6 +58,7 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %   check_failing (separations, not I/N), i_n_radars_above,
 %   i_n_pairs_above, i_n_pairs_worse_than_today, i_n_max_excess_db (the
 %   plan's I/N against the criterion; NaN without config_dir), margin_pairs, margin_met,
+%   atc_outside_band (ATC left with the fundamental outside atc_emission_band_mhz; NaN without it),
 %   cpsat_status (the weaker stage), goals_not_solved, stay_pairs_short
 %   (plan_exempt_pairs_rev1), atc_below_<t>
 %   (every ATC record ending below t, any left in the core band included)
@@ -213,6 +214,13 @@ for k = 1:n
         end
         files(end + 1) = opts.first_groups_file; %#ok<AGROW> one optional file
     end
+    if all(isfinite(c.atc_emission_band_mhz))
+        cf = fullfile(opts.config_dir, "tx_emission_masks_rev1.csv");
+        if opts.config_dir == "" || ~isfile(cf)
+            error("retune:scenarios", "Scenario %s: atc_emission_band_mhz needs config_dir with tx_emission_masks_rev1.csv.", id);
+        end
+        files(end + 1) = cf; %#ok<AGROW> one optional file
+    end
     h = strjoin([file_sha256_rev1(app, files, normalize_eol=true); compose("%.15g", cm); compose("%.15g", am); ...
         strjoin(opts.states, ","); opts.step1_phase; opts.step2_phase; "looser=" + s.looser], "|");    % hints can change ties
     job(k) = struct(id=id, settings_file=sf, lb_file=lbf, eval_file=ef, adj=adj, hash=h, c=c);
@@ -252,7 +260,8 @@ for k = 1:n
             run_dir = retune_step3_cpsat_rev1(app, lb_file=j.lb_file, gmf_file=opts.gmf_file, states=opts.states, ...
                 settings_file=opts.settings_file, cpsat_file=j.settings_file, step1_phase=opts.step1_phase, ...
                 step2_phase=opts.step2_phase, out_root=d, label="_" + j.id, lb_label=opts.lb_label, ...
-                margin_eval_file=j.eval_file, lb_adjust=j.adj, neighbor_dir=nbr, limits_file=opts.limits_file, first_groups_file=opts.first_groups_file);
+                margin_eval_file=j.eval_file, lb_adjust=j.adj, neighbor_dir=nbr, limits_file=opts.limits_file, first_groups_file=opts.first_groups_file, ...
+                config_dir=opts.config_dir);
             writelines([j.hash; run_dir], done);
         catch e
             [status, bad] = scenario_status_rev1(e, lz);
@@ -299,7 +308,7 @@ top = c.nexrad_soft_top_mhz;
 if isfield(c, "nc_keep_at_or_below_mhz"), top = c.nc_keep_at_or_below_mhz; end
 r = table(s.scenario, s.group, s.label, s.lb_case, status, VariableNames=["scenario", "group", "label", "lb_case", "status"]);
 vals = struct(core_cleared=NaN, core_total=NaN, core_left="", records_moved=NaN, nexrad_mean_mhz=NaN, ...
-    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, cpsat_status="", goals_not_solved="", stay_pairs_short=NaN, ...
+    nexrad_max_mhz=NaN, nexrad_above=NaN, check_failing=NaN, margin_pairs=NaN, margin_met=NaN, atc_outside_band=NaN, cpsat_status="", goals_not_solved="", stay_pairs_short=NaN, ...
     looser=s.looser, neighbor_note="", bounds_applied=NaN, waves=NaN, wave_sizes="", free_radars=NaN, ...
     switch_rules=NaN, cross_agency_rules=NaN, forced_pairs=NaN, clusters=NaN, largest_cluster=NaN, ...
     i_n_radars_above=NaN, i_n_pairs_above=NaN, i_n_pairs_worse_than_today=NaN, i_n_max_excess_db=NaN);
@@ -339,6 +348,7 @@ if run_dir ~= ""
         end
         if isfield(J, "stay_pairs_short"), vals.stay_pairs_short = J.stay_pairs_short; end
         if isfield(J, "goals_not_solved"), vals.goals_not_solved = strjoin(string(J.goals_not_solved(:)'), "; "); end
+        if isfield(J, "atc_outside_band") && ~isempty(J.atc_outside_band), vals.atc_outside_band = J.atc_outside_band; end
         if isfield(J, "neighbor_note"), vals.neighbor_note = string(J.neighbor_note); end
         if isfield(J, "bounds_applied"), vals.bounds_applied = numel(J.bounds_applied); end
         if isfield(J, "switch_waves")

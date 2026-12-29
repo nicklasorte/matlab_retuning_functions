@@ -29,6 +29,11 @@ function [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga_settings, c, step1_p
 %     With c.gmf_cap_from_mhz, only rows needing at least that many MHz
 %     are capped (Nick, December 18, 2026: the 100 MHz pairs only).
 %
+%   - c.todays_separation_pairs (record ids, two columns): rows between the
+%     two radars need at most today's smallest separation between any of
+%     their records, retired records included, whatever their size
+%     (info.n_listed_rows rows lowered; marked radar_capped too).
+%
 %   P  table: radar_id, radar_type, family, radar_group, step (1, 2, or 0
 %      for records that don't move), mover, current_freq_mhz,
 %      radar_serials (every GMF record of the radar, ";" in frequency
@@ -63,7 +68,7 @@ cur = R2.current_freq_mhz;
 grp = double(R2.radar_group);
 add = step0 == 0 & nex & cur >= c.add_nexrad_band_mhz(1) & cur < c.add_nexrad_band_mhz(2);
 step0(add) = 1;
-info = struct(n_nex_added=nnz(add), n_atc_added=0, n_retired=0, n_stay=0, n_radar_capped=0);
+info = struct(n_nex_added=nnz(add), n_atc_added=0, n_retired=0, n_stay=0, n_radar_capped=0, n_listed_rows=0);
 ids = string(R2.radar_id);
 grp0 = grp;    % radars before retired records get groups of their own
 retire = false(height(R2), 1);
@@ -157,6 +162,26 @@ if isfield(c, "gmf_cap") && ismember(c.gmf_cap, ["radar", "radar_kept"])
         end
     end
     edges.required_mhz = req;
+end
+if isfield(c, "todays_separation_pairs") && ~isempty(c.todays_separation_pairs)
+    [~, it] = ismember(string(edges.tx), ids);
+    [~, ir] = ismember(string(edges.rx), ids);
+    listed = false(height(edges), 1);
+    for g2 = listed_radar_pairs_rev1(app, c.todays_separation_pairs, ids, grp0, "retune:cpsatProblem")'
+        d = min(abs(cur(grp0 == g2(1)) - cur(grp0 == g2(2))'), [], "all");
+        if d == 0
+            error("retune:cpsatProblem", "A listed pair shares a channel today, so it has no separation to keep (%s).", ...
+                strjoin(ids(ismember(grp0, g2)), ", "));
+        end
+        q = false(height(edges), 1);
+        on = it > 0 & ir > 0;
+        q(on) = all(sort([grp0(it(on)), grp0(ir(on))], 2) == sort(g2)', 2);
+        q = q & double(edges.required_mhz) > d;
+        edges.required_mhz(q) = d;
+        listed = listed | q;
+    end
+    edges.radar_capped = edges.radar_capped | listed;
+    info.n_listed_rows = nnz(listed);
 end
 % Every GMF record of the record's radar (grp0, before retiring), in
 % frequency order, and the radar's retired records on each record that

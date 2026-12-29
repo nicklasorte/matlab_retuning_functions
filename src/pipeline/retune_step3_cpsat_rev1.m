@@ -33,7 +33,15 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %   Name-value arguments: lb_file, gmf_file, states (empty: all),
 %   settings_file (GA settings), cpsat_file (CP-SAT settings), step1_phase,
 %   step2_phase, out_root, label, lb_label, margin_eval_file, lb_adjust,
-%   neighbor_dir.
+%   neighbor_dir, config_dir.
+%
+%   With the setting atc_emission_band_mhz, config_dir names the folder
+%   with tx_emission_masks_rev1.csv (radar_type, delta_f_mhz,
+%   attenuation_db). Every ATC record's edges at its final frequency are
+%   checked on the curve (check_atc_edges_rev1) and written to
+%   atc_edges_<run>.csv and the plan's edge_lo_mhz and edge_hi_mhz. Only a
+%   core record left in place may be outside the band; the summary and the
+%   status json (atc_outside_band) count those.
 %
 %   neighbor_dir ("" for none): the run folder of a finished or failed run
 %   (a scenario's looser neighbor). Its plans become solver hints (stage A
@@ -75,6 +83,7 @@ arguments
     opts.baseline (1, 1) logical = false
     opts.limits_file (1, 1) string = ""
     opts.first_groups_file (1, 1) string = ""
+    opts.config_dir (1, 1) string = ""
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
 first = table();
@@ -138,6 +147,17 @@ if ~isempty(opts.lb_adjust)
     lb = scenario_link_budget_rev1(app, lb, opts.lb_adjust);    % a scenario's own ceiling or added margin
 end
 [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga, c, opts.step1_phase, opts.step2_phase);
+edge_rule = all(isfinite(c.atc_emission_band_mhz));
+if edge_rule
+    cf = fullfile(opts.config_dir, "tx_emission_masks_rev1.csv");
+    if opts.config_dir == "" || ~isfile(cf)
+        error("retune:cpsatStep3", "atc_emission_band_mhz needs config_dir with tx_emission_masks_rev1.csv.");
+    end
+    cio = setvartype(detectImportOptions(cf, Delimiter=","), "radar_type", "string");
+    curves = readtable(cf, cio);
+    at = P.family == c.atc_family;
+    c.atc_range = atc_channel_range_rev1(app, curves, P.radar_type(at), c.atc_emission_band_mhz, c.atc_edge_att_db);
+end
 [R, m] = cpsat_records_rev1(app, P, c);
 if height(c.limits) > 0
     % limits for records outside this run (another state) don't apply
@@ -292,6 +312,32 @@ plan.kept = double(kept);
 plan.released = double(rel);
 plan.new_freq_mhz = fin;
 plan.switch_seq = S.plan.switch_seq;
+edge_text = strings(0, 1); n_outside = NaN;
+if edge_rule
+    % Independent check of the ATC edges on the final frequencies, which
+    % reads the curves, not the channel ranges the solver had.
+    fe = plan.current_freq_mhz; fe(moved) = fin(moved); fe(rel) = NaN;
+    a = m.atc & ~rel;
+    Ve = check_atc_edges_rev1(app, table(plan.radar_id(a), plan.radar_type(a), fe(a), VariableNames=["radar_id", "radar_type", "final_freq_mhz"]), ...
+        curves, c.atc_emission_band_mhz, c.atc_edge_att_db);
+    writetable(Ve, fullfile(run_dir, "atc_edges_" + run_id + ".csv"));
+    plan.edge_lo_mhz = NaN(height(plan), 1); plan.edge_hi_mhz = NaN(height(plan), 1);
+    plan.edge_lo_mhz(a) = Ve.edge_lo_mhz; plan.edge_hi_mhz(a) = Ve.edge_hi_mhz;
+    out_id = Ve.radar_id(~Ve.inside);
+    n_outside = numel(out_id);
+    bad_id = setdiff(out_id, plan.radar_id(m.core & kept));
+    if ~isempty(bad_id)
+        writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
+        error("retune:cpsatStep3", "%d ATC records end outside %g-%g MHz but aren't core records left in place (first: %s; %s).", ...
+            numel(bad_id), c.atc_emission_band_mhz(1), c.atc_emission_band_mhz(2), bad_id(1), run_dir);
+    end
+    edge_text = sprintf("ATC emission band %g-%g MHz (fundamental to %g dB down): %d records checked, outside: %d (core records left in place)", ...
+        c.atc_emission_band_mhz, c.atc_edge_att_db, height(Ve), n_outside);
+end
+if ~isempty(c.todays_separation_pairs)
+    edge_text = [edge_text; "pairs kept at today's separation: " + strjoin(join(c.todays_separation_pairs, "|", 2), "; ") + ...
+        " (" + info.n_listed_rows + " rows lowered)"];
+end
 % Independent check: the switch order replayed with every row, released
 % records dropped (they bind nothing).
 on = ~rel;
@@ -356,7 +402,7 @@ end
 st = struct(status=S.status, goals_not_solved={cellstr(unsolved)}, stay_pairs_short=Xs.n, stay_worst_short_mhz=Xs.worst_mhz, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
     cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
     neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used, ...
-    switch_waves=Sv, workers=n_workers, seed=seed, dtime=dtime, ...
+    atc_outside_band=n_outside, switch_waves=Sv, workers=n_workers, seed=seed, dtime=dtime, ...
     wall_capped=S.wall_capped || (~isempty(Sa) && Sa.wall_capped));
 if nc
     st.stage_a = struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
@@ -394,6 +440,7 @@ summary = ["run_id: " + run_id
     sprintf("separation check (the plan against the separations it was given, after any ceiling and cap at today's separation; not I/N): " + ...
         "all_pass %d, failing %d, smallest margin %g MHz", C.all_pass, C.n_fail, C.min_margin_mhz)
     Xs.text
+    edge_text
     sprintf("switch waves (%s): %d (%s radars); any time: %d of %d radars; rules %d (%d across agencies); " + ...
         "forced pairs %d; clusters %d (largest %d); wave check: %d failing of %d pairs", ...
         string(ifelse_phase(c.switch_waves_phase_order)), Sv.waves, strjoin(string(Sv.wave_sizes), ", "), ...

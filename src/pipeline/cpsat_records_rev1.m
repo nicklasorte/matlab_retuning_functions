@@ -10,6 +10,10 @@ function [R, m] = cpsat_records_rev1(app, P, c)
 %   c.avoid_below_mhz stays unless a record of its radar moves. With
 %   c.nexrad_fixed, no NEXRAD record moves (each keeps its frequency). Core
 %   records (movers in c.core_band_mhz today) count in the first goal.
+%   With c.atc_emission_band_mhz, each ATC record's band is its radar
+%   type's row of c.atc_range (atc_channel_range_rev1) within
+%   c.atc_band_mhz, and an ATC record outside its range today moves and
+%   counts as core.
 %   First goal, ranked by weights: core records cleared (w_core); with
 %   c.hybrid, second records kept (w_keep_hybrid); NEXRAD at or above
 %   c.bonus_at_mhz (w_bonus); fewest ATC below c.avoid_below_mhz (w_below).
@@ -42,12 +46,28 @@ if isfield(c, "nexrad_fixed") && c.nexrad_fixed
     mv(nex) = false;                            % NEXRAD on today's frequencies (Nick, December 21, 2026)
 end
 core = mv & cur >= c.core_band_mhz(1) & cur < c.core_band_mhz(2);
+lo = c.atc_band_mhz(1) * atc + c.nexrad_band_mhz(1) * nex;
+hi = c.atc_band_mhz(2) * atc + c.nexrad_band_mhz(2) * nex;
+if isfield(c, "atc_emission_band_mhz") && all(isfinite(c.atc_emission_band_mhz))
+    if ~isfield(c, "atc_range") || height(c.atc_range) == 0
+        error("retune:cpsatRecords", "atc_emission_band_mhz needs the channel range of each radar type (atc_range).");
+    end
+    [ok, k] = ismember(string(P.radar_type(atc)), c.atc_range.radar_type);
+    if ~all(ok)
+        error("retune:cpsatRecords", "%d ATC records have a radar type with no channel range.", nnz(~ok));
+    end
+    r_lo = c.atc_range.lo_mhz(k); r_hi = c.atc_range.hi_mhz(k);
+    out = false(n, 1);
+    out(atc) = cur(atc) < r_lo | cur(atc) > r_hi;
+    mv = mv | out;
+    core = core | out;
+    lo(atc) = max(lo(atc), r_lo);
+    hi(atc) = min(hi(atc), r_hi);
+end
 w_core = c.w_core; w_keep = 0;
 if c.hybrid
     w_core = c.w_core_hybrid; w_keep = c.w_keep_hybrid;
 end
-lo = c.atc_band_mhz(1) * atc + c.nexrad_band_mhz(1) * nex;
-hi = c.atc_band_mhz(2) * atc + c.nexrad_band_mhz(2) * nex;
 stp = P.step;
 atc_step = mode(stp(atc & P.mover == 1 & stp > 0));
 if isnan(atc_step), atc_step = max([stp; 1]); end

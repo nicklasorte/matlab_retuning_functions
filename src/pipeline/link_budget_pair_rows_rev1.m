@@ -36,6 +36,11 @@ function T = link_budget_pair_rows_rev1(app, gmf, ev, gain, otr, sys, opts)
 %                   separation and either direction is above screen_in_db
 %                   (cpsat_margin_rows_rev1)
 %
+%     todays_pairs  optional n-by-2 record ids: the two radars need at most
+%                   today's smallest separation between any of their
+%                   records, whatever the calculated one (cpsat setting
+%                   todays_separation_pairs)
+%
 %   T  tx_serial, rx_serial, tx_type, rx_type, distance_km,
 %      tx_peak_power_dbm, tx_loss_db, mag_dbi, gain_basis, pathloss_db,
 %      elev_tx_deg, elev_rx_deg, rx_loss_db, otr_db, interference_dbm, rx_bandwidth_mhz,
@@ -67,6 +72,7 @@ arguments
     opts.ceiling_mhz (1, 1) double {mustBePositive, mustBeFinite}
     opts.cap_from_mhz (1, 1) double {mustBeNonnegative}
     opts.margin_mhz (1, 1) double {mustBeNonnegative, mustBeFinite}
+    opts.todays_pairs (:, 2) string = strings(0, 2)
 end
 need(gmf, ["gmf_serial", "site_id", "radar_type", "location_key", "gmf_freq_mhz"], "gmf");
 need(ev, ["tx_serial", "rx_serial", "tx_type", "rx_type", "delta_f_calculated_mhz", "delta_f_current_mhz", "in_db", ...
@@ -141,10 +147,18 @@ for q = r       % a few hundred rows; built-ins considered: pdist2 needs equal r
         capped(q) = true;
     end
 end
+listed = false(height(ev), 1);
+for g2 = listed_radar_pairs_rev1([], opts.todays_pairs, ser, radar, "retune:workbook")'
+    d = min(abs(f{g2(1)} - f{g2(2)}'), [], "all");
+    q = all(sort([ra, rb], 2) == sort(g2)', 2) & hyb > d;
+    hyb(q) = d;
+    listed = listed | q;
+end
 set_by = repmat("Calculated", height(ev), 1);
 set_by(hyb == 0) = "None needed";
 set_by(at) = "Ceiling";
 set_by(capped) = "Today's separation";
+set_by(listed) = "Today's separation (listed pair)";
 set_by(here) = "Same place";
 
 % The larger direction of each record pair, over every evaluated pair.
