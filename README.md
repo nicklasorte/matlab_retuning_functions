@@ -80,6 +80,20 @@ of its inputs and is skipped on a rerun when nothing changed. Path loss and
 gain tables are cached in `retune_cache`, so a rerun computes only new
 paths.
 
+### Band edges and listed pairs
+
+Optional CP-SAT settings keep a radar's whole fundamental inside a band, not
+only its center frequency (family `atc_family`):
+
+- `atc_emission_band_mhz` (`lo-hi`) and `atc_edge_att_db`: the fundamental
+  ends where the emission curve is that many dB down. Each radar type gets a
+  lowest and highest channel (`atc_channel_range_rev1`), and a radar outside
+  the band today must leave, like a core record. `check_atc_edges_rev1` checks
+  the final plan on the curves and stops the run if a radar other than a core
+  record left in place is outside.
+- `todays_separation_pairs` (`id1|id2;id3|id4`): pairs of radars that need at
+  most the separation they have today.
+
 ### Scenarios that reuse each other
 
 Stage 2s (`retune_scenarios_rev1`) runs a sheet of scenarios, one solve
