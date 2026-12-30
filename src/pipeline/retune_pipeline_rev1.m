@@ -419,7 +419,7 @@ grid = struct(nexrad_pattern=ps.nexrad_pattern, el_step_deg=ps.gain_el_step_deg,
 mg = fullfile(d2, "step2_mag_" + run2 + ".csv");
 v = merge(struct(pathloss_csv=pl, config_dir=cfg_dir, types=ps.gain_types, models=ps.gain_models, ...
     cache_dir=fullfile(cache, "mag"), out_folder=d2), grid);
-h = in_hash(work, [split_files(pl, variant); cfg_files; pins; code("retune_step2_gain_rev1"); code("retune_gain_grid_rev1")], v);
+h = in_hash(work, [split_files(pl, variant); cfg_files; pins; code("retune_step2_gain_rev1"); code("split_gain_model_rev1"); code("scale_antenna_peak_rev1"); code("retune_gain_grid_rev1")], v);
 stage(app, work, "2b_gain", h, d2, opts.force, @() call(@retune_step2_gain_rev1, app, env, v), mg);
 
 ms = fullfile(d2, "step2_mag_" + run2 + "_" + variant + ".csv");
@@ -472,7 +472,7 @@ if ~isempty(need_ids)
         vc.pathloss_csv = pl;        % stage 2a's union table: no second terrain run
     end
     hc = in_hash(work, [clean; cfg_files; cases_csv; pl; pins; code("retune_step2_cases_rev1"); code("retune_step2_pathloss_rev1"); ...
-        code("retune_step2_gain_rev1"); code("retune_step2_sync_gain_rev1"); code("retune_step2_link_budget_rev1")], vc);
+        code("retune_step2_gain_rev1"); code("split_gain_model_rev1"); code("scale_antenna_peak_rev1"); code("retune_step2_sync_gain_rev1"); code("retune_step2_link_budget_rev1")], vc);
     stage(app, work, "2g_cases", hc, d2, opts.force, @() call(@retune_step2_cases_rev1, app, env, vc), ...
         fullfile(d2, "cases", "cases_summary.csv"));
 end

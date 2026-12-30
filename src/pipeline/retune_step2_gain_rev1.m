@@ -11,6 +11,8 @@ function out_csv = retune_step2_gain_rev1(app, env, opts)
 %   types(k) is a radar type and models(k) its antenna model in
 %   nexrad_asr11_mag_rev1 (mutual_antenna_gain): "nexrad" (pattern
 %   nexrad_pattern, every scan mode) or an ATC radar key such as "asr11".
+%   "asr11@31" is that antenna with a 31 dBi peak (split_gain_model_rev1,
+%   scale_antenna_peak_rev1); its table has its own cache file.
 %   The angle range comes from the path loss output, padded by el_pad_deg
 %   and snapped to el_step_deg. Gain tables are cached in cache_dir by a
 %   hash of the mutual_antenna_gain commit, the type, the pattern, and the
@@ -74,7 +76,12 @@ end
 types = opts.types;
 T = cell(numel(types), 1);
 for k = 1:numel(types)    % a few radar types; built-ins considered: none builds a gain table
-    file = retune_gain_table_file_rev1(opts.cache_dir, mag_commit, types(k), opts.nexrad_pattern, el_grid_deg);
+    [model, peak_dbi] = split_gain_model_rev1(opts.models(k));
+    pattern = opts.nexrad_pattern;
+    if ~isnan(peak_dbi)
+        pattern = pattern + "|" + model + "@" + compose("%.15g", peak_dbi);    % in the hash only when set, so earlier tables stay valid
+    end
+    file = retune_gain_table_file_rev1(opts.cache_dir, mag_commit, types(k), pattern, el_grid_deg);
     if isfile(file)
         s = load(file, "Tk");
         T{k} = s.Tk;
@@ -82,7 +89,7 @@ for k = 1:numel(types)    % a few radar types; built-ins considered: none builds
         continue
     end
     tic
-    if opts.models(k) == "nexrad"
+    if model == "nexrad"
         o = nexrad_asr11_mag_rev1(struct("seed", 1, "n_samples", 1e3, "duration_s", 60, "n_trials", 1, ...
             "atc_radar", "asr11", "nexrad_pattern", opts.nexrad_pattern));
         [scans, names] = nexrad_mode_scans_rev1();
@@ -90,8 +97,12 @@ for k = 1:numel(types)    % a few radar types; built-ins considered: none builds
             "mode_names", names, "el_grid_deg", el_grid_deg, "parallel_flag", parallel_flag));
     else
         o = nexrad_asr11_mag_rev1(struct("seed", 1, "n_samples", 1e3, "duration_s", 60, "n_trials", 1, ...
-            "atc_radar", opts.models(k), "nexrad_pattern", opts.nexrad_pattern));
-        Tk = gain_dist_table_rev1(o.sys_asr11.tx, o.sys_asr11.scan, struct("name", o.sys_asr11.name, ...
+            "atc_radar", model, "nexrad_pattern", opts.nexrad_pattern));
+        ant = o.sys_asr11.tx;
+        if ~isnan(peak_dbi)
+            ant = scale_antenna_peak_rev1(ant, peak_dbi);
+        end
+        Tk = gain_dist_table_rev1(ant, o.sys_asr11.scan, struct("name", o.sys_asr11.name, ...
             "el_grid_deg", el_grid_deg, "parallel_flag", parallel_flag));
     end
     save(file, "Tk", "-v7.3");

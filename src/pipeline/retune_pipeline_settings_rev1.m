@@ -28,7 +28,9 @@ function s = retune_pipeline_settings_rev1(app, file)
 %                             s.blocker_phases)
 %     whatif_bands_mhz        lo-hi bands tried for a stuck radar (cell)
 %     gain_models             radar type=antenna model (s.gain_types,
-%                             s.gain_models)
+%                             s.gain_models); model@dBi sets the peak
+%                             gain, for a type that isn't in
+%                             sync_radar_types
 %     sync_radar_types        radar types that rotate in step
 %   Optional (the only setting that may be absent, so earlier inputs
 %   workbooks still run):
@@ -153,6 +155,11 @@ s.blocker_radar_types = items(get("blocker_radar_types"), "blocker_radar_types")
 s.sync_radar_types = items(get("sync_radar_types"), "sync_radar_types");
 [s.blocker_families, s.blocker_phases] = pairs(get("blocker_band_phases"), "blocker_band_phases");
 [s.gain_types, s.gain_models] = pairs(get("gain_models"), "gain_models");
+own_peak = s.gain_types(contains(s.gain_models, "@"));
+if any(ismember(own_peak, s.sync_radar_types))
+    error("retune:pipelineSettings", "A gain model with its own peak (model@dBi) isn't available for a type in sync_radar_types: %s.", ...
+        strjoin(intersect(own_peak, s.sync_radar_types), ", "));
+end
 s.replace_from = strings(0, 1);
 s.replace_to = strings(0, 1);
 if any(T.setting == "replace_radar_types") && lower(get("replace_radar_types")) ~= "none"
