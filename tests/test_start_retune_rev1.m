@@ -40,19 +40,20 @@ classdef test_start_retune_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(readlines(fullfile(d, "notes.txt"), EmptyLineRule="skip"), "mine");
         end
 
-        function initFileRunsTheExampleAsItIs(testCase)
-            % The user's file: empty Excel names, rev 1, and only settings
-            % that the function has.
+        function initFileUsesTheFunctionsSettings(testCase)
+            % The user's file: a pinned commit, a path loss workbook named
+            % for its rev number, and only settings that the function has.
             root = fullfile(fileparts(mfilename("fullpath")), "..");
             txt = string(fileread(fullfile(root, "init_retune_starter_rev1.m")));
-            testCase.verifySubstring(txt, "gmf_excel='';");
-            testCase.verifySubstring(txt, "inputs_excel='';");
-            testCase.verifySubstring(txt, "rev_number=1;");
+            rev = regexp(txt, "\nrev_number=(\d+);", "tokens", "once");
+            testCase.verifySubstring(txt, "pathloss_excel='stage_2a_pathloss_rev" + rev + ".xlsx';");
+            testCase.verifyNotEmpty(regexp(txt, "\nversion='[0-9a-f]{7,40}';", "once"));
+            testCase.verifySubstring(txt, "check_only=false;");
             call = extractBetween(txt, "result=start_retune_rev1(", ");");
             names = string(regexp(call, "'(\w+)'", "tokens"));
             fun = string(fileread(fullfile(root, "start_retune_rev1.m")));
             has = string(regexp(fun, "\ns\.(\w+)\s+=", "tokens"));
-            testCase.verifyNumElements(names, 9);
+            testCase.verifyNumElements(names, 10);
             testCase.verifyTrue(all(ismember(names, has)), strjoin(setdiff(names, has), ", "));
         end
 

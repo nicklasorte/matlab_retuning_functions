@@ -3,8 +3,11 @@
 %        the GMF pull (one row per frequency assignment)
 %        the inputs workbook (one sheet per input: link budget, bands, rules,
 %        review lists, scenarios)
-%   2. Set the file names below. As they are, it runs a small made-up example.
-%   3. Press Run.
+%      and, to skip terrain and path loss, the path loss workbook of the run.
+%      The names are set below. These files aren't in this public repo.
+%   2. Press Run.
+%   To see it work without the files, set the three names to '': it runs a
+%   small made-up example.
 %
 %   It downloads start_retune_rev1.m from GitHub, and that function
 %   downloads the rest of the code, checks the inputs workbook, and runs the
@@ -14,7 +17,8 @@
 %   variable result. The total time is printed at the end. Run it again after
 %   a stop: finished stages are reused.
 %
-%   Needs MATLAB R2025b, Mapping Toolbox, and Signal Processing Toolbox.
+%   Needs MATLAB R2025b, Mapping Toolbox, Signal Processing Toolbox, and, with
+%   workers above 0, Parallel Computing Toolbox.
 %   When the inputs workbook sets step3_engine to cpsat, it also needs
 %   Python 3 with the ortools package. No GitHub account and no Git are needed.
 %
@@ -35,14 +39,15 @@ addpath(folder1)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%Inputs
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-gmf_excel='';                %%%%%%%%The GMF pull in this folder, for example 'gmf_pull.xlsx'. '' with inputs_excel='' runs the made-up example
-inputs_excel='';             %%%%%%%%The inputs workbook in this folder, for example 'retune_inputs.xlsx'
-pathloss_excel='';           %%%%%%%%Optional: stage_2a_pathloss_rev<rev_number>.xlsx from a run with the same inputs, to skip terrain and path loss
-rev_number=1;                %%%%%%%%The results go in runs\rev<rev_number>. Use a new number for new Excel files
+gmf_excel='GMF_2690_3100_12142026.xlsx';       %%%%%%%%The GMF pull, in this folder
+inputs_excel='retune_inputs_rev1.xlsx';        %%%%%%%%The inputs workbook, in this folder. It holds every study value and the scenarios
+pathloss_excel='stage_2a_pathloss_rev46.xlsx';   %%%%%%%%The path loss of that run, in this folder. '' downloads terrain and calculates it (hours). It works only with the same Excel files, rev_number, states, and version
+rev_number=46;               %%%%%%%%The results go in runs\rev<rev_number>. Use a new number for new Excel files
 states='all';                %%%%%%%%'all', 'lower48', or two-letter states, for example 'CA,NV'
 check_only=false;            %%%%%%%%true: download the code, check the Excel files, print the job, and stop
-workers=0;                   %%%%%%%%Parallel workers. 0 for none. More than 0 needs Parallel Computing Toolbox
-terrain_folder=fullfile(folder1,'terrain');   %%%%%%%%The terrain tiles are downloaded here (tens of GB for the lower 48)
+workers=4;                   %%%%%%%%Parallel workers. 0 for none. More than 0 needs Parallel Computing Toolbox
+version='5abe820';           %%%%%%%%The code commit, so that a rerun uses the same code. 'main' for the newest
+terrain_folder=fullfile(folder1,'terrain');   %%%%%%%%The terrain tiles are downloaded here (tens of GB). Not used with pathloss_excel
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%Download the function
@@ -65,7 +70,7 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%Now running the pipeline
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 result=start_retune_rev1('gmf_excel',gmf_excel,'inputs_excel',inputs_excel,'pathloss_excel',pathloss_excel, ...
-    'rev_number',rev_number,'folder',folder1,'states',states,'workers',workers,'terrain_folder',terrain_folder,'check_only',check_only);
+    'rev_number',rev_number,'folder',folder1,'states',states,'workers',workers,'terrain_folder',terrain_folder,'check_only',check_only,'version',version);
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%Results and the total time
