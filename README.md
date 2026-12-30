@@ -209,6 +209,17 @@ and the five largest contributors) and
 `plan_aggregate_summary_<run>.csv`. It reports only and never changes a plan.
 The pipeline doesn't call it.
 
+`aggregate_rotation_rev1` replaces the fixed coupling with one pointing of
+the receiving antenna at a time. Each Monte Carlo draw points every
+interfering antenna, sweeps the receiving antenna around the circle, and adds
+the interference at each azimuth. Antennas that rotate in step keep a drawn
+offset from each other through the sweep; the others are drawn on their own.
+The result is the share of time that each radar is above the level, and the
+azimuths where it happens. It needs the antenna models of
+`mutual_antenna_gain`, and takes its random numbers from a function that the
+caller gives, such as `mc_draw_uniform_rev1` of `matlab_aggregate`. It's a
+check only: it makes no list of transmitters to turn off.
+
 ## Link budget and frequency workbook (stage 4)
 
 With the pipeline setting `workbook_plans` (for example `Base plan=final;Two
