@@ -30,6 +30,23 @@ matlab_itm cache (`C:\propagation_cache\matlab_itm` on Windows,
 be moved and shared by every rev (settings below). Caches are keyed by
 their inputs, so a new rev reuses every path it shares with an earlier one.
 
+**The easiest way: one file and your two Excel files.** Download only
+[`init_retune_starter_rev1.m`](https://github.com/nicklasorte/matlab_retuning_functions/blob/main/init_retune_starter_rev1.m),
+put it in a folder with the GMF pull and the inputs workbook (any file
+names), set the two names at the top, and press Run. It downloads the code
+(`start_retune_rev1.m` first, then this repo and the repos it uses), checks
+the workbook, and makes `runs/rev<N>` for you. With no names set, it runs a
+small made-up example that needs no terrain and no Python
+(`examples/make_retune_example_rev1.m`). `check_only=true` stops after the
+checks. It needs Mapping Toolbox and Signal Processing Toolbox; Parallel
+Computing Toolbox only with `workers` above 0. An inputs workbook that sets
+`step3_engine` to `cpsat` also needs Python 3 with `ortools`. It runs the
+newest code; to repeat an older run, call `start_retune_rev1` with `version`
+set to that run's commit.
+
+To make the rev folder yourself, or to run at a pinned commit, do the
+following instead.
+
 **With MATLAB R2025b** (Mapping, Parallel Computing, and Signal Processing
 toolboxes, and access to GitHub):
 
