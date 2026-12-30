@@ -121,7 +121,7 @@ for k = 1:numel(names)
     end
     r = g == k;
     top = max(c.delta_f_mhz);
-    fdr(r) = interp1(c.delta_f_mhz, c.fdr_db, min(planned(r), top));
+    fdr(r) = interp1(c.delta_f_mhz, c.fdr_db, min(planned(r), top, "includenan"));
     % The curves must give back the FDR the link budget used today.
     [ong, m] = ismember(ev.delta_f_current_mhz(r), c.delta_f_mhz);
     was = ev.fdr_current_db(r);

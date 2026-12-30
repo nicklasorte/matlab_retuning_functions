@@ -184,6 +184,31 @@ summaries and writes these files beside the plan:
 Scenarios get the same files, and `scenarios_summary.csv` gets the
 `i_n_*` columns. The check reports; it never stops a run.
 
+## Aggregate interference at every radar
+
+`retune_plan_aggregate_rev1` (file wrapper) and `plan_aggregate_check_rev1`
+add the interference of every other radar at each receiving radar, at a
+finished plan's frequencies, and compare the sum with a level that the
+caller gives. Both reuse the saved path loss (any saved reliability) and
+the link budget's evaluated pairs, so no propagation runs. The caller also
+gives the FDR curves and each radar type's duty cycle.
+
+- `aggregate_db` adds peak powers, as if every pulse overlapped.
+  `aggregate_average_db` lowers each interferer by its duty cycle first.
+- Each pair keeps the link budget's own antenna coupling, as if every
+  interferer reached it at once, so each sum is a high estimate.
+- Pairs outside the link budget's screen aren't in the sum; the summary counts
+  them.
+- An interferer with two frequencies counts once, at its worse one. Of
+  radars that share a `not_simultaneous_group`, only the strongest counts.
+
+It writes `plan_aggregate_radars_<run>.csv` (every receiving radar: the
+largest interferer, the sum, how many interferers make 90 percent of it,
+today's value with every record and with only the records the plan keeps,
+and the five largest contributors) and
+`plan_aggregate_summary_<run>.csv`. It reports only and never changes a plan.
+The pipeline doesn't call it.
+
 ## Link budget and frequency workbook (stage 4)
 
 With the pipeline setting `workbook_plans` (for example `Base plan=final;Two
