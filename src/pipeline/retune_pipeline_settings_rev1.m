@@ -35,6 +35,8 @@ function s = retune_pipeline_settings_rev1(app, file)
 %     replace_radar_types     from=to items: step 1 records of type "from"
 %                             are modeled as type "to" (a replacement
 %                             scenario; s.replace_from, s.replace_to).
+%                             "type@text=to" takes only the records whose
+%                             equipment name holds text.
 %                             "none" or absent: no replacement.
 %     stop_after_step         2: stop after step 2 (link budget and the
 %                             2f baseline; no plan); 3 or absent: run
