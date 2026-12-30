@@ -82,14 +82,14 @@ classdef test_start_retune_rev1 < matlab.unittest.TestCase
             args = {"gmf_xlsx", gmf, "inputs_xlsx", inputs, "rev", 1, "states", "all", "work_root", testCase.tmp, "deps_csv", deps, ...
                 "use_pool", false, "code_folder", ext, "cache_dir", fullfile(testCase.tmp, "cache")}; %#ok<NASGU> used in evalc
             [~, out] = evalc("retune_pipeline_rev1([], args{:})");
-            f = dir(fullfile(out.rev_dir, "step3", "**", "plan_*.csv"));
-            testCase.assertNotEmpty(f);
-            P = readtable(fullfile(f(1).folder, f(1).name), TextType="string", VariableNamingRule="preserve");
-            testCase.verifyEqual(height(P), 5);
-            wx = P.radar_type == "WSR-88D";
-            testCase.verifyEqual(nnz(wx), 1);
-            testCase.verifyTrue(P.new_freq_mhz(wx) >= 2900 && P.new_freq_mhz(wx) <= 3000);
-            testCase.verifyTrue(all(P.new_freq_mhz(~wx) >= 2800 & P.new_freq_mhz(~wx) <= 2900));
+            p1 = readtable(out.plan_step1_csv, TextType="string");
+            p2 = readtable(out.plan_step2_csv, TextType="string");
+            wx = p1.new_freq_mhz(startsWith(p1.radar_id, "C "));
+            atc = p2.new_freq_mhz(startsWith(p2.radar_id, "FAA"));
+            testCase.verifyNumElements(wx, 1);
+            testCase.verifyTrue(wx >= 2900 && wx <= 3000);
+            testCase.verifyNumElements(atc, 4);
+            testCase.verifyTrue(all(atc >= 2800 & atc <= 2900));
         end
     end
 end
