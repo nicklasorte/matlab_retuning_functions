@@ -36,6 +36,32 @@ classdef test_relabel_radar_types_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(txt(4), "009,KEEP,2800,WX,KEEP");
         end
 
+        function oneVariantByEquipmentName(testCase)
+            % Only the OLD-A records whose name has "(V)2" become NEW; an
+            % OLD-B record with the same text stays.
+            f = fullfile(testCase.dir, "named.csv");
+            m = fullfile(testCase.dir, "map.csv");
+            writelines(["gmf_serial,radar_type,equip_name"; "007,OLD-A,AN/OLD-A"; "008,OLD-A,AN/OLD-A(V)2"; ...
+                "009,OLD-B,AN/OLD-B(V)2"], f);
+            n = relabel_radar_types_rev1([], f, m, "OLD-A@(V)2", "NEW");
+            testCase.verifyEqual(n, 1);
+            txt = readlines(f);
+            testCase.verifyEqual(txt(2:4), ["007,OLD-A,AN/OLD-A,OLD-A"; "008,NEW,AN/OLD-A(V)2,OLD-A"; "009,OLD-B,AN/OLD-B(V)2,OLD-B"]);
+        end
+
+        function variantErrors(testCase)
+            f = fullfile(testCase.dir, "named.csv");
+            m = fullfile(testCase.dir, "map.csv");
+            writelines(["gmf_serial,radar_type,equip_name"; "007,OLD-A,AN/OLD-A"], f);
+            go = @(from) relabel_radar_types_rev1([], f, m, from, repmat("NEW", numel(from), 1));
+            testCase.verifyError(@() go("OLD-A@(V)9"), "retune:replaceTypes");             % matches no record
+            testCase.verifyError(@() go("OLD-A@"), "retune:replaceTypes");                 % no text
+            testCase.verifyError(@() go("TYPO@(V)2"), "retune:replaceTypes");              % type not mapped
+            testCase.verifyError(@() go(["OLD-A"; "OLD-A@AN"]), "retune:replaceTypes");    % a record in two items
+            testCase.verifyError(@() relabel_radar_types_rev1([], fullfile(testCase.dir, "clean.csv"), m, "OLD-A@AN", "NEW"), ...
+                "retune:replaceTypes");                                                    % no equip_name column
+        end
+
         function emptyListChangesNothing(testCase)
             f = fullfile(testCase.dir, "clean.csv");
             before = readlines(f);
