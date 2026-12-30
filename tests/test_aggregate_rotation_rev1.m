@@ -30,7 +30,9 @@ classdef test_aggregate_rotation_rev1 < matlab.unittest.TestCase
             % The receiver points at the interferer 51 of 1,800 azimuths, and
             % the interferer at the receiver another 51, never the same ones.
             L = links("S", "S", -30);
-            R = aggregate_rotation_rev1([], L, testCase.ant, testCase.opt{:});
+            [R, ~, D] = aggregate_rotation_rev1([], L, testCase.ant, testCase.opt{:});
+            testCase.verifySize(D{1}, [1800, 400]);
+            testCase.verifyEqual(mean(D{1} > -6, 1), repmat(102/1800, 1, 400), AbsTol=1e-12);   % in every draw
             testCase.verifyEqual(R.max_db, 0, AbsTol=1e-9);
             testCase.verifyEqual(R.share_above, 102/1800, AbsTol=1e-12);
             testCase.verifyEqual(R.sweep_max_median_db, 0, AbsTol=1e-9);

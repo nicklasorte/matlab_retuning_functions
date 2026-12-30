@@ -1,7 +1,7 @@
-function [R, P] = aggregate_rotation_rev1(app, links, antennas, opts)
+function [R, P, D] = aggregate_rotation_rev1(app, links, antennas, opts)
 %aggregate_rotation_rev1  Aggregate I/N at each receiving radar while its antenna turns.
 %
-%   [R, P] = aggregate_rotation_rev1(app, links, antennas, Name=Value)
+%   [R, P, D] = aggregate_rotation_rev1(app, links, antennas, Name=Value)
 %   replaces a fixed coupling for each pair with one pointing of the
 %   receiving antenna at a time. In each Monte Carlo draw, every
 %   interfering antenna gets its own pointing and the receiving antenna
@@ -58,6 +58,10 @@ function [R, P] = aggregate_rotation_rev1(app, links, antennas, opts)
 %      with no time above it, the azimuth with the largest median)
 %   P  aggregate against the receiver's azimuth, at the grid azimuth of each
 %      profile step: rx, azimuth_deg, median_db, share_above
+%
+%   D  cell, one per row of R: the aggregate I/N (dB) of every azimuth (rows,
+%      from 0 degrees by az_step_deg) and draw (columns). Ask for it only
+%      for a few receivers
 %
 %   Errors: retune:aggregateRotation.
 %
@@ -120,14 +124,19 @@ for k = 1:numel(rx)
 end
 R = cell(numel(rx), 1);
 P = cell(numel(rx), 1);
+D = cell(numel(rx), 1);
+keep = nargout > 2;
 parfor (k = 1:numel(rx), opts.workers)
-    [R{k}, P{k}] = one_receiver(rx(k), part{k}, A, n, opts);
+    [R{k}, P{k}, S] = one_receiver(rx(k), part{k}, A, n, opts);
+    if keep
+        D{k} = S;
+    end
 end
 R = vertcat(R{:});
 P = vertcat(P{:});
 end
 
-function [R, P] = one_receiver(rx, L, A, n, o)
+function [R, P, S] = one_receiver(rx, L, A, n, o)
 % Aggregate of one receiver: n azimuths by num_draws draws.
 step = 360/n;
 J = o.num_draws;
