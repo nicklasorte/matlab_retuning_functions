@@ -104,6 +104,15 @@ classdef test_plan_interference_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(R.n_above_worse, [0; 0; 0; 0; 1]);
         end
 
+        function aReleasedRecordNeverCounts(testCase)
+            % Only A2, released, has an I/N into N1 (150, so 50 even at the
+            % curve's last point, 100 dB).
+            testCase.ev.i_n_no_fdr_db(1) = NaN;
+            testCase.ev.i_n_no_fdr_db(2) = 150;
+            T = plan_interference_check_rev1([], testCase.plan, testCase.gmf, testCase.ev, testCase.curves);
+            testCase.verifyEqual(nnz(startsWith(T.tx_serial, "A") & T.rx_serial == "N1"), 0);
+        end
+
         function twoFrequencyRadarCountsOnceAtItsWorstRecord(testCase)
             % A2 stays on the air at 2880: 10 MHz from N1, 60-20 = 40, worse
             % than A1's 20. Still one pair for A>N.
