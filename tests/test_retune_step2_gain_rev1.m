@@ -66,6 +66,35 @@ classdef test_retune_step2_gain_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(read_split_csv_rev1([], f2).mag_dbi, read_split_csv_rev1([], testCase.C.mag).mag_dbi);
         end
 
+        function peakGainInTheModel(testCase)
+            % "asr11@31": the ASR-11 table with a 31 dBi peak, in its own
+            % cache file, so the 34 dBi table isn't used in its place. The
+            % main beam sits on the horizon, so the table's highest gain
+            % falls by 3 dB.
+            g = testCase.L.grid;
+            d = fullfile(testCase.tmp, "peak");
+            mkdir(d);
+            copyfile(fullfile(testCase.tmp, "step2", "step2_pathloss_t*"), d);
+            w = warning("off", "mag_pair:equalRates");
+            c = onCleanup(@() warning(w));
+            before = string({dir(fullfile(testCase.C.mag_cache, "gain_table_asr11_*.mat")).name});
+            f = retune_step2_gain_rev1([], testCase.L.env, pathloss_csv=fullfile(d, "step2_pathloss_t.csv"), ...
+                config_dir=testCase.L.config_dir, types=testCase.L.gain_types, models=["asr9"; "asr11@31"; "nexrad"], ...
+                nexrad_pattern=g.nexrad_pattern, el_step_deg=g.el_step_deg, el_round_deg=g.el_round_deg, ...
+                el_pad_deg=g.el_pad_deg, cache_dir=testCase.C.mag_cache, out_folder=d);
+            after = string({dir(fullfile(testCase.C.mag_cache, "gain_table_asr11_*.mat")).name});
+            new = setdiff(after, before);
+            testCase.verifyEqual(numel(new), 1);
+            top = @(name) max(load(fullfile(testCase.C.mag_cache, name)).Tk.gmax_tx, [], "all");
+            testCase.verifyEqual(top(before(1)) - top(new), 3, AbsTol=0.05);
+            a = read_split_csv_rev1([], testCase.C.mag);
+            b = read_split_csv_rev1([], f);
+            is11 = a.tx_type == "ASR-11" | a.rx_type == "ASR-11";
+            testCase.verifyEqual(b.mag_dbi(~is11), a.mag_dbi(~is11));      % other radars don't change
+            testCase.verifyLessThanOrEqual(b.mag_dbi(is11), a.mag_dbi(is11));
+            testCase.verifyTrue(any(b.mag_dbi(is11) < a.mag_dbi(is11) - 1));
+        end
+
         function oneModelPerType(testCase)
             g = testCase.L.grid;
             testCase.verifyError(@() retune_step2_gain_rev1([], testCase.L.env, pathloss_csv=testCase.C.pathloss, ...

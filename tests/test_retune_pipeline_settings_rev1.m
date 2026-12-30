@@ -100,6 +100,21 @@ classdef test_retune_pipeline_settings_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() retune_pipeline_settings_rev1([], f4), "retune:pipelineSettings");
         end
 
+        function peakGainNotForRadarsInStep(testCase)
+            % The in-step gain step reads the plain gain table, so a radar
+            % that rotates in step can't have a model with its own peak.
+            rows = testCase.example();
+            rows(rows(:, 1) == "gain_models", 2) = "T1=nexrad;T2=k2@31";
+            rows(rows(:, 1) == "sync_radar_types", 2) = "T1";
+            f = testCase.write(rows);
+            c = onCleanup(@() delete(f));
+            testCase.verifyEqual(retune_pipeline_settings_rev1([], f).gain_models, ["nexrad"; "k2@31"]);
+            rows(rows(:, 1) == "sync_radar_types", 2) = "T2";
+            f2 = testCase.write(rows);
+            c2 = onCleanup(@() delete(f2));
+            testCase.verifyError(@() retune_pipeline_settings_rev1([], f2), "retune:pipelineSettings");
+        end
+
         function baselineRows(testCase)
             % Optional: absent or "none" turns step 2f off; bands need criteria.
             f = testCase.write(testCase.example());
