@@ -89,7 +89,8 @@ function out = retune_pipeline_rev1(app, opts)
 %   out: rev_dir, clean_csv, maritime_compare_csv (step 1 records against
 %   the channel_limits sheet; "" without that sheet), link_budget_csv, plan_step1_csv,
 %   plan_step2_csv, kept_csv, blockers (added to step 1), interference_csv, summary,
-%   histogram_png (plot_plan_histogram_rev1, beside the plan).
+%   histogram_png (retune_run_histogram_rev1, or plot_plan_histogram_rev1
+%   with the exact engine; beside the plan).
 %
 %   Built-ins: the work is in the step functions and the functions they call.
 
@@ -526,9 +527,10 @@ if ps.run_scenarios
     vs = struct(scenarios_file=scen_csv, cpsat_file=cpsat_csv, lb_file=lb, case_files=case_files, ...
         margin_eval_file=margin_eval, gmf_file=clean, states=states, settings_file=ga_settings, ...
         step1_phase=ps.step1_phase, step2_phase=ps.step2_phase, out_root=d3s, lb_label=rel(lb), limits_file=limits_csv, ...
-        config_dir=cfg_dir);
+        config_dir=cfg_dir, histogram_split=ps.histogram_split);
     hs = in_hash(work, [lb; emis_csv; scen_csv; cpsat_csv; limits_csv(limits_csv ~= ""); clean; ga_settings; case_files.lb_file; case_files.eval_file; pins; ...
-        code("retune_scenarios_rev1"); code("retune_step3_cpsat_rev1")], struct(states=states));
+        code("retune_scenarios_rev1"); code("retune_step3_cpsat_rev1"); code("retune_run_histogram_rev1"); code("plot_plan_bands_rev1")], ...
+        struct(states=states, histogram_split=ps.histogram_split));
     stage(app, work, "2s_scenarios", hs, d3s, opts.force, @() call_plain(@retune_scenarios_rev1, vs), ...
         fullfile(d3s, "scenarios_summary.csv"));
 end
@@ -632,20 +634,26 @@ out = struct(rev_dir=rev_dir, clean_csv=clean, maritime_compare_csv=maritime_csv
     interference_csv=int_csv, summary=readlines(fullfile(fd, "run_summary.txt"), EmptyLineRule="skip"));
 % Histogram of the final assignments (Nick, December 15, 2026): saved beside the plan.
 hist_png = fullfile(fd, "plan_histogram_" + final + ".png");
-% Axis from the two steps' bands; split at the top of the band being cleared.
-band = @(ph, k) str2double(settings.value(settings.setting == ph + "_" + k));
-axis_mhz = [min(band(ps.step1_phase, "from_lo_mhz"), band(ps.step2_phase, "from_lo_mhz")), ...
-    max([band(ps.step1_phase, "to_hi_mhz"), band(ps.step2_phase, "to_hi_mhz"), band(ps.step1_phase, "from_hi_mhz")])];
-% Widen to the plan's own frequencies (the CP-SAT baseline may put a NEXRAD
-% above the phase bands); 10 MHz steps.
-p2 = readtable(out.plan_step2_csv, TextType="string");
-f_all = [p2.current_freq_mhz; p2.new_freq_mhz];
-axis_mhz = [min(axis_mhz(1), 10 * floor(min(f_all) / 10)), max(axis_mhz(2), 10 * ceil(max(f_all) / 10))];
-hs = plot_plan_histogram_rev1([], out.plan_step1_csv, out.plan_step2_csv, hist_png, axis_mhz=axis_mhz, ...
-    split_mhz=band(ps.step1_phase, "from_hi_mhz"), title="Rev " + opts.rev + ", " + states_tag + ": frequency assignments after the plan");
+if ps.step3_engine == "cpsat"
+    % The standard format (Nick, December 31, 2026): today and after, with the two key numbers.
+    retune_run_histogram_rev1([], run_dir=fd, cpsat=cps, name="Final plan", split=ps.histogram_split, force=true);
+    retune_say_rev1(app, "Plan histogram: " + rel(hist_png));
+else
+    % Axis from the two steps' bands; split at the top of the band being cleared.
+    band = @(ph, k) str2double(settings.value(settings.setting == ph + "_" + k));
+    axis_mhz = [min(band(ps.step1_phase, "from_lo_mhz"), band(ps.step2_phase, "from_lo_mhz")), ...
+        max([band(ps.step1_phase, "to_hi_mhz"), band(ps.step2_phase, "to_hi_mhz"), band(ps.step1_phase, "from_hi_mhz")])];
+    % Widen to the plan's own frequencies (the CP-SAT baseline may put a NEXRAD
+    % above the phase bands); 10 MHz steps.
+    p2 = readtable(out.plan_step2_csv, TextType="string");
+    f_all = [p2.current_freq_mhz; p2.new_freq_mhz];
+    axis_mhz = [min(axis_mhz(1), 10 * floor(min(f_all) / 10)), max(axis_mhz(2), 10 * ceil(max(f_all) / 10))];
+    hs = plot_plan_histogram_rev1([], out.plan_step1_csv, out.plan_step2_csv, hist_png, axis_mhz=axis_mhz, ...
+        split_mhz=band(ps.step1_phase, "from_hi_mhz"), title="Rev " + opts.rev + ", " + states_tag + ": frequency assignments after the plan");
+    retune_say_rev1(app, "Plan histogram: " + rel(hist_png) + " (" + hs.n_stayed_low + " stayed below 2800 MHz, " + ...
+        hs.n_stayed_high + " at or above 2800 MHz didn't move, " + hs.n_moved + " moved)");
+end
 out.histogram_png = hist_png;
-retune_say_rev1(app, "Plan histogram: " + rel(hist_png) + " (" + hs.n_stayed_low + " stayed below 2800 MHz, " + ...
-    hs.n_stayed_high + " at or above 2800 MHz didn't move, " + hs.n_moved + " moved)");
 [~, gname, gext] = fileparts(opts.gmf_xlsx);
 [~, iname, iext] = fileparts(opts.inputs_xlsx);
 writelines(["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; GMF " + gname + gext + "; inputs " + iname + iext + ...

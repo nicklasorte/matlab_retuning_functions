@@ -113,6 +113,11 @@ function s = retune_pipeline_settings_rev1(app, file)
 %                             wins, "*" for any agency (s.workbook_groups)
 %     workbook_page_header    optional: text at the top of printed pages
 %
+%     histogram_split         optional: ATC radar types drawn as their own
+%                             group in every plan histogram,
+%                             "label=type|type" (absent or "none": one ATC
+%                             group)
+%
 %   Errors: retune:pipelineSettings (a missing row, a number that isn't
 %   one, a badly formed list).
 %
@@ -310,6 +315,15 @@ if any(T.setting == "workbook_plans") && lower(get("workbook_plans")) ~= "none"
     s.workbook_page_header = "";
     if any(T.setting == "workbook_page_header")
         s.workbook_page_header = get("workbook_page_header");
+    end
+end
+s.histogram_split = "";
+if any(T.setting == "histogram_split") && lower(get("histogram_split")) ~= "none"
+    s.histogram_split = get("histogram_split");
+    try
+        split_histogram_group_rev1(app, s.histogram_split);
+    catch e
+        error("retune:pipelineSettings", "Setting histogram_split: %s", e.message);
     end
 end
 b = items(get("whatif_bands_mhz"), "whatif_bands_mhz");

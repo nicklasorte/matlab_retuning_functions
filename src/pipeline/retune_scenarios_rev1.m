@@ -38,7 +38,11 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %     step1_phase, step2_phase, out_root, ids (only these scenarios;
 %     empty: all), lb_label, config_dir (link budget configuration: each
 %     plan's I/N is checked at its own frequencies,
-%     retune_plan_interference_rev1; "" skips it).
+%     retune_plan_interference_rev1; "" skips it), histogram_split ("" or
+%     "label=type|type": ATC types drawn as their own group).
+%
+%   Every solved or kept scenario gets its standard histogram beside its
+%   plan (plan_histogram_<run>.png; retune_run_histogram_rev1).
 %
 %   Scenarios run with each looser neighbor first (the sheet order
 %   otherwise). A scenario whose folder holds done.txt with the same inputs
@@ -88,7 +92,9 @@ arguments
     opts.limits_file (1, 1) string = ""
     opts.first_groups_file (1, 1) string = ""
     opts.config_dir (1, 1) string = ""
+    opts.histogram_split (1, 1) string = ""
 end
+if opts.histogram_split ~= "", split_histogram_group_rev1(app, opts.histogram_split); end    % stop now on a bad one, not after a solve
 SC = read_text_table(opts.scenarios_file);
 v = string(SC.Properties.VariableNames);
 if ~ismember("scenario", v)
@@ -290,6 +296,10 @@ for k = 1:n
             retune_plan_interference_rev1([], run_dir=run_dir, eval_csv=replace(j.lb_file, ".csv", "_evaluated.csv"), ...
                 gmf_file=opts.gmf_file, curves=curves);
         end
+    end
+    if startsWith(status, "ok")
+        png = retune_run_histogram_rev1(app, run_dir=run_dir, cpsat=j.c, name=j.id, split=opts.histogram_split);
+        say(app, "Scenario " + j.id + ": histogram " + png);
     end
     rows{k} = summary_row(SC(k, :), j, status, run_dir, thr, toc(t0));
 end

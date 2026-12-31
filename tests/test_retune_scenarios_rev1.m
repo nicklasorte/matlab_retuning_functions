@@ -80,7 +80,12 @@ classdef test_retune_scenarios_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(S.check_failing, [0; 0; 0; 0]);
             testCase.verifyTrue(all(S.nexrad_max_mhz(4) <= 2850));
             testCase.verifyTrue(ismember("atc_below_2810", string(S.Properties.VariableNames)));
+            % Every scenario has its histogram; one that's missing comes back with the kept run.
+            png = arrayfun(@(r) string(fullfile(dir(fullfile(r, "plan_histogram_*.png")).folder, dir(fullfile(r, "plan_histogram_*.png")).name)), S.run_dir);
+            testCase.verifyTrue(all(isfile(png)));
+            delete(png(2));
             S = readtable(run(), TextType="string");     % second run keeps every scenario
+            testCase.verifyTrue(isfile(png(2)));
             testCase.verifyEqual(S.status, repmat("ok (kept)", 4, 1));
         end
 
