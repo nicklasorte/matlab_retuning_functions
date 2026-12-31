@@ -1,6 +1,14 @@
 classdef test_plan_exempt_pairs_rev1 < matlab.unittest.TestCase
 % Made-up radars. A and B stay at 2800 and 2825 MHz; C moves from 2700 to
 % 2900 MHz; D stays at 2805 MHz.
+    methods (TestClassSetup)
+        function add_paths(testCase)
+            here = fileparts(mfilename("fullpath"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "pipeline")));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(here, "..", "src", "optimize")));
+        end
+    end
+
     methods (Test)
         function countsPairsNotRows(testCase)
             % By hand: A-B needs 74 both ways and has 25 (49 short, one
