@@ -503,6 +503,131 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             end
         end
 
+        function pairsFirstLevels(testCase)
+            % margin_rank pairs_first: ATC to ATC, NEXRAD to NEXRAD, then
+            % unlike pairs, all before the guard band levels in stage A and
+            % before the NEXRAD goals in stage B. Inputs as in
+            % goalLevelsAsWritten; by hand:
+            %   stage A: 3 clear, 4 5 6 margin, 7 below 2820, 8 over 3020
+            %   stage B: 3 4 5 margin, 6 most at or below 3000, 7 floor
+            testCase.assumeTrue(has_ortools(), "no ortools");
+            run_dir = testCase.run_with(["margin_mhz", "1"; "margin_case", "strict"; "margin_rank", "pairs_first"], true);
+            [~, rid] = fileparts(run_dir);
+            va = string(readtable(fullfile(run_dir, "records_" + rid + "_stage_a.csv"), TextType="string").Properties.VariableNames);
+            vb = string(readtable(fullfile(run_dir, "records_" + rid + ".csv"), TextType="string").Properties.VariableNames);
+            lev = @(v, tail) str2double(extractBetween(v(endsWith(v, tail) & startsWith(v, "L")), "L", "_"));
+            testCase.verifyEqual(lev(va, "_below_mhz"), [3 7]);
+            testCase.verifyEqual(lev(va, "_over_mhz"), 8);
+            testCase.verifyEqual(lev(vb, "_below_mhz"), 6);
+            testCase.verifyEqual(lev(vb, "_over_mhz"), 7);
+            want = dictionary(["A1-B1", "A0-N3", "A0-A1"], [1 2 3]);    % ATC, NEXRAD, unlike
+            for q = ["work_stage_a", "work"; "3", "2"]    % folder; the level before the margin
+                So = readtable(fullfile(run_dir, q(1), "soft_rows.csv"), TextType="string");
+                testCase.verifyEqual(So.level, want(So.a + "-" + So.b) + str2double(q(2)));
+                testCase.verifyEqual(height(So), 3);
+            end
+        end
+
+        function pairsFirstNeedsTheBaseline(testCase)
+            f = testCase.settings_with(["margin_mhz", "1"; "margin_case", "strict"; "margin_rank", "pairs_first"]);
+            testCase.verifyEqual(read_cpsat_settings_rev1([], f).margin_rank, "pairs_first");
+            f = testCase.settings_with(["margin_mhz", "1"; "margin_case", "strict"; "margin_rank", "pairs_first"], "standard");
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+        end
+
+        function wavesLastSetting(testCase)
+            % Absent: false. Needs mixed waves. A bad value stops.
+            testCase.verifyFalse(testCase.c.waves_last);
+            testCase.verifyTrue(read_cpsat_settings_rev1([], testCase.settings_with(["waves_last", "true"])).waves_last);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], testCase.settings_with(["waves_last", "maybe"])), "retune:cpsatSettings");
+            testCase.verifyError(@() read_cpsat_settings_rev1([], testCase.settings_with(["waves_last", "true"; ...
+                "switch_waves_phase_order", "true"])), "retune:cpsatSettings");
+            testCase.verifyTrue(ismember("waves_last", cpsat_optional_settings_rev1([])));
+        end
+
+        function stageCRecords(testCase)
+            % Stage C: the ATC keep their stage A ranges (step 2), the
+            % NEXRAD their stage B ranges (step 1). Levels by hand, for stage A
+            % 3 clear, 4 5 6 below 2810 2820 2830, 7 over 3020, 8 cross and
+            % stage B 3 at or below 3000, 4 soft pair, 5 floor:
+            %   3 4 5 below, 6 cross (every mover), 7 at or below 3000,
+            %   8 soft pair, 9 floor, 10 waves (every mover).
+            [P, E] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
+            [R, m] = cpsat_records_rev1([], P, testCase.c);
+            [Ra, m] = cpsat_nc_stage_a_rev1([], R, P, E, m, testCase.c);
+            Ra.xg_group = repmat("X", height(Ra), 1);
+            Ra.L8_w_cross = repmat("", height(Ra), 1); Ra.L8_w_cross(m.atc & Ra.step > 0) = "1";
+            newf = Ra.current_freq_mhz; newf(Ra.record_id == "A1") = 2900;
+            pa = table(Ra.record_id, double(Ra.record_id == "A1"), newf, zeros(height(Ra), 1), ...
+                VariableNames=["record_id", "moved", "new_freq_mhz", "released"]);
+            Rb = cpsat_insert_level_rev1([], cpsat_nc_stage_b_rev1([], Ra, pa, m, testCase.c), 4);
+            soft = table("N2", "N3", 1, 1, 4, VariableNames=["a", "b", "soft_mhz", "w_soft", "level"]);
+            [Rc, sc, lc] = cpsat_nc_stage_c_rev1([], Ra, Rb, soft, m);
+            v = string(Rc.Properties.VariableNames);
+            lev = @(tail) str2double(extractBetween(v(endsWith(v, tail) & startsWith(v, "L")), "L", "_"));
+            testCase.verifyEqual(lev("_below_mhz"), [3 4 5 7]);
+            testCase.verifyEqual(lev("_over_mhz"), 9);
+            testCase.verifyEqual([lev("_w_cross"), lev("_w_waves")], [6 10]);
+            testCase.verifyEqual([sc.level, lc.cross, lc.waves], [8 6 10]);
+            testCase.verifyEmpty(lev("_short_mhz"));
+            mvr = Rc.step > 0;
+            testCase.verifyEqual(string(Rc.L10_w_waves) == "1", mvr);
+            testCase.verifyEqual(string(Rc.L6_w_cross) == "1", mvr);
+            ia = Rc.record_id == "B1"; in = Rc.record_id == "N1";
+            testCase.verifyEqual([Rc.step(ia), Rc.cand_lo_mhz(ia), Rc.cand_hi_mhz(ia)], [2, Ra.cand_lo_mhz(ia), Ra.cand_hi_mhz(ia)]);
+            testCase.verifyEqual([Rc.step(in), Rc.cand_lo_mhz(in), Rc.cand_hi_mhz(in)], [1, 2900, 3100]);
+        end
+
+        function wavesLastEndToEnd(testCase)
+            % With waves_last: stage A solves no wave level; a last solve
+            % (stage C) holds every other goal at the stage A and B plan's
+            % values and solves the waves. By hand: the ATC counts, the NEXRAD
+            % count and megahertz of the plan equal the run's stage B plan;
+            % every NEXRAD that moves switches before every ATC (steps
+            % clear); the wave count isn't above stage B's.
+            testCase.assumeTrue(has_ortools(), "no ortools");
+            for mr = [false true]
+                x = ["waves_last", "true"];
+                if mr, x = [x; "margin_mhz", "1"; "margin_case", "strict"; "margin_rank", "pairs_first"]; end %#ok<AGROW> two passes
+                run_dir = testCase.run_with(x, mr);
+                [~, rid] = fileparts(run_dir);
+                J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + rid + ".json")));
+                va = string(readtable(fullfile(run_dir, "records_" + rid + "_stage_a.csv"), TextType="string").Properties.VariableNames);
+                testCase.verifyFalse(any(endsWith(va, "_w_waves")));
+                testCase.verifyTrue(any(endsWith(va, "_w_cross")));
+                ls = J.stage_c.levels;
+                testCase.verifyEqual(unique(string({ls(1:end-1).status})), "HELD");
+                testCase.verifyEqual(string(ls(end).status), "OPTIMAL");
+                B = readtable(fullfile(run_dir, "plan_" + rid + "_stage_b.csv"), TextType="string");
+                C = readtable(fullfile(run_dir, "plan_" + rid + ".csv"), TextType="string");
+                atc = C.family == "ATC"; nex = ~atc;
+                for t = [2810 2820 2830]
+                    testCase.verifyLessThanOrEqual(nnz(C.new_freq_mhz(atc) < t), nnz(B.new_freq_mhz(atc) < t));
+                end
+                testCase.verifyLessThanOrEqual(nnz(C.new_freq_mhz(nex) > 3000), nnz(B.new_freq_mhz(nex) > 3000));
+                testCase.verifyLessThanOrEqual(sum(max(C.new_freq_mhz(nex) - 2900, 0)), sum(max(B.new_freq_mhz(nex) - 2900, 0)));
+                txt = readlines(fullfile(run_dir, "run_summary.txt"));
+                testCase.verifyTrue(any(contains(txt, "failing 0")));
+                testCase.verifyTrue(any(startsWith(txt, "status: OPTIMAL (stage A OPTIMAL, stage B OPTIMAL, stage C OPTIMAL)")));
+                testCase.verifyTrue(any(startsWith(txt, "goals not solved") & endsWith(txt, ": none")));
+                testCase.verifyTrue(any(contains(txt, "waves_last") & contains(txt, "HELD") == false));
+                sq = C.switch_seq; mvd = C.new_freq_mhz ~= C.current_freq_mhz;
+                testCase.verifyLessThan(max(sq(mvd & nex)), min(sq(mvd & atc)));
+            end
+        end
+
+        function movedCountsNewFrequencies(testCase)
+            % "records moved" counts records whose frequency changes, the
+            % same count as the plan file's.
+            testCase.assumeTrue(has_ortools(), "no ortools");
+            run_dir = testCase.run_with(strings(0, 2), false);
+            [~, rid] = fileparts(run_dir);
+            C = readtable(fullfile(run_dir, "plan_" + rid + ".csv"), TextType="string");
+            txt = readlines(fullfile(run_dir, "run_summary.txt"));
+            n = str2double(extractBetween(txt(startsWith(txt, "records moved:")), "records moved: ", ";"));
+            testCase.verifyEqual(n, nnz(C.new_freq_mhz ~= C.current_freq_mhz & C.released == 0));
+        end
+
         function unsolvedLevelsAreNamed(testCase)
             % Levels 3, 4 (margin), 5 (below 2820), 6 (cross-agency rules).
             % Level 5 stopped without a plan, so 6 was never tried: both are
@@ -569,6 +694,36 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
     end
 
     methods (Access = private)
+        function f = settings_with(testCase, kv, baseline)
+            % The fixture's settings with rows added (and another baseline).
+            T = read_settings(fullfile(testCase.tmp, "cpsat_settings_rev1.csv"));
+            if nargin > 2, T.value(T.setting == "baseline") = baseline; end
+            T = [T; table(kv(:, 1), kv(:, 2), VariableNames=["setting", "value"])];
+            f = string(tempname(testCase.tmp)) + ".csv"; writetable(T, f);
+        end
+
+        function run_dir = run_with(testCase, kv, margin)
+            % One run with flexibility goals and the settings kv. margin:
+            % N2 is named A0, A1-B1 has no hard row, and the strict list
+            % flags A1-B1, A0-N3 and A1-A0; one guard band threshold.
+            d = string(tempname(testCase.tmp)); mkdir(d);
+            g = testCase.gmf; lb1 = testCase.lb;
+            g.agency = ["FAA"; "FAA"; "Air Force"; "Commerce"; "Commerce"; "Commerce"];
+            ev = "";
+            f = testCase.settings_with([kv; "flex_goals", "cross_agency_then_waves"]);
+            if margin
+                g.gmf_serial(g.gmf_serial == "N2") = "A0";
+                lb1 = lb1(~(ismember(lb1.tx_gmf_serial, ["A1", "B1"]) & ismember(lb1.rx_gmf_serial, ["A1", "B1"])), :);
+                ev = fullfile(d, "ev.csv");
+                writetable(table(["A1"; "A0"; "A1"], ["B1"; "N3"; "A0"], [4; 4; 4], VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz"]), ev);
+                T = read_settings(f); T.value(T.setting == "nc_guard_thresholds_mhz") = "2820"; writetable(T, f);
+            end
+            writetable(g, fullfile(d, "clean.csv")); writetable(lb1, fullfile(d, "lb.csv")); writetable(testCase.ga, fullfile(d, "ga.csv"));
+            run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", ...
+                out_root=fullfile(d, "out"), margin_eval_file=ev);
+        end
+
         function [c2, gmf2, f] = two_freq_inputs(testCase)
             % The baseline inputs with B2 (a second frequency of radar B1)
             % and the hybrid settings: two frequencies kept where possible.
@@ -594,4 +749,11 @@ io.VariableNamesLine = 1; io.DataLines = [2 Inf];
 io = setvartype(io, "string");
 T = readtable(f, io);
 
+end
+
+function tf = has_ortools()
+% True when pyenv's Python has OR-Tools.
+pe = pyenv;
+[st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+tf = st == 0;
 end
