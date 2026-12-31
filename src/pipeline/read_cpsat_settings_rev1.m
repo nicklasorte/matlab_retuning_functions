@@ -101,6 +101,13 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   (stage A for the two-stage baseline,
 %                                   on the ATC movers; mode ordered)
 %   Switch waves (switch_waves_rev1)
+%     waves_last                    false (also when absent) or true: with
+%                                   nexrad_clear_single_move, the fewest
+%                                   waves come after the stage B goals too: a
+%                                   last solve (cpsat_nc_stage_c_rev1) holds
+%                                   every other goal at the plan's value.
+%                                   The standard baseline has the waves last
+%                                   either way. Needs mixed waves
 %     switch_waves_phase_order      false (mixed waves; also when absent) or
 %                                   true: every lower-step radar switches
 %                                   before any higher-step radar
@@ -126,7 +133,11 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   after stage A's NEXRAD-clear goal, before
 %                                   the guard band levels; then, in stage B
 %                                   and before nc_floor_mhz, NEXRAD to
-%                                   NEXRAD, then ATC to NEXRAD
+%                                   NEXRAD, then ATC to NEXRAD; or
+%                                   pairs_first (that baseline only): ATC to
+%                                   ATC, NEXRAD to NEXRAD, then ATC to
+%                                   NEXRAD, all before the guard band levels
+%                                   in stage A and before stage B's goals
 %     no_working_separation_mhz     separation for a row the link budget
 %                                   found unsolvable, used only by a scenario
 %                                   with its own ceiling (retune_scenarios_rev1)
@@ -294,6 +305,18 @@ if any(strtrim(T.setting) == "switch_waves_phase_order")
     end
     c.switch_waves_phase_order = v == "true";
 end
+% Fewest waves after every other goal (Nick, December 31, 2026).
+c.waves_last = false;
+if any(strtrim(T.setting) == "waves_last")
+    v = lower(strtrim(get("waves_last")));
+    if ~ismember(v, ["true", "false"])
+        error("retune:cpsatSettings", "waves_last must be true or false (got %s).", v);
+    end
+    c.waves_last = v == "true";
+end
+if c.waves_last && c.switch_waves_phase_order
+    error("retune:cpsatSettings", "waves_last needs switch_waves_phase_order false (mixed waves).");
+end
 % Baseline solver (Nick, December 17, 2026, 22:19: "let's have the
 % baseline be seeded with a single. But just the baseline run and not all
 % the other scenarios"): read here, applied only when the pipeline's
@@ -369,8 +392,8 @@ end
 if any(strtrim(T.setting) == "margin_rank")
     c.margin_rank = get("margin_rank");
 end
-if ~ismember(c.margin_rank, ["last", "before_floor", "same_family_first"])
-    error("retune:cpsatSettings", "margin_rank must be last, before_floor or same_family_first (got %s).", c.margin_rank);
+if ~ismember(c.margin_rank, ["last", "before_floor", "same_family_first", "pairs_first"])
+    error("retune:cpsatSettings", "margin_rank must be last, before_floor, same_family_first or pairs_first (got %s).", c.margin_rank);
 end
 c.no_working_separation_mhz = NaN;
 if any(strtrim(T.setting) == "no_working_separation_mhz")
@@ -383,8 +406,13 @@ end
 if ~ismember(c.baseline, ["standard", "nexrad_clear_single_move"])
     error("retune:cpsatSettings", "baseline must be standard or nexrad_clear_single_move (got %s).", c.baseline);
 end
-if c.margin_rank == "same_family_first" && c.baseline ~= "nexrad_clear_single_move"
-    error("retune:cpsatSettings", "margin_rank same_family_first needs baseline nexrad_clear_single_move (got %s).", c.baseline);
+if ismember(c.margin_rank, ["same_family_first", "pairs_first"]) && c.baseline ~= "nexrad_clear_single_move"
+    error("retune:cpsatSettings", "margin_rank %s needs baseline nexrad_clear_single_move (got %s).", c.margin_rank, c.baseline);
+end
+if c.waves_last && c.baseline == "nexrad_clear_single_move" && ~ismember(get("nc_stage_b_mode"), ["phased", "any"])
+    % the last solve never lets a NEXRAD wait for an ATC radar; in the other
+    % modes stage B could, and its plan wouldn't fit (red team 2026-12-31 RT-02)
+    error("retune:cpsatSettings", "waves_last needs nc_stage_b_mode phased or any (got %s).", get("nc_stage_b_mode"));
 end
 % NEXRAD on today's frequencies; only the ATC retune (Nick, December 21,
 % 2026: "We keep the nexrad in their current gmf frequency and then just

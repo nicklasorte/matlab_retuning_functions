@@ -46,7 +46,7 @@ if height(soft) > 0
 end
 done = zeros(1, 0);
 for e = levels(:)'
-    if ismember(string(e.status), ["OPTIMAL", "FEASIBLE"]), done(end + 1) = e.level; end %#ok<AGROW>
+    if ismember(string(e.status), ["OPTIMAL", "FEASIBLE", "HELD"]), done(end + 1) = e.level; end %#ok<AGROW>
 end
 t = strings(0, 1);
 for k = setdiff(k_all, done)

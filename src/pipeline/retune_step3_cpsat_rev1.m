@@ -26,6 +26,12 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %   nc_floor_mhz, NEXRAD first. The plan is stage B's; stage A's is written
 %   as plan_<run>_stage_a.csv.
 %
+%   With the setting waves_last too, a third solve: stage C
+%   (cpsat_nc_stage_c_rev1) lets every radar move again, holds every goal
+%   but the waves at the stage B plan's value, and finds the fewest switch
+%   waves. The plan is then stage C's, and stage B's is written as
+%   plan_<run>_stage_b.csv.
+%
 %   baseline=true (the pipeline's baseline step 3 only) solves with the
 %   cpsat settings baseline_workers and baseline_seed, so the plan
 %   repeats; scenarios leave it false.
@@ -215,7 +221,8 @@ solver = file_sha256_rev1(app, fullfile(fileparts(fileparts(fileparts(mfilename(
 nb_note = strings(0, 1); bounds_used = zeros(0, 1);
 flex_lv = zeros(1, 0);
 first_note = "";
-Sa = [];
+Sa = []; Sc = []; lv_c = struct(cross=NaN, waves=NaN);
+waves_after = nc && c.waves_last && c.flex_goals ~= "off";
 if nc
     [Ra, m] = cpsat_nc_stage_a_rev1(app, R, P, E, m, c);
     soft_a = table();
@@ -228,13 +235,20 @@ if nc
             Ra = cpsat_insert_level_rev1(app, Ra, lv_a);
         end
         soft_a = soft_of(M(M.stage == "A", :), lv_a);
+        if c.margin_rank == "pairs_first"
+            % the three groups of pairs right after the NEXRAD-clear goal,
+            % before the guard band levels (Nick, December 31, 2026)
+            for q = 1:3, Ra = cpsat_insert_level_rev1(app, Ra, 4); end
+            soft_a = soft_of(M, 4);
+            soft_a.level = 4 + pair_group(M, c.nexrad_family);
+        end
     end
     if c.flex_goals ~= "off" || c.first_goal == "on"
         if c.mode ~= "ordered"
             error("retune:cpsatSettings", "flex_goals and first_goal need stage A in mode ordered (got %s).", c.mode);
         end
         % after every other stage A goal, the margin included (Nick, December 17, 2026)
-        [Ra, flex_lv, first_note] = add_flex_levels(Ra, gmf, m.atc & m.mv, max([top_level(Ra); soft_a_level(soft_a)]) + 1, c, first, P);
+        [Ra, flex_lv, first_note] = add_flex_levels(Ra, gmf, m.atc & m.mv, max([top_level(Ra); soft_a_level(soft_a)]) + 1, c, first, P, waves_after);
     end
     fa = fullfile(run_dir, "records_" + run_id + "_stage_a.csv");
     writetable(Ra, fa);
@@ -259,7 +273,7 @@ if height(M) > 0
     Mf = M;
     if nc
         Mf = M(M.stage == "B", :);
-        if c.margin_rank == "same_family_first"
+        if ismember(c.margin_rank, ["same_family_first", "pairs_first"])
             % the pairs between ATC records too: their frequencies are set,
             % but this solve sets the switch order (red team 2026-12-25 F4)
             Mf = M;
@@ -271,7 +285,15 @@ if height(M) > 0
         lv = 4;
         R = cpsat_insert_level_rev1(app, R, lv);
     end
+    if c.margin_rank == "pairs_first"
+        % before the count of NEXRAD at or below nc_keep_at_or_below_mhz
+        lv = 3;
+        for q = 1:3, R = cpsat_insert_level_rev1(app, R, lv); end
+    end
     soft_f = soft_of(Mf, lv);
+    if c.margin_rank == "pairs_first"
+        soft_f.level = lv + pair_group(Mf, c.nexrad_family);
+    end
     if nc && c.margin_rank == "same_family_first"
         % ATC to ATC, then NEXRAD to NEXRAD, then the pairs of unlike radars
         R = cpsat_insert_level_rev1(app, cpsat_insert_level_rev1(app, R, lv), lv);
@@ -284,7 +306,7 @@ if (c.flex_goals ~= "off" || c.first_goal == "on") && ~nc
         error("retune:cpsatSettings", "flex_goals and first_goal need mode ordered (got %s).", mode_final);
     end
     % one solve sets every mover's frequency, so every mover carries the weights (red team RT-04)
-    [R, flex_lv, first_note] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0), c, first, P);
+    [R, flex_lv, first_note] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0), c, first, P, false);
 end
 ff = fullfile(run_dir, "records_" + run_id + ".csv");
 writetable(R, ff);
@@ -302,6 +324,54 @@ S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=n_seconds, ...
     max_rounds=c.max_rounds, workers=n_workers, seed=seed, dtime=dtime, work_folder=fullfile(run_dir, "work"), soft_rows=soft_f, bounds=bnd);
 if ~nc
     bounds_used = S.bounds_applied;
+end
+Sb = S; Rb = R; mode_b = mode_final; c_note = strings(0, 1); soft_c = table();
+if waves_after && any(R.step > 0)
+    % fewest waves after every other goal (Nick, December 31, 2026)
+    pb = P;
+    pb.new_freq_mhz = S.plan.new_freq_mhz;
+    pb.moved = S.plan.moved; pb.released = S.plan.released; pb.switch_seq = S.plan.switch_seq;
+    writetable(pb, fullfile(run_dir, "plan_" + run_id + "_stage_b.csv"));
+    soft_all = soft_f;
+    if height(M) > 0 && ~ismember(c.margin_rank, ["same_family_first", "pairs_first"])
+        % stage B holds only the pairs with a NEXRAD; the ATC pairs get a
+        % level of their own here, or the last solve could lose them
+        lv = max([top_level(R); soft_f.level]) + 1;
+        soft_all = [soft_f; soft_of(M(M.stage == "A", :), lv)];
+    end
+    [R, soft_c, lv_c] = cpsat_nc_stage_c_rev1(app, Ra, Rb, soft_all, m);
+    writetable(R, fullfile(run_dir, "records_" + run_id + "_stage_c.csv"));
+    try
+        Sc = cpsat_assign_rev1(app, R, rows, mode=c.mode, seconds=n_seconds, max_rounds=c.max_rounds, workers=n_workers, ...
+            seed=seed, dtime=dtime, work_folder=fullfile(run_dir, "work_stage_c"), soft_rows=soft_c, ...
+            hold_plan=S.plan, steps_clear=true);
+        if height(M) > 0
+            % the margin pairs counted apart from the solver, before and after
+            nb_met = met_by_group(app, P, Sb.plan, Rb, mode_b, M, c.nexrad_family);
+            nc_met = met_by_group(app, P, Sc.plan, R, c.mode, M, c.nexrad_family);
+            if any(nc_met < nb_met)
+                error("retune:cpsatStep3", "stage C meets fewer margin pairs (%s) than stage B (%s)", strjoin(string(nc_met), ", "), strjoin(string(nb_met), ", "));
+            end
+        end
+    catch e
+        % hours of solving aren't lost to the last goal: keep stage B's plan
+        c_note = "stage C failed, so the plan is stage B's and the switch waves weren't solved: " + e.message;
+        warning("retune:cpsatStageC", "%s", c_note);
+        Sc = []; R = Rb;
+    end
+    if ~isempty(Sc)
+        S = Sc;
+        mode_final = c.mode;
+    end
+end
+if nc && c.waves_last && ~waves_after
+    c_note = "waves_last has no effect: flex_goals is off";
+end
+if waves_after && ~isempty(Sa)
+    e = Sa.levels(arrayfun(@(x) x.level == 3, Sa.levels));
+    if ~isempty(e) && ~(e.objective == 0)
+        c_note(end + 1, 1) = sprintf("stage A didn't clear every NEXRAD of the ATC band (level 3: %g); the last solve may change that count", e.objective);
+    end
 end
 moved = S.plan.moved == 1;
 rel = S.plan.released == 1;
@@ -399,18 +469,35 @@ for f = unique(fam(~ismissing(fam)))'
 end
 writetable(wv_t, fullfile(run_dir, "waves_" + run_id + ".csv"));
 writetable(plan, fullfile(run_dir, "plan_" + run_id + ".csv"));
-unsolved = cpsat_unsolved_levels_rev1(app, R, soft_f, S.levels);
+unsolved = cpsat_unsolved_levels_rev1(app, Rb, soft_f, Sb.levels);
 if nc
     unsolved = [("stage A " + cpsat_unsolved_levels_rev1(app, Ra, soft_a, Sa.levels)); ("stage B " + unsolved)];
 end
-st = struct(status=S.status, goals_not_solved={cellstr(unsolved)}, stay_pairs_short=Xs.n, stay_worst_short_mhz=Xs.worst_mhz, objective=S.objective, bound=S.bound, objective2=S.objective2, bound2=S.bound2, ...
-    cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=S.levels, ...
+if ~isempty(Sc)
+    unsolved = [unsolved; ("stage C " + cpsat_unsolved_levels_rev1(app, R, soft_c, Sc.levels))];
+elseif waves_after && any(Rb.step > 0)
+    unsolved = [unsolved; "stage C (switch waves)"];
+end
+% The run's status is the weakest of its solves; each solve is named beside
+% it (red team 2026-12-31 RT-04). Before, it was the final solve's alone.
+status_all = Sb.status; status_text = "";
+if nc
+    stage_name = ["A", "B", "C"];
+    each = [Sa.status, Sb.status]; if ~isempty(Sc), each(end + 1) = Sc.status; end
+    status_text = " (" + strjoin("stage " + stage_name(1:numel(each)) + " " + each, ", ") + ")";
+    if any(each ~= "OPTIMAL"), status_all = each(find(each ~= "OPTIMAL", 1)); end
+end
+st = struct(status=Sb.status, goals_not_solved={cellstr(unsolved)}, stay_pairs_short=Xs.n, stay_worst_short_mhz=Xs.worst_mhz, objective=Sb.objective, bound=Sb.bound, objective2=Sb.objective2, bound2=Sb.bound2, ...
+    cuts=S.cuts, seconds=toc(t0), mode=mode_final, baseline=c.baseline, levels=Sb.levels, ...
     neighbor=opts.neighbor_dir, neighbor_note=strjoin(nb_note, "; "), bounds_applied=bounds_used, ...
     atc_outside_band=n_outside, core_edge_total=n_edge(1), core_edge_left=n_edge(2), switch_waves=Sv, workers=n_workers, seed=seed, dtime=dtime, ...
-    wall_capped=S.wall_capped || (~isempty(Sa) && Sa.wall_capped));
+    wall_capped=S.wall_capped || Sb.wall_capped || (~isempty(Sa) && Sa.wall_capped));
 if nc
     st.stage_a = struct(status=Sa.status, objective=Sa.objective, bound=Sa.bound, objective2=Sa.objective2, ...
         bound2=Sa.bound2, levels=Sa.levels, mode=c.mode);
+end
+if ~isempty(Sc)
+    st.stage_c = struct(status=Sc.status, levels=Sc.levels, mode=c.mode);
 end
 writelines(jsonencode(st), fullfile(run_dir, "cpsat_status_" + run_id + ".json"));
 % Step files in the layout the summary and histogram read.
@@ -434,13 +521,13 @@ summary = ["run_id: " + run_id
         height(P), nnz(m.mv), nnz(m.core), info.n_retired, info.n_nex_added)
     sprintf("separation %s; gmf_cap %s%s: %d rows lowered to today's separation between the two radars (edges: required_lb_mhz, radar_capped)", ...
         c.separation, c.gmf_cap, from_text(c), info.n_radar_capped)
-    sprintf("status: %s in %.0f s, %d cycle cuts", S.status, toc(t0), S.cuts)
+    sprintf("status: %s%s in %.0f s, %d cycle cuts", status_all, status_text, toc(t0), S.cuts)
     solver_line(n_workers, seed, dtime, st.wall_capped)
     "goals not solved (out of time; they had no say in the plan): " + strjoin([unsolved; repmat("none", isempty(unsolved), 1)], "; ")
     sprintf("core cleared: %d of %d (moved or released); core left: %s", nnz(m.core & (moved | rel)), nnz(m.core), ...
         strjoin(plan.radar_id(left), ", "))
     sprintf("records moved: %d; released: %d; ATC in guard band: %d; NEXRAD above %g MHz: %d", ...
-        nnz(moved), nnz(rel), guard, c.nexrad_soft_top_mhz, nex_top)
+        nnz(moved & fin ~= plan.current_freq_mhz), nnz(rel), guard, c.nexrad_soft_top_mhz, nex_top)
     sprintf("separation check (the plan against the separations it was given, after any ceiling and cap at today's separation; not I/N): " + ...
         "all_pass %d, failing %d, smallest margin %g MHz", C.all_pass, C.n_fail, C.min_margin_mhz)
     Xs.text
@@ -454,7 +541,7 @@ if nc
     lim = nnz(m.nex & m.rmax > 0 & fin >= c.nc_clear_ref_mhz & fin - m.rmax < c.nc_clear_ref_mhz);
     prof = arrayfun(@(t) sprintf("%g: %d", t, nnz(m.atc & fin >= c.core_band_mhz(2) & fin < t & ~rel)), c.nc_guard_thresholds_mhz);
     summary = [summary
-        "baseline: nexrad_clear_single_move (stage A mode " + c.mode + ", " + Sa.status + "; stage B mode " + mode_final + ", " + S.status + ")"
+        "baseline: nexrad_clear_single_move (stage A mode " + c.mode + ", " + Sa.status + "; stage B mode " + c.nc_stage_b_mode + ", " + Sb.status + ")"
         "ATC below each threshold (from " + c.core_band_mhz(2) + " MHz): " + strjoin(prof, ", ")
         sprintf("NEXRAD: mean %.1f MHz, above %g MHz: %d, limiting the ATC band: %d", mean(fin(m.nex)), ...
             c.nc_keep_at_or_below_mhz, nnz(m.nex & fin > c.nc_keep_at_or_below_mhz), lim)];
@@ -481,15 +568,26 @@ if c.first_goal == "on"
 end
 if c.flex_goals ~= "off"
     Sx = S; if nc, Sx = Sa; end
+    if waves_after, flex_lv = [flex_lv, NaN]; end    % the waves are stage C's
     lv_txt = strings(0, 1);
     for e = Sx.levels(:)'
         if ismember(e.level, flex_lv(max(end - 1, 1):end))
             lv_txt(end + 1) = sprintf("level %d %s %g", e.level, e.status, e.objective); %#ok<AGROW> two levels
         end
     end
+    if ~isempty(Sc)
+        e = Sc.levels([Sc.levels.level] == lv_c.waves);
+        if ~isempty(e) && isfinite(e.objective)
+            lv_txt(end + 1) = sprintf("waves_last: stage C level %d %s %g, bound %g; stage B plan's waves %g", ...
+                e.level, e.status, e.objective, e.bound, -Sc.held_last);
+        else
+            lv_txt(end + 1) = "waves_last: stage C found no better plan in time";
+        end
+    end
     summary = [summary
         "flexibility goals: " + c.flex_goals + " (" + strjoin(lv_txt, "; ") + ")"];
 end
+summary = [summary; c_note];
 if opts.neighbor_dir ~= ""
     summary = [summary
         "neighbor " + opts.neighbor_dir + ": " + strjoin(nb_note, "; ") + "; bounds used on goals: " + ...
@@ -628,11 +726,28 @@ bnd = table(g(:), up(:), ref(:), VariableNames=["goal", "upper", "ref"]);
 note = note + "; nested: bounds from the neighbor on goals " + strjoin(string(g), ", ");
 end
 
-function [R, lv, note] = add_flex_levels(R, gmf, on, k0, c, first, P)
+function n = met_by_group(app, P, plan, R, mode_x, M, nexrad_family)
+% Margin pairs a solve's plan meets, by pair_group (0, 1, 2), with
+% check_margin_pairs_rev1 (not the solver's own count).
+pc = table(P.radar_id, P.current_freq_mhz, plan.new_freq_mhz, double(plan.moved == 1), double(plan.released == 1), plan.switch_seq, ...
+    VariableNames=["radar_id", "current_freq_mhz", "new_freq_mhz", "moved", "released", "switch_seq"]);
+if mode_x == "any", pc.switch_seq = R.step; end
+C = check_margin_pairs_rev1(app, pc, M);
+n = accumarray(pair_group(M, nexrad_family) + 1, double(C.met), [3 1])';
+end
+
+function g = pair_group(M, nexrad_family)
+% 0 for two ATC records, 1 for two NEXRAD records, 2 for unlike records.
+g = 2 * ones(height(M), 1);
+g(M.stage == "A") = 0;
+g(M.pair_type == nexrad_family + "-" + nexrad_family) = 1;
+end
+
+function [R, lv, note] = add_flex_levels(R, gmf, on, k0, c, first, P, cross_only)
 % Optional switch-first goal (level k0 when first_goal is on): earns each
 % group's weight when every record of the group clears and none waits for
 % another radar. Then fewest switch rules across agencies, then fewest
-% switch waves (when flex_goals is on), weighted on the records whose new
+% switch waves (when flex_goals is on; not with cross_only), weighted on the records whose new
 % frequency this solve sets (on). The agency is each record's xg_group.
 % A group record outside this solve must be one drop-first releases or one
 % merged into a kept record (P.released_serials, P.radar_serials): the
@@ -675,10 +790,15 @@ end
 [ok, k] = ismember(string(R.record_id), string(gmf.gmf_serial));
 R.xg_group = strings(height(R), 1);
 R.xg_group(ok) = string(gmf.agency(k(ok)));
-lv = [lv, k0, k0 + 1];
-c1 = "L" + k0 + "_w_cross"; c2 = "L" + (k0 + 1) + "_w_waves";
-R.(c1) = strings(height(R), 1); R.(c2) = strings(height(R), 1);
-R.(c1)(on) = "1"; R.(c2)(on) = "1";
+lv = [lv, k0];
+c1 = "L" + k0 + "_w_cross";
+R.(c1) = strings(height(R), 1); R.(c1)(on) = "1";
+if cross_only
+    return
+end
+lv(end + 1) = k0 + 1;
+c2 = "L" + (k0 + 1) + "_w_waves";
+R.(c2) = strings(height(R), 1); R.(c2)(on) = "1";
 end
 
 function s = plural(n)

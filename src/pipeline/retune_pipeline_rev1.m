@@ -656,8 +656,14 @@ end
 out.histogram_png = hist_png;
 [~, gname, gext] = fileparts(opts.gmf_xlsx);
 [~, iname, iext] = fileparts(opts.inputs_xlsx);
+% The workbook's plans are separate solves (red team 2026-12-31 RT-08).
+wp_line = strings(0, 1);
+if ~isempty(ps.workbook_plans)
+    wp_line = "plans in the workbook: " + strjoin(ps.workbook_sheets(:) + "=" + ps.workbook_plans(:), "; ") + ...
+        ". A scenario is a separate solve from the final plan: without a seed, the same settings can give other frequencies";
+end
 writelines(["DRAFT//PRE-DECISIONAL"; "rev " + opts.rev + "; GMF " + gname + gext + "; inputs " + iname + iext + ...
-    "; pipeline code " + extractBefore(env.code_commit + "       ", 8); "final plan: " + final; out.summary], ...
+    "; pipeline code " + extractBefore(env.code_commit + "       ", 8); "final plan: " + final; wp_line; out.summary], ...
     fullfile(rev_dir, "pipeline_summary.txt"));
 % Step 4: Excel workbook of the link budget pairs and the plans'
 % frequencies (setting workbook_plans). After the summary, so a workbook
