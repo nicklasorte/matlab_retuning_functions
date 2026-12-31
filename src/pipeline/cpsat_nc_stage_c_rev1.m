@@ -12,13 +12,23 @@ function [Rc, soft_c, lv] = cpsat_nc_stage_c_rev1(app, Ra, Rb, soft_b, m)
 %   goal but the last at that plan's value (cpsat_assign_rev1 hold_plan).
 %
 %   Goal levels, from 3 up without gaps:
-%     - stage A's guard band levels and its rules-across-agencies level, now
-%       on every mover, so the last solve can't add a rule for a NEXRAD;
+%     - stage A's guard band levels;
 %     - stage B's levels in their order, the margin rows among them;
+%     - stage A's rules-across-agencies level, now on every mover, so the
+%       last solve can't add a rule for a NEXRAD. It comes after the margin
+%       rows, whatever their rank: a met pair can add a rule, so counting
+%       the rules first would give up the pair (red team 2026-12-31 RT-01).
+%       Every level but the last is held at one plan's value, so the order
+%       among them doesn't change what is held otherwise;
 %     - last, fewest switch waves over every mover.
 %   Stage A's NEXRAD-clear level and its NEXRAD top level have no place
-%   here: they are about the NEXRAD frequencies stage A plans with, which
-%   any ATC frequency in the band meets, not about the final ones.
+%   here: they are about the NEXRAD frequencies stage A plans with, not the
+%   final ones. When stage A meets the NEXRAD-clear goal in full, every ATC
+%   frequency in the band meets it too.
+%
+%   An ATC record that stage B fixed (step 0) while another record of its
+%   radar can still move stays fixed: a radar's movers switch together, so
+%   freeing it would tie the two (red team 2026-12-31 RT-02).
 %
 %   lv.cross, lv.waves: the numbers of those two levels.
 %
@@ -50,15 +60,16 @@ for v = base(ismember(base, string(Rb.Properties.VariableNames)))
     Rc.(v)(nex) = Rb.(v)(nex);
 end
 Rc.step(m.atc & Rc.step > 0) = 2;
+grp = string(Rc.group);
+half = m.atc & Rc.step > 0 & Rb.step == 0 & ismember(grp, grp(m.atc & Rb.step > 0));
+Rc.step(half) = 0;
+if ismember("w_keep", base), Rc.w_keep(Rc.step == 0) = 0; end    % a fixed record can't be optional
 mv = Rc.step > 0;
 k = 2;
 for q = keep_a
     k = k + 1;
     Rc = copy_level(Rc, Ra, q, k, na(ka == q));
 end
-k = k + 1;
-lv.cross = k;
-Rc.("L" + k + "_w_cross") = weight_on(mv);
 soft_c = soft_b;
 ks = zeros(0, 1);
 if height(soft_b) > 0, ks = soft_b.level; end
@@ -67,7 +78,9 @@ for q = unique([kb(:); ks(:)])'
     Rc = copy_level(Rc, Rb, q, k, nb(kb == q));
     if height(soft_b) > 0, soft_c.level(soft_b.level == q) = k; end
 end
-lv.waves = k + 1;
+lv.cross = k + 1;
+Rc.("L" + lv.cross + "_w_cross") = weight_on(mv);
+lv.waves = k + 2;
 Rc.("L" + lv.waves + "_w_waves") = weight_on(mv);
 end
 

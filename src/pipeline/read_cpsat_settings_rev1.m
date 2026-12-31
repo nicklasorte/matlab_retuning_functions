@@ -409,6 +409,11 @@ end
 if ismember(c.margin_rank, ["same_family_first", "pairs_first"]) && c.baseline ~= "nexrad_clear_single_move"
     error("retune:cpsatSettings", "margin_rank %s needs baseline nexrad_clear_single_move (got %s).", c.margin_rank, c.baseline);
 end
+if c.waves_last && c.baseline == "nexrad_clear_single_move" && ~ismember(get("nc_stage_b_mode"), ["phased", "any"])
+    % the last solve never lets a NEXRAD wait for an ATC radar; in the other
+    % modes stage B could, and its plan wouldn't fit (red team 2026-12-31 RT-02)
+    error("retune:cpsatSettings", "waves_last needs nc_stage_b_mode phased or any (got %s).", get("nc_stage_b_mode"));
+end
 % NEXRAD on today's frequencies; only the ATC retune (Nick, December 21,
 % 2026: "We keep the nexrad in their current gmf frequency and then just
 % retune the atc out of 2700-2800mhz").

@@ -543,6 +543,10 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             testCase.verifyError(@() read_cpsat_settings_rev1([], testCase.settings_with(["waves_last", "true"; ...
                 "switch_waves_phase_order", "true"])), "retune:cpsatSettings");
             testCase.verifyTrue(ismember("waves_last", cpsat_optional_settings_rev1([])));
+            T = read_settings(testCase.settings_with(["waves_last", "true"]));
+            T.value(T.setting == "nc_stage_b_mode") = "ordered";    % a NEXRAD could wait for an ATC radar
+            f = fullfile(testCase.tmp, "ob.csv"); writetable(T, f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
         end
 
         function stageCRecords(testCase)
@@ -550,8 +554,9 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             % NEXRAD their stage B ranges (step 1). Levels by hand, for stage A
             % 3 clear, 4 5 6 below 2810 2820 2830, 7 over 3020, 8 cross and
             % stage B 3 at or below 3000, 4 soft pair, 5 floor:
-            %   3 4 5 below, 6 cross (every mover), 7 at or below 3000,
-            %   8 soft pair, 9 floor, 10 waves (every mover).
+            %   3 4 5 below, 6 at or below 3000, 7 soft pair, 8 floor,
+            %   9 cross (every mover; after the soft pair, which can add a
+            %   rule: red team 2026-12-31 RT-01), 10 waves (every mover).
             [P, E] = cpsat_problem_rev1([], testCase.gmf, testCase.lb, testCase.ga, testCase.c, "n1", "n2");
             [R, m] = cpsat_records_rev1([], P, testCase.c);
             [Ra, m] = cpsat_nc_stage_a_rev1([], R, P, E, m, testCase.c);
@@ -565,17 +570,59 @@ classdef test_cpsat_nc_baseline_rev1 < matlab.unittest.TestCase
             [Rc, sc, lc] = cpsat_nc_stage_c_rev1([], Ra, Rb, soft, m);
             v = string(Rc.Properties.VariableNames);
             lev = @(tail) str2double(extractBetween(v(endsWith(v, tail) & startsWith(v, "L")), "L", "_"));
-            testCase.verifyEqual(lev("_below_mhz"), [3 4 5 7]);
-            testCase.verifyEqual(lev("_over_mhz"), 9);
-            testCase.verifyEqual([lev("_w_cross"), lev("_w_waves")], [6 10]);
-            testCase.verifyEqual([sc.level, lc.cross, lc.waves], [8 6 10]);
+            testCase.verifyEqual(lev("_below_mhz"), [3 4 5 6]);
+            testCase.verifyEqual(lev("_over_mhz"), 8);
+            testCase.verifyEqual([lev("_w_cross"), lev("_w_waves")], [9 10]);
+            testCase.verifyEqual([sc.level, lc.cross, lc.waves], [7 9 10]);
             testCase.verifyEmpty(lev("_short_mhz"));
             mvr = Rc.step > 0;
             testCase.verifyEqual(string(Rc.L10_w_waves) == "1", mvr);
-            testCase.verifyEqual(string(Rc.L6_w_cross) == "1", mvr);
+            testCase.verifyEqual(string(Rc.L9_w_cross) == "1", mvr);
             ia = Rc.record_id == "B1"; in = Rc.record_id == "N1";
             testCase.verifyEqual([Rc.step(ia), Rc.cand_lo_mhz(ia), Rc.cand_hi_mhz(ia)], [2, Ra.cand_lo_mhz(ia), Ra.cand_hi_mhz(ia)]);
             testCase.verifyEqual([Rc.step(in), Rc.cand_lo_mhz(in), Rc.cand_hi_mhz(in)], [1, 2900, 3100]);
+        end
+
+        function stageCKeepsHalfARadarFixed(testCase)
+            % Two records of radar B1 (B1, B2). Stage B fixed B1 (step 0) and
+            % can still move B2: in stage C B1 stays fixed too, with no keep
+            % weight. By hand: B1 step 0, B2 step 2.
+            [c2, gmf2] = testCase.two_freq_inputs();
+            [P, E] = cpsat_problem_rev1([], gmf2, testCase.lb, testCase.ga, c2, "n1", "n2");
+            [R, m] = cpsat_records_rev1([], P, c2);
+            [Ra, m] = cpsat_nc_stage_a_rev1([], R, P, E, m, c2);
+            Ra.L8_w_cross = repmat("1", height(Ra), 1);
+            i1 = find(Ra.record_id == "B1"); i2 = find(Ra.record_id == "B2");
+            testCase.assumeTrue(all(Ra.step([i1 i2]) > 0));
+            pa = table(Ra.record_id, zeros(height(Ra), 1), Ra.current_freq_mhz, double(Ra.record_id == "B2"), ...
+                VariableNames=["record_id", "moved", "new_freq_mhz", "released"]);    % stage A released B2
+            Rb = cpsat_nc_stage_b_rev1([], Ra, pa, m, c2);
+            testCase.verifyEqual([Rb.step(i1), Rb.step(i2)], [0 2]);
+            Rc = cpsat_nc_stage_c_rev1([], Ra, Rb, table(), m);
+            testCase.verifyEqual([Rc.step(i1), Rc.step(i2)], [0 2]);
+            testCase.verifyEqual(Rc.w_keep(i1), 0);
+        end
+
+        function stageCFailureKeepsStageB(testCase)
+            % A stage C that can't run (its folder's name is taken by a
+            % file) leaves the stage B plan, a warning, and a summary line.
+            testCase.assumeTrue(has_ortools(), "no ortools");
+            f = testCase.settings_with(["waves_last", "true"; "flex_goals", "cross_agency_then_waves"]);
+            g = testCase.gmf; g.agency = repmat("X", height(g), 1);
+            d = testCase.tmp;
+            writetable(g, fullfile(d, "clean.csv")); writetable(testCase.lb, fullfile(d, "lb.csv")); writetable(testCase.ga, fullfile(d, "ga.csv"));
+            shadow = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder;
+            writelines(["function varargout = cpsat_nc_stage_c_rev1(varargin)"; "[varargout{1:nargout}] = deal(varargin{2}, table(""no"", ""no"", 1, 1, 3, VariableNames=[""a"", ""b"", ""soft_mhz"", ""w_soft"", ""level""]), struct(cross=NaN, waves=NaN));"; "end"], ...
+                fullfile(shadow, "cpsat_nc_stage_c_rev1.m"));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(shadow));
+            run_dir = testCase.verifyWarning(@() retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", out_root=fullfile(d, "sc")), "retune:cpsatStageC");
+            txt = readlines(fullfile(run_dir, "run_summary.txt"));
+            testCase.verifyTrue(any(contains(txt, "stage C failed")));
+            testCase.verifyTrue(any(startsWith(txt, "goals not solved") & contains(txt, "stage C (switch waves)")));
+            [~, rid] = fileparts(run_dir);
+            B = readtable(fullfile(run_dir, "plan_" + rid + "_stage_b.csv")); C = readtable(fullfile(run_dir, "plan_" + rid + ".csv"));
+            testCase.verifyEqual(C.new_freq_mhz, B.new_freq_mhz);
         end
 
         function wavesLastEndToEnd(testCase)

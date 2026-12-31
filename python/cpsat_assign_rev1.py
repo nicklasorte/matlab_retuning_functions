@@ -6,9 +6,13 @@ Usage: python3 cpsat_assign_rev1.py records.csv rows.csv out.csv status.json
 
 --hold-from=plan.csv (mode "ordered"; record_id, moved, new_freq_mhz,
   released for every mover): a plan of this problem. Every goal but the last
-  level is held at the value it has in that plan (status HELD), and only the
-  last level is solved, over every plan that keeps those values. A plan that
-  doesn't meet this problem's rules stops the run.
+  level is held at the value it has in that plan (status HELD; FEASIBLE when
+  the value wasn't proven in time), and only the last level is solved, over
+  every plan that keeps those values, starting from the given plan and never
+  worse than it. A plan that doesn't meet this problem's rules stops the run.
+  The plan fixes the frequencies, not the switch order or which soft pairs
+  count, so put soft pairs' levels before a level that their order costs
+  (L<k>_w_cross).
 --steps-clear (mode "ordered"): a lower-step record's new frequency clears
   every higher-step mover's current frequency, as in mode "phased", so a
   lower step never waits for a higher one.
@@ -829,8 +833,9 @@ def main():
             sys.exit('the hold plan has no row for movers: ' + ', '.join(bad))
         fx = m.NewBoolVar('hold')
         for g in gmv:
-            on_g = any(num(P[i]['moved']) for i in mover if grp[i] == g)
-            m.Add(gmv[g] == int(on_g)).OnlyEnforceIf(fx)
+            kept_g = [i for i in mover if grp[i] == g and not num(P[i].get('released'))]
+            if kept_g:                     # a radar with every record released is free (must_move)
+                m.Add(gmv[g] == int(any(num(P[i]['moved']) for i in kept_g))).OnlyEnforceIf(fx)
         for i in mover:
             rel_i = bool(num(P[i].get('released')))
             if rel_i and i not in act:
@@ -845,8 +850,10 @@ def main():
         fix_ix = len(m.Proto().constraints)
         m.Add(fx == 1)
         s0 = new_solver(t0)
-        if s0.Solve(m) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            sys.exit("the hold plan isn't a plan of this problem")
+        st0 = s0.Solve(m)
+        if st0 not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            sys.exit("the hold plan isn't a plan of this problem" if st0 == cp_model.INFEASIBLE
+                     else f'the hold plan could not be checked in time ({s0.StatusName(st0)})')
 
     add_bound(1, obj1)
     s, st, sf, smv, order, cyc = solve_loop()
@@ -884,7 +891,11 @@ def main():
         if hold_f and k == last_k:
             s0 = new_solver(time.time())
             if s0.Solve(m) in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-                held_last = s0.ObjectiveValue()                # the last goal in the given plan
+                # the last goal in the given plan: start there, never worse
+                held_last = s0.ObjectiveValue()
+                m.Add(sum(lvl_terms[k]) >= int(round(held_last)))
+                state['sol'] = list(s0.response_proto.solution)
+                set_hints(sf, smv, full=True)
             ct = m.Proto().constraints[fix_ix].linear
             if len(ct.vars) != 1 or len(ct.domain) != 2:
                 sys.exit('internal: the hold constraint is not a one-variable linear constraint')
@@ -913,7 +924,7 @@ def main():
             break
         s, st, sf, smv, order, cyc = res
         is_held = bool(hold_f) and k != last_k
-        level_out.append({'level': k, 'status': 'HELD' if is_held else s.StatusName(st), 'objective': s.ObjectiveValue(),
+        level_out.append({'level': k, 'status': 'HELD' if is_held and st == cp_model.OPTIMAL else s.StatusName(st), 'objective': s.ObjectiveValue(),
                           'bound': None if is_held else s.BestObjectiveBound(),
                           'work': work['used'], 'stopped_by': level_stop(st), 'seconds': time.time() - t_lv})
         held.append((sum(lvl_terms[k]), s.ObjectiveValue()))

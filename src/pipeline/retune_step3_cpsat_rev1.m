@@ -325,8 +325,8 @@ S = cpsat_assign_rev1(app, R, rows, mode=mode_final, seconds=n_seconds, ...
 if ~nc
     bounds_used = S.bounds_applied;
 end
-Sb = S; Rb = R;
-if waves_after
+Sb = S; Rb = R; mode_b = mode_final; c_note = strings(0, 1); soft_c = table();
+if waves_after && any(R.step > 0)
     % fewest waves after every other goal (Nick, December 31, 2026)
     pb = P;
     pb.new_freq_mhz = S.plan.new_freq_mhz;
@@ -341,11 +341,37 @@ if waves_after
     end
     [R, soft_c, lv_c] = cpsat_nc_stage_c_rev1(app, Ra, Rb, soft_all, m);
     writetable(R, fullfile(run_dir, "records_" + run_id + "_stage_c.csv"));
-    Sc = cpsat_assign_rev1(app, R, rows, mode=c.mode, seconds=n_seconds, max_rounds=c.max_rounds, workers=n_workers, ...
-        seed=seed, dtime=dtime, work_folder=fullfile(run_dir, "work_stage_c"), soft_rows=soft_c, ...
-        hold_plan=S.plan, steps_clear=true);
-    S = Sc;
-    mode_final = c.mode;
+    try
+        Sc = cpsat_assign_rev1(app, R, rows, mode=c.mode, seconds=n_seconds, max_rounds=c.max_rounds, workers=n_workers, ...
+            seed=seed, dtime=dtime, work_folder=fullfile(run_dir, "work_stage_c"), soft_rows=soft_c, ...
+            hold_plan=S.plan, steps_clear=true);
+        if height(M) > 0
+            % the margin pairs counted apart from the solver, before and after
+            nb_met = met_by_group(app, P, Sb.plan, Rb, mode_b, M, c.nexrad_family);
+            nc_met = met_by_group(app, P, Sc.plan, R, c.mode, M, c.nexrad_family);
+            if any(nc_met < nb_met)
+                error("retune:cpsatStep3", "stage C meets fewer margin pairs (%s) than stage B (%s)", strjoin(string(nc_met), ", "), strjoin(string(nb_met), ", "));
+            end
+        end
+    catch e
+        % hours of solving aren't lost to the last goal: keep stage B's plan
+        c_note = "stage C failed, so the plan is stage B's and the switch waves weren't solved: " + e.message;
+        warning("retune:cpsatStageC", "%s", c_note);
+        Sc = []; R = Rb;
+    end
+    if ~isempty(Sc)
+        S = Sc;
+        mode_final = c.mode;
+    end
+end
+if nc && c.waves_last && ~waves_after
+    c_note = "waves_last has no effect: flex_goals is off";
+end
+if waves_after && ~isempty(Sa)
+    e = Sa.levels(arrayfun(@(x) x.level == 3, Sa.levels));
+    if ~isempty(e) && ~(e.objective == 0)
+        c_note(end + 1, 1) = sprintf("stage A didn't clear every NEXRAD of the ATC band (level 3: %g); the last solve may change that count", e.objective);
+    end
 end
 moved = S.plan.moved == 1;
 rel = S.plan.released == 1;
@@ -449,6 +475,8 @@ if nc
 end
 if ~isempty(Sc)
     unsolved = [unsolved; ("stage C " + cpsat_unsolved_levels_rev1(app, R, soft_c, Sc.levels))];
+elseif waves_after && any(Rb.step > 0)
+    unsolved = [unsolved; "stage C (switch waves)"];
 end
 % The run's status is the weakest of its solves; each solve is named beside
 % it (red team 2026-12-31 RT-04). Before, it was the final solve's alone.
@@ -547,14 +575,19 @@ if c.flex_goals ~= "off"
             lv_txt(end + 1) = sprintf("level %d %s %g", e.level, e.status, e.objective); %#ok<AGROW> two levels
         end
     end
-    if waves_after
+    if ~isempty(Sc)
         e = Sc.levels([Sc.levels.level] == lv_c.waves);
-        lv_txt(end + 1) = sprintf("waves_last: stage C level %d %s %g, bound %g; stage B plan's waves %g", ...
-            e.level, e.status, e.objective, e.bound, -Sc.held_last);
+        if ~isempty(e) && isfinite(e.objective)
+            lv_txt(end + 1) = sprintf("waves_last: stage C level %d %s %g, bound %g; stage B plan's waves %g", ...
+                e.level, e.status, e.objective, e.bound, -Sc.held_last);
+        else
+            lv_txt(end + 1) = "waves_last: stage C found no better plan in time";
+        end
     end
     summary = [summary
         "flexibility goals: " + c.flex_goals + " (" + strjoin(lv_txt, "; ") + ")"];
 end
+summary = [summary; c_note];
 if opts.neighbor_dir ~= ""
     summary = [summary
         "neighbor " + opts.neighbor_dir + ": " + strjoin(nb_note, "; ") + "; bounds used on goals: " + ...
@@ -691,6 +724,16 @@ if isfield(J, "levels") && ~isempty(J.levels)
 end
 bnd = table(g(:), up(:), ref(:), VariableNames=["goal", "upper", "ref"]);
 note = note + "; nested: bounds from the neighbor on goals " + strjoin(string(g), ", ");
+end
+
+function n = met_by_group(app, P, plan, R, mode_x, M, nexrad_family)
+% Margin pairs a solve's plan meets, by pair_group (0, 1, 2), with
+% check_margin_pairs_rev1 (not the solver's own count).
+pc = table(P.radar_id, P.current_freq_mhz, plan.new_freq_mhz, double(plan.moved == 1), double(plan.released == 1), plan.switch_seq, ...
+    VariableNames=["radar_id", "current_freq_mhz", "new_freq_mhz", "moved", "released", "switch_seq"]);
+if mode_x == "any", pc.switch_seq = R.step; end
+C = check_margin_pairs_rev1(app, pc, M);
+n = accumarray(pair_group(M, nexrad_family) + 1, double(C.met), [3 1])';
 end
 
 function g = pair_group(M, nexrad_family)
