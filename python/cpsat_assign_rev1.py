@@ -2,6 +2,16 @@
 
 Usage: python3 cpsat_assign_rev1.py records.csv rows.csv out.csv status.json
        mode seconds workers max_rounds [soft_rows.csv] [bounds.csv] [--seed=N] [--dtime=N]
+       [--hold-from=plan.csv] [--steps-clear]
+
+--hold-from=plan.csv (mode "ordered"; record_id, moved, new_freq_mhz,
+  released for every mover): a plan of this problem. Every goal but the last
+  level is held at the value it has in that plan (status HELD), and only the
+  last level is solved, over every plan that keeps those values. A plan that
+  doesn't meet this problem's rules stops the run.
+--steps-clear (mode "ordered"): a lower-step record's new frequency clears
+  every higher-step mover's current frequency, as in mode "phased", so a
+  lower step never waits for a higher one.
 
 records.csv columns (one row per record):
   record_id, group (records of one radar switch together), step (0 never
@@ -158,6 +168,7 @@ def main():
     # the limit isn't exact and the plan doesn't repeat (red team RT-11).
     seed = -1
     dtime = 0.0
+    hold_f, steps_clear = '', False
     argv = []
     for a in sys.argv:
         if a.startswith('--seed='):
@@ -166,6 +177,10 @@ def main():
             dtime = float(a.split('=', 1)[1])
             if not dtime > 0:
                 sys.exit('--dtime must be above 0')
+        elif a.startswith('--hold-from='):
+            hold_f = a.split('=', 1)[1]
+        elif a == '--steps-clear':
+            steps_clear = True
         else:
             argv.append(a)
     sys.argv = argv
@@ -179,6 +194,10 @@ def main():
             bounds[int(float(r['goal']))] = (float(r['upper']), float(r['ref']))
     if mode not in ('any', 'sequenced', 'phased', 'ordered'):
         sys.exit('mode must be any, sequenced, phased, or ordered')
+    if (hold_f or steps_clear) and mode != 'ordered':
+        sys.exit('--hold-from and --steps-clear need mode ordered')
+    if hold_f and bounds_f:
+        sys.exit("--hold-from doesn't take bounds")
     R = list(csv.DictReader(open(rec_f)))
     ids = [r['record_id'] for r in R]
     if len(set(ids)) != len(ids):
@@ -341,7 +360,7 @@ def main():
                     m.Add(f[q_] <= a).OnlyEnforceIf([clr, side.Not()])
                     m.Add(spos[grp[q_]] >= spos[grp[p_]] + 1).OnlyEnforceIf([mv[p_], mv[q_], clr.Not()] + on(p_) + on(q_))
                     flex_pairs.append((p_, q_, clr, []))
-            if mode == 'phased' and step[x] != step[y]:
+            if (mode == 'phased' or steps_clear) and step[x] != step[y]:
                 lo_, hi_ = (x, y) if step[x] < step[y] else (y, x)
                 # the lower step switches while the higher step is still on
                 # its current frequency
@@ -512,6 +531,12 @@ def main():
                 else:
                     lq, hq = int(float(rec[q_]['cand_lo_mhz'])), int(float(rec[q_]['cand_hi_mhz']))
                     if hq <= lo_c or lq >= hi_c:
+                        continue
+                    if steps_clear and step[q_] < step[p_]:
+                        # q_ never waits for p_: a met pair clears its current frequency
+                        zz = m.NewBoolVar('')
+                        m.Add(f[q_] >= hi_c).OnlyEnforceIf([u, zz, mv[q_], mv[p_]] + ka + kb)
+                        m.Add(f[q_] <= lo_c).OnlyEnforceIf([u, zz.Not(), mv[q_], mv[p_]] + ka + kb)
                         continue
                     clr = m.NewBoolVar(''); side = m.NewBoolVar('')
                     m.Add(f[q_] >= hi_c).OnlyEnforceIf([clr, side])
@@ -793,6 +818,36 @@ def main():
         for g in gmv:
             m.AddHint(gmv[g], int(any(smv[i] for i in mover if grp[i] == g)))
 
+    fix_ix, held_last = None, None
+    if hold_f:
+        # The given plan, switched on by a literal that a constraint fixes to
+        # true; the constraint's domain flips to [0, 0] to free the plan
+        # (as set_bounds_on does; a solver assumption would turn off presolve).
+        P = {r['record_id']: r for r in csv.DictReader(open(hold_f))}
+        bad = [i for i in mover if i not in P or num(P[i].get('moved')) is None]
+        if bad:
+            sys.exit('the hold plan has no row for movers: ' + ', '.join(bad))
+        fx = m.NewBoolVar('hold')
+        for g in gmv:
+            on_g = any(num(P[i]['moved']) for i in mover if grp[i] == g)
+            m.Add(gmv[g] == int(on_g)).OnlyEnforceIf(fx)
+        for i in mover:
+            rel_i = bool(num(P[i].get('released')))
+            if rel_i and i not in act:
+                sys.exit(f"the hold plan releases a record that isn't optional: {i}")
+            if i in act:
+                m.Add(act[i] == int(not rel_i)).OnlyEnforceIf(fx)
+            if num(P[i]['moved']) and not rel_i:
+                v = num(P[i]['new_freq_mhz'])
+                if v is None or v != int(v):
+                    sys.exit(f'the hold plan needs a whole new_freq_mhz for a moved record: {i}')
+                m.Add(f[i] == int(v)).OnlyEnforceIf(fx)
+        fix_ix = len(m.Proto().constraints)
+        m.Add(fx == 1)
+        s0 = new_solver(t0)
+        if s0.Solve(m) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            sys.exit("the hold plan isn't a plan of this problem")
+
     add_bound(1, obj1)
     s, st, sf, smv, order, cyc = solve_loop()
     st_first = st
@@ -816,6 +871,9 @@ def main():
     if terms2 and obj2_val is not None:
         held.append((sum(terms2), obj2_val))
     weakest = weaker_status(st_first, st)
+    last_k = max((k for k in lvl_terms if lvl_terms[k]), default=None)
+    if hold_f and last_k is None:
+        sys.exit('--hold-from needs a goal level to solve')
     for k in sorted(lvl_terms):
         if not lvl_terms[k] or cyc is not None:
             continue
@@ -823,6 +881,18 @@ def main():
             m.Add(tt >= int(round(vv)))
         m.Maximize(sum(lvl_terms[k]))
         set_hints(sf, smv, full=True)
+        if hold_f and k == last_k:
+            s0 = new_solver(time.time())
+            if s0.Solve(m) in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                held_last = s0.ObjectiveValue()                # the last goal in the given plan
+            ct = m.Proto().constraints[fix_ix].linear
+            if len(ct.vars) != 1 or len(ct.domain) != 2:
+                sys.exit('internal: the hold constraint is not a one-variable linear constraint')
+            ct.domain[0], ct.domain[1] = 0, 0                 # free the plan
+            hint = m.Proto().solution_hint
+            for q in range(len(hint.vars)):
+                if hint.vars[q] == fx.Index():
+                    hint.values[q] = 0
         add_bound(k, sum(lvl_terms[k]))
         saved = (dict(state['rel']), list(state['met']))
         t_lv = time.time()
@@ -842,7 +912,9 @@ def main():
             state['rel'], state['met'] = saved
             break
         s, st, sf, smv, order, cyc = res
-        level_out.append({'level': k, 'status': s.StatusName(st), 'objective': s.ObjectiveValue(), 'bound': s.BestObjectiveBound(),
+        is_held = bool(hold_f) and k != last_k
+        level_out.append({'level': k, 'status': 'HELD' if is_held else s.StatusName(st), 'objective': s.ObjectiveValue(),
+                          'bound': None if is_held else s.BestObjectiveBound(),
                           'work': work['used'], 'stopped_by': level_stop(st), 'seconds': time.time() - t_lv})
         held.append((sum(lvl_terms[k]), s.ObjectiveValue()))
         after_goal(k, s.ObjectiveValue())
@@ -863,9 +935,9 @@ def main():
             else:
                 w.writerow([i, 0, repr(cur[i]), '', int(bool(srel.get(i, False)))])
     # the weakest of the solves (red team RT-03)
-    json.dump({'status': s.StatusName(weakest), 'status_first': s.StatusName(st_first),
+    json.dump({'status': s.StatusName(weakest), 'status_first': 'HELD' if hold_f else s.StatusName(st_first),
                'objective': obj1_val, 'bound': obj1_bound,
-               'objective2': obj2_val, 'bound2': obj2_bound, 'levels': level_out,
+               'objective2': obj2_val, 'bound2': obj2_bound, 'levels': level_out, 'held_last': held_last,
                'soft_met': sum(state.get('met', [])), 'soft_pairs': len(soft), 'bounds_applied': bstate['applied'],
                'cuts': cuts, 'seconds': time.time() - t0, 'mode': mode,
                'workers': workers, 'seed': seed, 'dtime': dtime, 'wall_capped': wall_flag['capped']},

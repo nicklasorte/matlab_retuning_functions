@@ -61,6 +61,7 @@ def test_last_goal_improves_and_the_rest_hold():
     assert lv[3]['status'] == 'HELD' and lv[3]['objective'] == 0, st
     assert lv[4]['objective'] == -1 and lv[4]['status'] == 'OPTIMAL', st
     assert f(out, 'a') >= 2820, out
+    assert st['held_last'] == -2, st         # the given plan's 2 waves
     assert st['objective'] == 200 and st['status'] == 'OPTIMAL', st
 
 

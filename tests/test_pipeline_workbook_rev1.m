@@ -101,6 +101,7 @@ classdef test_pipeline_workbook_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(sheetnames(x), ["Link budget"; "Final plan"; "Scenario"]);
             % The summary doesn't wait for the workbook.
             testCase.verifyTrue(isfile(fullfile(rd, "pipeline_summary.txt")));
+            testCase.verifyTrue(any(startsWith(readlines(fullfile(rd, "pipeline_summary.txt")), "plans in the workbook: ")));
             testCase.verifyTrue(isfile(fullfile(rd, "stage_4_workbook.csv")));
             L = readtable(x, Sheet="Link budget", TextType="string", VariableNamingRule="preserve");
             testCase.verifyGreaterThan(height(L), 0);
