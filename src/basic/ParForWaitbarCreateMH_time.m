@@ -1,4 +1,18 @@
 function [hWaitbar,hWaitbarMsgQueue]= ParForWaitbarCreateMH_time(Msg,NbrePts)
+%ParForWaitbarCreateMH_time Open a waitbar that parfor workers can advance.
+%   Opens the waitbar on the client and returns a data queue. Each
+%   send(hWaitbarMsgQueue, x) from a worker counts one finished step; the
+%   value of x isn't used. The bar shows the elapsed and the remaining time.
+%
+%   Inputs:
+%     Msg      text at the start of the waitbar message
+%     NbrePts  number of steps in the loop, 0 or more
+%
+%   Outputs:
+%     hWaitbar          waitbar figure; the caller deletes it after the loop
+%     hWaitbarMsgQueue  parallel.pool.DataQueue that the workers send to
+%
+%   See also ParForWaitbarProgressMH_time
 
 %%%% Create the Waitbar
 hWaitbar = waitbar(0,Msg);

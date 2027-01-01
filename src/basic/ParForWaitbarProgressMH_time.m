@@ -1,4 +1,20 @@
 function ParForWaitbarProgressMH_time(h,NbrePts,Msg,start_time)
+%ParForWaitbarProgressMH_time Advance the parfor waitbar by one step.
+%   ParForWaitbarCreateMH_time calls this on the client for every message that
+%   a worker sends. The number of finished steps is in the waitbar's UserData.
+%
+%   Inputs:
+%     h           waitbar figure
+%     NbrePts     number of steps in the loop, 0 or more
+%     Msg         text at the start of the waitbar message
+%     start_time  time the loop started, a clock vector
+%                 [year month day hour minute second]
+%
+%   Method:  remaining = elapsed*(1/fraction done - 1), which assumes that
+%            every step takes the same time.
+%
+%   See also ParForWaitbarCreateMH_time
+
 % h: Handle of the Waitbar
 % NbrePts: Number of Steps  
 % Msg: Waitbar's Message Field

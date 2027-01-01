@@ -1,4 +1,17 @@
 function persistent_delete_rev1(app,filename)
+%persistent_delete_rev1 Delete a file if it exists, and retry while the delete fails.
+%   Several servers can share the folder, so another server can delete the file
+%   first. The function checks again before every try, and a missing file isn't
+%   an error. It waits 0.1 s between tries, with no limit on the number of tries.
+%
+%   Inputs:
+%     app       app handle or a double; only passed on
+%     filename  file name or path
+%
+%   Limits:  delete gives a warning, not an error, when the system refuses the
+%            delete. The loop then ends and the file stays.
+%
+%   See also simple_persistent_var_exist
 
 %disp_progress(app,strcat('Pathloss Clean up: Line3: Inside persistent_delete_rev1:',filename))   
 %%%%%%Check first if it exists.

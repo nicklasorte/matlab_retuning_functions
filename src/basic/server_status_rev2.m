@@ -1,4 +1,19 @@
 function server_status_rev2(app,tf_server_status)
+%server_status_rev2 Tell the other servers that this server is running.
+%   Saves <computer name>.mat in the shared status folder
+%   Z:\MATLAB\Server_Status, then returns to the starting folder. Only the
+%   compiled app writes the file; from source, it only shows messages.
+%
+%   Inputs:
+%     app               app handle, or a double for no app
+%     tf_server_status  1 to write the status file, 0 not to
+%
+%   Files:   writes Z:\MATLAB\Server_Status\<computer name>.mat
+%   Limits:  Windows only: it needs the Z: drive and the COMPUTERNAME variable.
+%            Every folder change and save retries with no limit on the number of
+%            tries, so a missing Z: drive stops the run here.
+%
+%   See also disp_progress
 
 if tf_server_status==1
     if isdeployed==1  %%%%%%%%%Only doing this for the compiled app

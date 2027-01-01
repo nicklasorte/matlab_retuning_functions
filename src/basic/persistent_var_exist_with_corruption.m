@@ -1,4 +1,25 @@
 function [var_exist]=persistent_var_exist_with_corruption(app,file_name)
+%persistent_var_exist_with_corruption Check that a MAT-file exists and loads; delete it if it is corrupt.
+%   A server that stops during a save leaves a partial file. The function loads
+%   the whole file to find that case, deletes the corrupt file, and returns 0 so
+%   that the caller makes it again.
+%
+%   Inputs:
+%     app        app handle or a double; not used
+%     file_name  MAT-file name or path
+%
+%   Output:
+%     var_exist  2 when the file exists and loads, 0 when it is missing or was
+%                corrupt and deleted
+%
+%   Files:   deletes file_name when its load error or warning says that it is
+%            corrupt or unreadable. A file that isn't a MAT-file counts as
+%            unreadable, so don't pass one.
+%   Limits:  retries every 0.1 s on any other load error, with no limit on the
+%            number of tries.
+%
+%   See also simple_persistent_var_exist
+
 retry_exists=1;
 while(retry_exists==1)
     try

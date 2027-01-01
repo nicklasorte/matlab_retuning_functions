@@ -1,4 +1,15 @@
 function disp_progress_in_parfor(app,label1,parallel_flag)
+%disp_progress_in_parfor Show the current step, except when the loop runs on workers.
+%   Parallel workers can't reach the app's text box, so the function does
+%   nothing when parallel_flag is 1. Otherwise it does what disp_progress does.
+%
+%   Inputs:
+%     app            app handle with a TextArea text area, or a double
+%     label1         the message
+%     parallel_flag  0 serial (show the message), 1 parallel (show nothing)
+%
+%   See also disp_progress
+
 if parallel_flag==0
     if isa(app,'double')
         label1

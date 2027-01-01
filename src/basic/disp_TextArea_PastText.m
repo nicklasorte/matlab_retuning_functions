@@ -1,4 +1,15 @@
 function disp_TextArea_PastText(app,label1)
+%disp_TextArea_PastText Add a message to the app's message history, newest first.
+%   With no app (a double, such as [] or NaN), the message prints in the
+%   Command Window. With an app, it goes to the top of app.TextArea_PastText,
+%   which keeps the newest 15 messages. Blank lines are dropped. Does nothing
+%   when the text box was deleted.
+%
+%   Inputs:
+%     app     app handle with a TextArea_PastText text area, or a double
+%     label1  the message
+%
+%   See also disp_progress
    
     if isa(app,'double')
         label1
