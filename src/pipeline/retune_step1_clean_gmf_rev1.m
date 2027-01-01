@@ -27,7 +27,7 @@ function out_csv = retune_step1_clean_gmf_rev1(app, env, opts)
 %
 %   Built-ins: none beyond the called functions.
 
-arguments
+arguments (Input)
     app
     env (1, 1) struct
     opts.gmf_xlsx (1, 1) string
@@ -45,6 +45,9 @@ arguments
     opts.near_all_agencies (1, 1) logical = false
     opts.merge_pair_mhz (1, 1) double = 0
     opts.merge_pair_types (1, :) string = string.empty
+end
+arguments (Output)
+    out_csv {mustBeText, mustBeNonempty, mustBeFile}    % the files this step wrote
 end
 
 args = {"exclusion_csv", opts.exclusion_csv, "shared_locations_csv", opts.shared_csv};

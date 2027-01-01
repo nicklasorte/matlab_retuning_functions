@@ -11,6 +11,11 @@ function disp_TextArea_PastText(app,label1)
 %
 %   See also disp_progress
    
+arguments
+    app    % app handle or a double; not checked
+    label1    % the message; not checked, so that a message never stops a run
+end
+
     if isa(app,'double')
         label1
         %pause(0.01)

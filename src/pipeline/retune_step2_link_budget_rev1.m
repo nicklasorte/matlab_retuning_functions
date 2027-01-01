@@ -29,7 +29,7 @@ function [out_csv, eval_csv] = retune_step2_link_budget_rev1(app, env, opts)
 %
 %   Built-ins: readtable, ismember, outerjoin, isequaln.
 
-arguments
+arguments (Input)
     app
     env (1, 1) struct
     opts.radar_csv (1, 1) string
@@ -42,6 +42,10 @@ arguments
     opts.separation_ceiling_mhz (1, 1) double
     opts.in_kind (1, 1) string
     opts.notes (1, 1) string
+end
+arguments (Output)
+    out_csv {mustBeText, mustBeNonempty, mustBeFile}     % the link budget
+    eval_csv {mustBeText, mustBeNonempty, mustBeFile}    % every evaluated pair
 end
 
 run_id = opts.run_id;

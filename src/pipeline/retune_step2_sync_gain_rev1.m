@@ -21,7 +21,7 @@ function out_csv = retune_step2_sync_gain_rev1(app, env, opts)
 %
 %   Built-ins: load, ismember, groupsummary.
 
-arguments
+arguments (Input)
     app
     env (1, 1) struct
     opts.run_id (1, 1) string
@@ -36,6 +36,9 @@ arguments
     opts.variant (1, 1) string
     opts.check_type (1, 1) string
     opts.check_dbi (1, 1) double
+end
+arguments (Output)
+    out_csv {mustBeText, mustBeNonempty, mustBeFile}    % the files this step wrote
 end
 
 run_id = opts.run_id;

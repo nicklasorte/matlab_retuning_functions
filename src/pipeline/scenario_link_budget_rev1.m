@@ -22,10 +22,13 @@ function lb = scenario_link_budget_rev1(app, lb, adj)
 %
 %   Built-ins: min, ismember (the same rule as the earlier scenario
 %   harness, moved onto the link budget rows).
-arguments
+arguments (Input)
     app %#ok<INUSA> headless-first signature
     lb table
     adj (1, 1) struct
+end
+arguments (Output)
+    lb {must_be_separation_table_rev1(lb, "delta_f_required_mhz")}
 end
 ceil_mhz = field_or(adj, "ceiling_mhz", NaN);
 add_mhz = field_or(adj, "add_mhz", 0);

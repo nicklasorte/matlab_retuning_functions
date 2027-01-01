@@ -46,7 +46,7 @@ function [P, E, info] = cpsat_problem_rev1(app, gmf, lb, ga_settings, c, step1_p
 %
 %   Built-ins: unique, ismember, setdiff (per-radar pick rule; splitapply
 %   considered, but the rule needs the band test per group).
-arguments
+arguments (Input)
     app
     gmf table
     lb table
@@ -54,6 +54,11 @@ arguments
     c (1, 1) struct
     step1_phase (1, 1) string
     step2_phase (1, 1) string
+end
+arguments (Output)
+    P {must_be_separation_table_rev1(P, "current_freq_mhz")}
+    E {must_be_separation_table_rev1(E, "required_mhz")}
+    info (1, 1) struct
 end
 [R1, edges] = load_ga_phase_inputs_rev1(app, gmf, lb, ga_settings, step1_phase);
 R2 = load_ga_phase_inputs_rev1(app, gmf, lb, ga_settings, step2_phase);

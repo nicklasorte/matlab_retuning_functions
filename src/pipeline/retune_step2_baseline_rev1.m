@@ -49,7 +49,7 @@ function out = retune_step2_baseline_rev1(app, env, opts)
 %   Built-ins: readtable, writetable, accumarray, prctile, findgroups,
 %   splitapply.
 
-arguments
+arguments (Input)
     app
     env (1, 1) struct
     opts.eval_csv (1, 1) string
@@ -59,6 +59,9 @@ arguments
     opts.bands (1, 1) string
     opts.criteria (1, 1) string
     opts.i_n_kind (1, 1) string
+end
+arguments (Output)
+    out {mustBeText, mustBeNonempty, mustBeFile}    % the files this step wrote
 end
 
 if isfield(env, "allowed_root") && env.allowed_root ~= "" && ...

@@ -56,7 +56,7 @@ function out_csv = retune_step2_pathloss_rev1(app, env, opts)
 %   Built-ins: readtable, parpool, parfevalOnAll; the free-space loss is
 %   the standard 32.45 + 20 log10(f MHz) + 20 log10(d km).
 
-arguments
+arguments (Input)
     app
     env (1, 1) struct
     opts.radar_csv (1, 1) string
@@ -71,6 +71,9 @@ arguments
     opts.seadlib_dir (1, 1) string = "C:\USGS"
     opts.screen_cases table = table()
     opts.extra_reliabilities (1, :) double = []
+end
+arguments (Output)
+    out_csv {mustBeText, mustBeNonempty, mustBeFile}    % the files this step wrote
 end
 
 run_id = opts.run_id;

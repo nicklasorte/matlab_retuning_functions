@@ -26,7 +26,7 @@ function run_dir = retune_step3_unblock_rev1(app, opts)
 %
 %   Built-ins: readtable, ismember, unique.
 
-arguments
+arguments (Input)
     app
     opts.lb_file (1, 1) string
     opts.gmf_file (1, 1) string
@@ -40,6 +40,9 @@ arguments
     opts.out_root (1, 1) string
     opts.prior_plan_file (1, 1) string = ""
     opts.lb_label (1, 1) string = ""
+end
+arguments (Output)
+    run_dir {mustBeText, mustBeNonempty, mustBeFolder}    % the run's folder
 end
 
 if numel(opts.blocker_families) ~= numel(opts.blocker_phases)

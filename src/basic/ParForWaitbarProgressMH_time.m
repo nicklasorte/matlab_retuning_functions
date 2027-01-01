@@ -15,6 +15,13 @@ function ParForWaitbarProgressMH_time(h,NbrePts,Msg,start_time)
 %
 %   See also ParForWaitbarCreateMH_time
 
+arguments
+    h (1,1) {mustBeA(h, "matlab.ui.Figure")}
+    NbrePts (1,1) {mustBeNumeric, mustBeReal, mustBeFinite, mustBeNonnegative}    % steps
+    Msg {mustBeTextScalar}
+    start_time {mustBeNumeric, mustBeReal, mustBeFinite, mustBeVector}            % clock vector
+end
+
 % h: Handle of the Waitbar
 % NbrePts: Number of Steps  
 % Msg: Waitbar's Message Field

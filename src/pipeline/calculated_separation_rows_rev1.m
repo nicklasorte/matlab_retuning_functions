@@ -22,10 +22,13 @@ function L = calculated_separation_rows_rev1(app, eval_file, ceiling_mhz)
 %   not above 0).
 %
 %   Built-ins: gunzip, detectImportOptions, readtable, min.
-arguments
+arguments (Input)
     app %#ok<INUSA> headless-first signature
     eval_file (1, 1) string
     ceiling_mhz (1, 1) double
+end
+arguments (Output)
+    L {must_be_separation_table_rev1(L, "delta_f_required_mhz")}
 end
 if ~(ceiling_mhz > 0) || ~isfinite(ceiling_mhz)
     error("retune:calculatedSeparation", "The ceiling must be a number above 0 MHz (got %g).", ceiling_mhz);

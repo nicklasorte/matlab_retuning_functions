@@ -26,6 +26,10 @@ function result = start_retune_rev1(varargin)
 %
 %   DRAFT//PRE-DECISIONAL.
 
+arguments (Repeating)
+    varargin    % name-value pairs; take_settings checks each one
+end
+
 % ---- Settings --------------------------------------------------------------
 s.gmf_excel      = "";        % the GMF pull (.xlsx). "" with inputs_excel "" runs the made-up example
 s.inputs_excel   = "";        % the inputs workbook (.xlsx)

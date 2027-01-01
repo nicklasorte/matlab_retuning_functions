@@ -13,6 +13,11 @@ function persistent_delete_rev1(app,filename)
 %
 %   See also simple_persistent_var_exist
 
+arguments
+    app    % app handle or a double; only passed on
+    filename {mustBeTextScalar, mustBeNonzeroLengthText}    % a bad name would retry forever
+end
+
 %disp_progress(app,strcat('Pathloss Clean up: Line3: Inside persistent_delete_rev1:',filename))   
 %%%%%%Check first if it exists.
 [var_exist3]=simple_persistent_var_exist(app,filename);

@@ -15,9 +15,14 @@ function server_status_rev2(app,tf_server_status)
 %
 %   See also disp_progress
 
+arguments
+    app    % app handle or a double; only passed on
+    tf_server_status (1,1) {mustBeNumericOrLogical, mustBeMember(tf_server_status, [0 1])}
+end
+
 if tf_server_status==1
     if isdeployed==1  %%%%%%%%%Only doing this for the compiled app
-        disp_progress(app,strcat('Updating Server Status: Line 4'))
+        disp_progress(app,strcat('Updating Server Status: Line 25'))
         %tic;
         %%%%%%%%%%%%%%First check for the current directory. --> sim_folder
         sim_folder=cd
@@ -32,13 +37,13 @@ if tf_server_status==1
             catch
                 retry_cd=1;
                 pause(0.1)
-                disp_progress(app,strcat('Error in Server Status: Line 19: Cant go to directory --> Z:\MATLAB\Server_Status'))
+                disp_progress(app,strcat('Error in Server Status: Line 40: Cant go to directory --> Z:\MATLAB\Server_Status'))
             end
         end
 
 
         %%%%%%%Get the computer name
-        disp_progress(app,strcat('Updating Server Status: Line 25'))
+        disp_progress(app,strcat('Updating Server Status: Line 46'))
         computer_name=getenv('COMPUTERNAME');
 
         %%%%%%%%%%%%%%Save the file name
@@ -51,7 +56,7 @@ if tf_server_status==1
             catch
                 retry_save=1;
                 pause(0.1)
-                disp_progress(app,strcat('Error Server Status: Line 38: Cant save computer name'))
+                disp_progress(app,strcat('Error Server Status: Line 59: Cant save computer name'))
             end
         end
 
@@ -65,7 +70,7 @@ if tf_server_status==1
             catch
                 retry_cd=1;
                 pause(0.1)
-                disp_progress(app,strcat('Error Server Status: Line 52: Cant get back to the sim_folder -->',sim_folder))
+                disp_progress(app,strcat('Error Server Status: Line 73: Cant get back to the sim_folder -->',sim_folder))
             end
         end
 
@@ -73,8 +78,8 @@ if tf_server_status==1
         %%%%%%%%%%%%Seems to be stopping after here.
         %toc;
     end
-    disp_progress(app,strcat('Server Status:Line 61'))
+    disp_progress(app,strcat('Server Status:Line 81'))
 end
-disp_progress(app,strcat('Server Status:Line 63'))
+disp_progress(app,strcat('Server Status:Line 83'))
 
 end

@@ -48,7 +48,7 @@ function summary_csv = retune_step2_cases_rev1(app, env, opts)
 %   code_commit).
 %
 %   Built-ins: readtable, writetable; the stages do the work.
-arguments
+arguments (Input)
     app
     env (1, 1) struct
     opts.radar_csv (1, 1) string
@@ -76,6 +76,9 @@ arguments
     opts.notes (1, 1) string
     opts.pathloss_csv (1, 1) string = ""
     opts.case_ids (:, 1) string = string(missing)
+end
+arguments (Output)
+    summary_csv {mustBeText, mustBeNonempty, mustBeFile}    % the files this step wrote
 end
 cfg = load_link_budget_config_rev1(app, opts.config_dir);
 floor_db = -Inf;

@@ -14,6 +14,11 @@ function [hWaitbar,hWaitbarMsgQueue]= ParForWaitbarCreateMH_time(Msg,NbrePts)
 %
 %   See also ParForWaitbarProgressMH_time
 
+arguments
+    Msg {mustBeTextScalar}
+    NbrePts (1,1) {mustBeNumeric, mustBeReal, mustBeFinite, mustBeNonnegative}    % steps
+end
+
 %%%% Create the Waitbar
 hWaitbar = waitbar(0,Msg);
  

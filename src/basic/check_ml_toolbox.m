@@ -10,6 +10,10 @@ function [tf_ml_toolbox]=check_ml_toolbox(app)
 %     tf_ml_toolbox  true when the toolbox is installed. "Installed" doesn't
 %                    mean that a license is free.
 
+arguments
+    app = [] %#ok<INUSA> not used; kept so that every helper is called the same way
+end
+
 if isdeployed==1
     tf_ml_toolbox=1
 else

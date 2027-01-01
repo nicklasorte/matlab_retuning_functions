@@ -29,7 +29,7 @@ function M = cpsat_margin_rows_rev1(app, P, E, eval_file, soft_mhz, w_soft, nexr
 %
 %   Built-ins: readtable, ismember, unique, accumarray (the larger value
 %   per pair; groupsummary considered, but NaN must win).
-arguments
+arguments (Input)
     app %#ok<INUSA> headless-first signature
     P table
     E table
@@ -37,6 +37,9 @@ arguments
     soft_mhz (1, 1) double {mustBePositive, mustBeFinite}
     w_soft (1, 1) double {mustBeFinite}
     nexrad_family (1, 1) string
+end
+arguments (Output)
+    M {must_be_separation_table_rev1(M, "soft_mhz")}
 end
 if ~isfile(eval_file)
     error("retune:cpsatMargin", "No margin link budget list: %s", eval_file);

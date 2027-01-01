@@ -25,7 +25,7 @@ function out_csv = retune_step2_gain_rev1(app, env, opts)
 %
 %   Built-ins: load, save; the grid snapping uses floor and ceil.
 
-arguments
+arguments (Input)
     app
     env (1, 1) struct
     opts.pathloss_csv (1, 1) string
@@ -38,6 +38,9 @@ arguments
     opts.el_pad_deg (1, 1) double {mustBeNonnegative}
     opts.cache_dir (1, 1) string
     opts.out_folder (1, 1) string
+end
+arguments (Output)
+    out_csv {mustBeText, mustBeNonempty, mustBeFile}    % the files this step wrote
 end
 
 if numel(opts.types) ~= numel(opts.models)

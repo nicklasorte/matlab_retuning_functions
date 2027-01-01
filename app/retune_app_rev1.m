@@ -22,6 +22,10 @@ function retune_app_rev1(varargin)
 %   Built-ins: uifigure, uigridlayout, uieditfield, uispinner, uibutton,
 %   uitextarea, uigetdir, uiwait.
 
+arguments (Repeating)
+    varargin    % nothing, or the rev folder, states and workers; retune_app_run_rev1 checks them
+end
+
 if nargin > 0
     if nargin ~= 3
         error("retune:appArgs", "Usage: retune_app <rev_folder> <states> <workers>");

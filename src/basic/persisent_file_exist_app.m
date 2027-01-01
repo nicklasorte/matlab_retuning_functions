@@ -14,6 +14,11 @@ function [var_exist]=persisent_file_exist_app(app,file_name3)
 %
 %   See also simple_persistent_var_exist, persistent_var_exist_with_corruption
 
+arguments
+    app %#ok<INUSA> not used; kept so that every helper is called the same way
+    file_name3 {mustBeTextScalar, mustBeNonzeroLengthText}    % a bad name would retry forever
+end
+
 retry_exist=1;
 while(retry_exist==1)
     try

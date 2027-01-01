@@ -72,7 +72,7 @@ function run_dir = retune_step3_cpsat_rev1(app, opts)
 %   retune:cpsatImpliedInfeasible.
 %
 %   Built-ins: readtable, writetable, jsonencode, datetime.
-arguments
+arguments (Input)
     app
     opts.lb_file (1, 1) string
     opts.gmf_file (1, 1) string
@@ -91,6 +91,9 @@ arguments
     opts.limits_file (1, 1) string = ""
     opts.first_groups_file (1, 1) string = ""
     opts.config_dir (1, 1) string = ""
+end
+arguments (Output)
+    run_dir {mustBeText, mustBeNonempty, mustBeFolder}    % the run's folder
 end
 c = read_cpsat_settings_rev1(app, opts.cpsat_file);
 first = table();

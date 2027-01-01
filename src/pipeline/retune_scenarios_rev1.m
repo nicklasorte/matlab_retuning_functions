@@ -74,7 +74,7 @@ function summary_file = retune_scenarios_rev1(app, opts)
 %
 %   Built-ins: readtable, writetable, writelines, compose, file_sha256_rev1 (no
 %   built-in hashes files), tic, toc.
-arguments
+arguments (Input)
     app
     opts.scenarios_file (1, 1) string
     opts.cpsat_file (1, 1) string
@@ -93,6 +93,9 @@ arguments
     opts.first_groups_file (1, 1) string = ""
     opts.config_dir (1, 1) string = ""
     opts.histogram_split (1, 1) string = ""
+end
+arguments (Output)
+    summary_file {mustBeText, mustBeNonempty, mustBeFile}    % the files this step wrote
 end
 if opts.histogram_split ~= "", split_histogram_group_rev1(app, opts.histogram_split); end    % stop now on a bad one, not after a solve
 SC = read_text_table(opts.scenarios_file);

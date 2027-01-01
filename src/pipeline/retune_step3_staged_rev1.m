@@ -45,7 +45,7 @@ function run_dir = retune_step3_staged_rev1(app, opts)
 %
 %   Built-ins: readtable, ismember, unique.
 
-arguments
+arguments (Input)
     app
     opts.lb_file (1, 1) string
     opts.gmf_file (1, 1) string
@@ -63,6 +63,9 @@ arguments
     opts.soft_label (1, 1) string = ""
     opts.exact_max_nodes (1, 1) double {mustBePositive} = 1e7   % solve_exact_rev1 max_nodes (tests set it small)
     opts.filter_max_nodes (1, 1) double {mustBePositive} = Inf  % solve_exact_rev1 filter_max_nodes (Inf: same as exact_max_nodes)
+end
+arguments (Output)
+    run_dir {mustBeText, mustBeNonempty, mustBeFolder}    % the run's folder
 end
 
 states = opts.states;

@@ -10,6 +10,12 @@ function disp_progress_in_parfor(app,label1,parallel_flag)
 %
 %   See also disp_progress
 
+arguments
+    app    % app handle or a double; not checked
+    label1    % the message; not checked, so that a message never stops a run
+    parallel_flag (1,1) {mustBeNumericOrLogical, mustBeMember(parallel_flag, [0 1])}
+end
+
 if parallel_flag==0
     if isa(app,'double')
         label1
