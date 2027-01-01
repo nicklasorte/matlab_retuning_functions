@@ -41,12 +41,12 @@ addpath(folder1)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 gmf_excel='GMF_2690_3100_12142026.xlsx';       %%%%%%%%The GMF pull, in this folder
 inputs_excel='retune_inputs_rev1.xlsx';        %%%%%%%%The inputs workbook, in this folder. It holds every study value and the scenarios
-pathloss_excel='stage_2a_pathloss_rev46.xlsx';   %%%%%%%%The path loss of that run, in this folder. '' downloads terrain and calculates it (hours). It works only with the same Excel files, rev_number, states, and version
-rev_number=46;               %%%%%%%%The results go in runs\rev<rev_number>. Use a new number for new Excel files
+pathloss_excel='stage_2a_pathloss_rev47.xlsx';   %%%%%%%%The path loss of that run, in this folder. '' downloads terrain and calculates it (hours). It works only with the same Excel files, rev_number, states, and version
+rev_number=47;               %%%%%%%%The results go in runs\rev<rev_number>. Use a new number for new Excel files
 states='all';                %%%%%%%%'all', 'lower48', or two-letter states, for example 'CA,NV'
 check_only=false;            %%%%%%%%true: download the code, check the Excel files, print the job, and stop
 workers=4;                   %%%%%%%%Parallel workers. 0 for none. More than 0 needs Parallel Computing Toolbox
-version='5abe820';           %%%%%%%%The code commit, so that a rerun uses the same code. 'main' for the newest
+version='65102ef';           %%%%%%%%The code commit, so that a rerun uses the same code. 'main' for the newest
 terrain_folder=fullfile(folder1,'terrain');   %%%%%%%%The terrain tiles are downloaded here (tens of GB). Not used with pathloss_excel
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
