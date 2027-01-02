@@ -758,8 +758,8 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(height(So), 3);
             testCase.verifyEqual(So.level, want(So.a + "-" + So.b));
             J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + rid + ".json")));
-            testCase.verifyEqual([J.levels.level], 3:8);
-            testCase.verifyEqual([J.levels(1:4).objective], [1 1 1 5]);
+            testCase.verifyEqual([J.levels.level], [3 5 6 8]);    % 4 (two held NEXRAD) and 7 (one agency) are constants, so not solved
+            testCase.verifyEqual([J.levels(1:3).objective], [1 1 5]);
             M = readtable(fullfile(run_dir, "margin_" + rid + ".csv"), TextType="string");
             testCase.verifyEqual(nnz(M.met == 1), 3);
             plan = readtable(fullfile(run_dir, "plan_" + rid + ".csv"), TextType="string");
