@@ -137,7 +137,11 @@ function c = read_cpsat_settings_rev1(app, csv_file)
 %                                   pairs_first (that baseline only): ATC to
 %                                   ATC, NEXRAD to NEXRAD, then ATC to
 %                                   NEXRAD, all before the guard band levels
-%                                   in stage A and before stage B's goals
+%                                   in stage A and before stage B's goals.
+%                                   With nexrad_fixed true (one solve),
+%                                   same_family_first gives each group of
+%                                   pairs a level after the first two goals
+%                                   and before first_goal and flex_goals
 %     no_working_separation_mhz     separation for a row the link budget
 %                                   found unsolvable, used only by a scenario
 %                                   with its own ceiling (retune_scenarios_rev1)
@@ -406,9 +410,6 @@ end
 if ~ismember(c.baseline, ["standard", "nexrad_clear_single_move"])
     error("retune:cpsatSettings", "baseline must be standard or nexrad_clear_single_move (got %s).", c.baseline);
 end
-if ismember(c.margin_rank, ["same_family_first", "pairs_first"]) && c.baseline ~= "nexrad_clear_single_move"
-    error("retune:cpsatSettings", "margin_rank %s needs baseline nexrad_clear_single_move (got %s).", c.margin_rank, c.baseline);
-end
 if c.waves_last && c.baseline == "nexrad_clear_single_move" && ~ismember(get("nc_stage_b_mode"), ["phased", "any"])
     % the last solve never lets a NEXRAD wait for an ATC radar; in the other
     % modes stage B could, and its plan wouldn't fit (red team 2026-12-31 RT-02)
@@ -427,6 +428,10 @@ if any(strtrim(T.setting) == "nexrad_fixed")
 end
 if c.nexrad_fixed && c.baseline == "nexrad_clear_single_move"
     error("retune:cpsatSettings", "nexrad_fixed needs baseline standard: nexrad_clear_single_move moves every NEXRAD.");
+end
+if c.baseline ~= "nexrad_clear_single_move" && (c.margin_rank == "pairs_first" || c.margin_rank == "same_family_first" && ~c.nexrad_fixed)
+    error("retune:cpsatSettings", "margin_rank %s needs baseline nexrad_clear_single_move (got %s); same_family_first also takes nexrad_fixed true.", ...
+        c.margin_rank, c.baseline);
 end
 % The switch-first level sees only the one standard solve and mixed waves:
 % with stage B's margin rows or step-ordered waves, a credited radar could

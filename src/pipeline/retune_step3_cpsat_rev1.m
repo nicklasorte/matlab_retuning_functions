@@ -294,6 +294,11 @@ if height(M) > 0
         for q = 1:3, R = cpsat_insert_level_rev1(app, R, lv); end
     end
     soft_f = soft_of(Mf, lv);
+    if ~nc && c.margin_rank == "same_family_first"
+        % one solve with every NEXRAD held: one level per group of pairs,
+        % after the first two goals (core and second records, guard band)
+        soft_f.level = lv + pair_group(Mf, c.nexrad_family);
+    end
     if c.margin_rank == "pairs_first"
         soft_f.level = lv + pair_group(Mf, c.nexrad_family);
     end
@@ -309,7 +314,7 @@ if (c.flex_goals ~= "off" || c.first_goal == "on") && ~nc
         error("retune:cpsatSettings", "flex_goals and first_goal need mode ordered (got %s).", mode_final);
     end
     % one solve sets every mover's frequency, so every mover carries the weights (red team RT-04)
-    [R, flex_lv, first_note] = add_flex_levels(R, gmf, m.mv, top_level(R) + 1 + double(height(soft_f) > 0), c, first, P, false);
+    [R, flex_lv, first_note] = add_flex_levels(R, gmf, m.mv, max(top_level(R), soft_a_level(soft_f)) + 1, c, first, P, false);
 end
 ff = fullfile(run_dir, "records_" + run_id + ".csv");
 writetable(R, ff);
