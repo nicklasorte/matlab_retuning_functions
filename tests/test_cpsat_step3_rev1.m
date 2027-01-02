@@ -710,6 +710,65 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(read_cpsat_settings_rev1([], f).first_goal, "on");
         end
 
+        function familyMarginNeedsFixedNexrad(testCase)
+            % margin_rank same_family_first reads on the one standard solve
+            % only with nexrad_fixed true; pairs_first stays with the
+            % two-stage baseline.
+            f = fullfile(testCase.tmp, "cpsat_settings_rev1.csv");
+            L = [readlines(f, EmptyLineRule="skip"); "margin_mhz,1"; "margin_case,strict"];
+            writelines([L; "margin_rank,same_family_first"; "nexrad_fixed,true"], f);
+            testCase.verifyEqual(read_cpsat_settings_rev1([], f).margin_rank, "same_family_first");
+            writelines([L; "margin_rank,same_family_first"; "nexrad_fixed,false"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+            writelines([L; "margin_rank,same_family_first"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+            writelines([L; "margin_rank,pairs_first"; "nexrad_fixed,true"], f);
+            testCase.verifyError(@() read_cpsat_settings_rev1([], f), "retune:cpsatSettings");
+        end
+
+        function familyMarginWithFixedNexrad(testCase)
+            % NEXRAD held, margin by pair type, switch-first and flexibility
+            % goals in one solve. Rows at 0 MHz in both directions that the
+            % strict list flags: B1-N2 (both on 2850 MHz today), A1-B1, N1-N2.
+            % By hand: margin levels 3 (ATC, A1-B1), 4 (N1-N2), 5 (B1-N2),
+            % then 6 switch-first, 7 cross agency, 8 waves. N1 (2760) and N2
+            % (2850) hold, 90 MHz apart, so N1-N2 is met. B1 moves off 2850
+            % (B1-N2 met) and A1 ends 1 MHz or more from B1: 3 of 3 met.
+            testCase.assumeTrue(has_ortools(), "no ortools");
+            d = testCase.tmp;
+            g = testCase.gmf;
+            g.agency = repmat("FAA", height(g), 1);
+            lb = testCase.lb(~(ismember(testCase.lb.tx_gmf_serial, ["A1", "B1"]) & ismember(testCase.lb.rx_gmf_serial, ["A1", "B1"])), :);
+            writetable(g, fullfile(d, "clean.csv"));
+            writetable(lb, fullfile(d, "lb.csv"));
+            writetable(testCase.ga, fullfile(d, "ga.csv"));
+            writetable(table(["B1"; "N1"; "A1"], ["N2"; "N2"; "B1"], [5; 5; 5], ...
+                VariableNames=["tx_serial", "rx_serial", "delta_f_calculated_mhz"]), fullfile(d, "strict.csv"));
+            f = fullfile(d, "cpsat_settings_rev1.csv");
+            writelines([readlines(f, EmptyLineRule="skip"); "nexrad_fixed,true"; "first_goal,on"; "flex_goals,cross_agency_then_waves"
+                "margin_mhz,1"; "margin_case,strict"; "margin_rank,same_family_first"], f);
+            gf = fullfile(d, "first_groups.csv");
+            writetable(table("A1", "U1", 5, VariableNames=["record_id", "group", "weight"]), gf);
+            run_dir = retune_step3_cpsat_rev1([], lb_file=fullfile(d, "lb.csv"), gmf_file=fullfile(d, "clean.csv"), ...
+                settings_file=fullfile(d, "ga.csv"), cpsat_file=f, step1_phase="n1", step2_phase="n2", out_root=d, ...
+                first_groups_file=gf, margin_eval_file=fullfile(d, "strict.csv"));
+            [~, rid] = fileparts(run_dir);
+            So = readtable(fullfile(run_dir, "work", "soft_rows.csv"), TextType="string");
+            want = dictionary(["A1-B1", "N1-N2", "B1-N2"], [3 4 5]);
+            testCase.verifyEqual(height(So), 3);
+            testCase.verifyEqual(So.level, want(So.a + "-" + So.b));
+            J = jsondecode(fileread(fullfile(run_dir, "cpsat_status_" + rid + ".json")));
+            testCase.verifyEqual([J.levels.level], 3:8);
+            testCase.verifyEqual([J.levels(1:4).objective], [1 1 1 5]);
+            M = readtable(fullfile(run_dir, "margin_" + rid + ".csv"), TextType="string");
+            testCase.verifyEqual(nnz(M.met == 1), 3);
+            plan = readtable(fullfile(run_dir, "plan_" + rid + ".csv"), TextType="string");
+            fr = @(r) plan.new_freq_mhz(plan.radar_id == r);
+            testCase.verifyEqual([fr("N1") fr("N2")], [2760 2850]);
+            testCase.verifyGreaterThanOrEqual(abs(fr("B1") - 2850), 1);
+            testCase.verifyGreaterThanOrEqual(abs(fr("B1") - fr("A1")), 1);
+        end
+
         function firstGoalFileChecks(testCase)
             % Red team 2026-12-22 RT-04, RT-05: a groups file with no rows
             % stops with a retune: error (not a MATLAB type error), and a
@@ -783,4 +842,10 @@ classdef test_cpsat_step3_rev1 < matlab.unittest.TestCase
             testCase.verifyEqual(Pn.switch_wave(Pn.radar_id == "A1"), 1);
         end
     end
+end
+
+function tf = has_ortools()
+pe = pyenv;
+[st, ~] = system(sprintf('"%s" -c "import ortools"', pe.Executable));
+tf = st == 0;
 end
